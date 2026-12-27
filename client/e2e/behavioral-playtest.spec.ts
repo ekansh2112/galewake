@@ -14,9 +14,9 @@ function record(viewport: string, score: Score): void {
 }
 
 async function boot(page: Page): Promise<void> {
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.evaluate(() => localStorage.clear());
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector("#title-screen", { timeout: 20000 });
   await page.waitForFunction(() => window.__galewakeReady, null, { timeout: 25000 });
 }
@@ -209,11 +209,17 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
 
   await boot(page);
   const title = await page.locator("#title-screen").innerText();
+  await page.waitForFunction(() => /1 online|Connecting/.test(document.querySelector("#live-pill")?.textContent || ""), null, {
+    timeout: 15000,
+  });
+  await page.waitForFunction(() => (document.querySelector("#live-pill")?.textContent || "").includes("1 online"), null, {
+    timeout: 20000,
+  }).catch(() => undefined);
   const liveText = await page.locator("#live-pill").innerText();
   record(tag, {
     id: "honest-online",
     title: "Title shows honest online count",
-    pass: title.includes("GALEWAKE") && !title.includes("142") && !liveText.includes("142") && /1 online|Sailors Live/.test(liveText),
+    pass: title.includes("GALEWAKE") && !title.includes("142") && !liveText.includes("142") && /1 online/.test(liveText),
     detail: `${liveText} | ${title.slice(0, 180)}`,
   });
   if (tag === "desktop") await shot(page, "01_title_honest_online.png");
@@ -236,7 +242,13 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
   record(tag, {
     id: "contracts",
     title: "Harbor board offers 3 contracts",
-    pass: board.includes("Bounty Hunt") && board.includes("Fort Siege") && board.includes("Relic Salvage"),
+    pass:
+      board.includes("Bounty Hunt") &&
+      board.includes("Fort Siege") &&
+      board.includes("Relic Salvage") &&
+      board.includes("Objective") &&
+      board.includes("How to win") &&
+      board.includes("Reward"),
     detail: board.slice(0, 240),
   });
   if (tag === "desktop") await shot(page, "02_harbor_contract_board.png");
@@ -416,6 +428,11 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
     if (live.screen === "sunk") throw new Error(`${tag}: ship sank while waiting for dusk`);
     if (live.timeOfDay !== "day") break;
     await dodgeThreats(page, mobile);
+    const threat = await page.evaluate(() => window.__galewake!.nearestRaiderPos());
+    if (threat && Math.hypot(threat.x - live.x, threat.y - live.y) < 140) {
+      await fireAt(page, mobile, threat.x, threat.y);
+    }
+    if (live.hull <= 2) await sailToward(page, mobile, -480, -480, 8000, 18);
     await page.waitForTimeout(1000);
   }
   if (tag === "desktop") await shot(page, "05_dusk_banking.png");
@@ -483,7 +500,219 @@ test.describe("behavioral playtest", () => {
     await page.context().close();
   });
 
+  test("mobile multitouch keeps stick, fire, and dash independent", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 844, height: 390 },
+      hasTouch: true,
+      deviceScaleFactor: 2,
+    });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(String(err)));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    await boot(page);
+    await page.click("#play-now");
+    await page.waitForSelector("#contract-board", { timeout: 20000 });
+    await page.click("#contract-bounty");
+    await page.waitForSelector("#sail-hud", { timeout: 15000 });
+    await page.waitForTimeout(400);
+
+    const stick = await page.locator("#stick-zone").boundingBox();
+    const fire = await page.locator("#fire-btn").boundingBox();
+    const dash = await page.locator("#dash-btn").boundingBox();
+    expect(stick && fire && dash).toBeTruthy();
+    const start = await page.evaluate(() => window.__galewake!.getState());
+    const cdp = await context.newCDPSession(page);
+    const sx = stick!.x + stick!.width * 0.38;
+    const sy = stick!.y + stick!.height * 0.68;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: sx, y: sy, id: 1 }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: sx + 36, y: sy - 28, id: 1 }],
+    });
+    await page.waitForTimeout(280);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [
+        { x: sx + 36, y: sy - 28, id: 1 },
+        { x: fire!.x + fire!.width / 2, y: fire!.y + fire!.height / 2, id: 2 },
+      ],
+    });
+    await page.waitForTimeout(80);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [{ x: sx + 36, y: sy - 28, id: 1 }],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [
+        { x: sx + 36, y: sy - 28, id: 1 },
+        { x: dash!.x + dash!.width / 2, y: dash!.y + dash!.height / 2, id: 3 },
+      ],
+    });
+    await page.waitForTimeout(420);
+    const mid = await page.evaluate(() => window.__galewake!.getState());
+    await shot(page, "c1_mobile_multitouch.png");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    const moved = Math.hypot(mid.x - start.x, mid.y - start.y);
+    expect(moved).toBeGreaterThan(20);
+    expect(mid.shotsFired ?? 0).toBeGreaterThan(0);
+    expect(mid.dashCount ?? 0).toBeGreaterThan(0);
+    expect(mid.stickActive).toBe(true);
+
+    const canvas = mid.canvas;
+    expect(canvas.width).toBeGreaterThanOrEqual(Math.round(canvas.clientWidth * Math.min(2, canvas.pixelRatio)) - 2);
+    expect(canvas.height).toBeGreaterThanOrEqual(Math.round(canvas.clientHeight * Math.min(2, canvas.pixelRatio)) - 2);
+
+    const boxes = await Promise.all(
+      ["#hearts", "#objective", "#mp-pill", "#fire-btn", "#dash-btn", "#map-btn"].map(async (sel) => ({
+        sel,
+        box: await page.locator(sel).boundingBox(),
+      })),
+    );
+    for (const item of boxes) {
+      expect(item.box, item.sel).toBeTruthy();
+      expect(item.box!.x).toBeGreaterThanOrEqual(-1);
+      expect(item.box!.y).toBeGreaterThanOrEqual(-1);
+      expect(item.box!.x + item.box!.width).toBeLessThanOrEqual(846);
+      expect(item.box!.y + item.box!.height).toBeLessThanOrEqual(392);
+    }
+    const hearts = boxes.find((item) => item.sel === "#hearts")!.box!;
+    const objective = boxes.find((item) => item.sel === "#objective")!.box!;
+    const overlap = !(
+      hearts.x + hearts.width < objective.x ||
+      objective.x + objective.width < hearts.x ||
+      hearts.y + hearts.height < objective.y ||
+      objective.y + objective.height < hearts.y
+    );
+    expect(overlap).toBe(false);
+    expect(errors, errors.join(" | ")).toEqual([]);
+    await context.close();
+  });
+
+  test("all 3 contract types are briefed and mechanically distinct", async ({ browser }) => {
+    const page = await openPage(browser, false);
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(String(err)));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    await boot(page);
+    await page.click("#play-now");
+    await page.waitForSelector("#contract-board");
+    const board = await page.locator("#contract-board").innerText();
+    expect(board).toContain("Objective");
+    expect(board).toContain("How to win");
+    expect(board).toContain("Reward");
+
+    await page.click("#contract-bounty");
+    await page.waitForSelector("#sail-hud");
+    await page.waitForSelector("#contract-brief");
+    const brief = await page.locator("#contract-brief").innerText();
+    expect(brief).toMatch(/Bounty Hunt|Redwake|Sink/i);
+    await page.evaluate(() => window.__galewake!.teleport(590, -590));
+    await page.waitForTimeout(300);
+    await expect(page.locator("#boss-bar")).toBeVisible();
+    await expect(page.locator("#contract-beacon")).toBeVisible();
+    const bounty = await page.evaluate(() => window.__galewake!.getState());
+    expect(bounty.npcs.some((npc) => npc.id === "npc:redwake" && npc.role === "boss")).toBe(true);
+    await shot(page, "c1_desktop_bounty_boss.png");
+
+    await page.evaluate(() => window.__galewake!.play());
+    await page.waitForSelector("#contract-board");
+    await page.click("#contract-siege");
+    await page.waitForSelector("#sail-hud");
+    await page.evaluate(() => window.__galewake!.teleport(-680, 540));
+    await page.waitForTimeout(300);
+    const siege = await page.evaluate(() => window.__galewake!.getState());
+    expect(siege.kegs.filter((keg) => keg.fortId === "fort:storm" && keg.alive).length).toBe(3);
+    const kegBoxes = siege.kegs.filter((keg) => keg.fortId === "fort:storm");
+    expect(kegBoxes.every((keg) => Math.hypot(keg.x + 700, keg.y - 560) > 28)).toBe(true);
+    expect(await page.locator("#contract-beacon").count()).toBe(1);
+    await shot(page, "c1_desktop_fort_siege.png");
+
+    await page.evaluate(() => window.__galewake!.play());
+    await page.waitForSelector("#contract-board");
+    await page.click("#contract-salvage");
+    await page.waitForSelector("#sail-hud");
+    await expect(page.locator("#salvage-pill")).toContainText("0/3");
+    const relic = (await page.evaluate(() => window.__galewake!.getState())).relics.find((item) => item.id === "relic:wreck-1");
+    expect(relic).toBeTruthy();
+    await page.evaluate(({ x, y }) => window.__galewake!.teleport(x, y), { x: relic!.x, y: relic!.y });
+    await page.waitForTimeout(1700);
+    const salvage = await page.evaluate(() => window.__galewake!.getState());
+    expect(salvage.contract?.progress ?? 0).toBeGreaterThanOrEqual(1);
+    await expect(page.locator("#salvage-pill")).toContainText("1/3");
+    await shot(page, "c1_desktop_relic_salvage.png");
+    expect(errors, errors.join(" | ")).toEqual([]);
+    await page.context().close();
+  });
+
+  test("world density, region palettes, perk draft, and banking stay honest", async ({ browser }) => {
+    const page = await openPage(browser, false);
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(String(err)));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    await boot(page);
+    await page.click("#play-now");
+    await page.waitForSelector("#contract-board");
+    await page.click("#contract-bounty");
+    await page.waitForSelector("#sail-hud");
+    const spawn = await page.evaluate(() => window.__galewake!.getState());
+    expect(spawn.nearby.loot).toBeGreaterThan(6);
+    expect(spawn.nearby.npcs).toBeGreaterThan(8);
+    expect(spawn.nearby.landmarks).toBeGreaterThan(8);
+    expect(spawn.nearby.birds).toBeGreaterThan(8);
+    const palettes = await page.evaluate(() => window.__galewake!.sampleRegions());
+    expect(new Set(palettes.map((region) => region.shallow)).size).toBe(5);
+
+    await page.evaluate(() => window.__galewake!.teleport(210, 160));
+    await page.evaluate(() => window.__galewake!.clearShield());
+    for (let i = 0; i < 20; i += 1) {
+      const fort = await page.evaluate(() => window.__galewake!.getState().forts.find((item) => item.id === "fort:shoal"));
+      if (!fort || fort.captured) break;
+      await page.evaluate(({ x, y }) => window.__galewake!.aimAt(x, y), { x: fort.x, y: fort.y });
+      await page.keyboard.press(" ");
+      await page.waitForTimeout(280);
+    }
+    await page.waitForSelector("#perk-draft", { timeout: 8000 });
+    await page.locator(".perk-card").first().click();
+    await page.waitForSelector("#sail-hud");
+    const afterPerk = await page.evaluate(() => window.__galewake!.getState());
+    expect(afterPerk.perks.length).toBeGreaterThan(0);
+
+    await page.evaluate(() => {
+      const state = window.__galewake!.getState();
+      if (state.unbanked < 220) {
+        /* density crates plus fort vault should already exceed 200 after conquer */
+      }
+    });
+    await page.evaluate(() => window.__galewake!.teleport(78, 118));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.__galewake!.teleport(0, 18));
+    await page.keyboard.press("e");
+    await page.waitForSelector("#harbor-sheet", { timeout: 8000 });
+    const carried = (await page.evaluate(() => window.__galewake!.getState())).unbanked;
+    expect(carried).toBeGreaterThan(200);
+    await page.click("#bank-all");
+    await page.waitForTimeout(300);
+    const banked = await page.evaluate(() => window.__galewake!.getState());
+    expect(banked.unbanked).toBe(0);
+    expect(banked.banked).toBeGreaterThan(800);
+    expect(errors, errors.join(" | ")).toEqual([]);
+    await page.context().close();
+  });
+
   test.afterAll(() => {
     fs.writeFileSync(path.join(ARTIFACTS, "behavioral-scorecard.json"), JSON.stringify(scorecards, null, 2));
   });
 });
+

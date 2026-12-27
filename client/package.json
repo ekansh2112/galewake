@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "node e2e/galewake.mjs",
-    "playtest": "playwright test e2e/behavioral-playtest.spec.ts"
+    "playtest": "playwright test e2e/behavioral-playtest.spec.ts",
+    "e2e:all": "playwright test",
+    "cap:sync": "npm run build && npx --yes @capacitor/cli sync"
   },
   "dependencies": {
     "three": "^0.172.0"

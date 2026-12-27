@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -21,7 +23,7 @@ from .auth import (
     verify_google_token,
 )
 from .db import Discovery, Player, Run, Season, get_session, init_db
-from .presence import drop_presence, global_online_count, room_online_count, touch_presence
+from .presence import drop_presence, global_online_count, room_online_count, store_sailor, touch_presence
 from .redis_store import REDIS
 from .rules import MODULE_COLUMNS, WAYPOINT_BONUS, plausible_haul, upgrade_cost
 from .season import current_season
@@ -429,59 +431,80 @@ def leaderboard(
     }
 
 
+async def live_snapshot(shard) -> dict[str, Any]:
+    snap = await shard.snapshot()
+    live = max(snap["live"], room_online_count(shard.shard_id), len(shard.clients))
+    snap["live"] = live
+    snap["global_live"] = max(global_online_count(), live)
+    return snap
+
+
 @app.websocket("/ws/sea/{shard_id}")
 async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
     await websocket.accept()
-    player_id = ""
+    session_id = ""
     shard = HUB.get(shard_id or "default")
     try:
         hello = await websocket.receive_json()
         token = str(hello.get("token") or "")
         handle = str(hello.get("handle") or "")
+        session = str(hello.get("session") or "").strip() or uuid.uuid4().hex
         if token:
             payload = decode_token(token)
             player_id = str(payload.get("sub"))
             handle = str(payload.get("handle") or handle)
         else:
-            player_id = f"anon-{id(websocket)}"
-            handle = handle or f"@sailor_{player_id[-4:]}"
-        joined = await shard.join(player_id, websocket, handle)
+            player_id = f"anon-{session}"
+            handle = handle or f"@sailor_{session[-4:]}"
+        session_id = f"{player_id}:{session}"
+        joined = await shard.join(session_id, websocket, handle, player_id)
         if not joined:
             await websocket.send_json({"type": "error", "message": "This sea shard is full."})
             await websocket.close()
             return
-        touch_presence(shard.shard_id, player_id)
-        snap = await shard.snapshot()
-        snap["live"] = room_online_count(shard.shard_id)
-        snap["global_live"] = global_online_count()
-        await websocket.send_json(snap)
+        touch_presence(shard.shard_id, session_id)
+        store_sailor(shard.shard_id, session_id, shard.sailors[session_id])
+        snap = await live_snapshot(shard)
+        await shard.broadcast(snap)
         while True:
-            message = await websocket.receive_json()
+            try:
+                message = await asyncio.wait_for(websocket.receive_json(), timeout=1.0)
+            except asyncio.TimeoutError:
+                touch_presence(shard.shard_id, session_id)
+                if session_id in shard.sailors:
+                    store_sailor(shard.shard_id, session_id, shard.sailors[session_id])
+                await websocket.send_json(await live_snapshot(shard))
+                continue
             kind = message.get("type")
             if kind == "state":
-                await shard.update_state(player_id, message)
+                await shard.update_state(session_id, message)
             elif kind == "emote":
-                await shard.emote(player_id, str(message.get("text") or "Ahoy!"))
-                await shard.broadcast({"type": "emote", "id": player_id, "text": message.get("text")}, skip=player_id)
+                await shard.emote(session_id, str(message.get("text") or "Ahoy!"))
+                await shard.broadcast({"type": "emote", "id": session_id, "text": message.get("text")}, skip=session_id)
             elif kind == "beacon":
-                await shard.broadcast({"type": "beacon", "id": player_id, **message}, skip=player_id)
+                await shard.broadcast({"type": "beacon", "id": session_id, **message}, skip=session_id)
             elif kind == "broadside":
-                await shard.broadcast({"type": "broadside", "id": player_id, **message}, skip=player_id)
+                await shard.broadcast({"type": "broadside", "id": session_id, **message}, skip=session_id)
             elif kind == "tow":
-                await shard.broadcast({"type": "tow", "id": player_id, **message}, skip=player_id)
-            touch_presence(shard.shard_id, player_id)
-            snap = await shard.snapshot()
-            snap["live"] = room_online_count(shard.shard_id)
-            snap["global_live"] = global_online_count()
-            await websocket.send_json(snap)
+                await shard.broadcast({"type": "tow", "id": session_id, **message}, skip=session_id)
+            touch_presence(shard.shard_id, session_id)
+            snap = await live_snapshot(shard)
+            if kind == "state":
+                await shard.broadcast(snap)
+            else:
+                await websocket.send_json(snap)
     except WebSocketDisconnect:
         pass
     except HTTPException:
         await websocket.close()
     finally:
-        if player_id:
-            await shard.leave(player_id)
-            drop_presence(shard.shard_id, player_id)
+        if session_id:
+            await shard.leave(session_id)
+            drop_presence(shard.shard_id, session_id)
+            try:
+                await shard.broadcast(await live_snapshot(shard))
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

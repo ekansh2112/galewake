@@ -538,10 +538,10 @@ export function makeBuoy(): THREE.Group {
 
 export function makeKeg(): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.5, 1.5, 2.4, 8),
-    new THREE.MeshStandardMaterial({ color: 0xb45309, emissive: 0xf59e0b, emissiveIntensity: 0.45 }),
+    new THREE.CylinderGeometry(2.6, 2.6, 3.8, 10),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xf97316, emissiveIntensity: 0.85 }),
   );
-  mesh.position.y = 1.3;
+  mesh.position.y = 1.9;
   return mesh;
 }
 
@@ -558,9 +558,162 @@ export function makeMortarTarget(): THREE.Mesh {
 export function makeCurrentRibbon(length: number): THREE.Mesh {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(6, length),
-    new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false }),
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.18;
   return mesh;
+}
+
+export function makeLighthouseBeam(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.ConeGeometry(7, 42, 10, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.z = Math.PI / 2;
+  mesh.position.set(28, 18, 9);
+  mesh.name = "lighthouse-beam";
+  return mesh;
+}
+
+export function makePalmCluster(x: number, z: number): THREE.Group {
+  const group = new THREE.Group();
+  group.add(tree(0, 0, 1.35), tree(3.2, 1.4, 1.05), tree(-2.4, 2.1, 0.9));
+  group.position.set(x, 0, z);
+  return group;
+}
+
+export function makeDock(): THREE.Group {
+  const group = new THREE.Group();
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(18, 0.7, 4.2), mat(0x8a5a2b, 0.82));
+  plank.position.y = 1.15;
+  const postA = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 3.2, 6), mat(0x6b4423, 0.85));
+  postA.position.set(-7, 0.6, 1.4);
+  const postB = postA.clone();
+  postB.position.set(7, 0.6, -1.4);
+  group.add(plank, postA, postB);
+  return group;
+}
+
+export function makeBird(): THREE.Group {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 6, 6), mat(0xf8fafc, 0.5));
+  const wingL = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.7), mat(0xe2e8f0, 0.5));
+  wingL.position.set(-1.1, 0.1, 0);
+  const wingR = wingL.clone();
+  wingR.position.x = 1.1;
+  group.add(body, wingL, wingR);
+  return group;
+}
+
+export function makeRelicRing(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(8, 11.5, 28),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.22;
+  return mesh;
+}
+
+export function makeMine(): THREE.Group {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(2.2, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x7f1d1d, emissiveIntensity: 0.35 }),
+  );
+  body.position.y = 1.4;
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(6, 8.2, 20),
+    new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.2;
+  group.add(body, ring);
+  return group;
+}
+
+export function makeCaptureRing(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(16, 20, 28),
+    new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.28;
+  return mesh;
+}
+
+export function makeBossAura(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(10, 13.5, 24),
+    new THREE.MeshBasicMaterial({ color: 0xf5b73b, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.26;
+  mesh.name = "boss-aura";
+  return mesh;
+}
+
+export function makeCitadelArch(): THREE.Group {
+  const group = new THREE.Group();
+  const left = new THREE.Mesh(new THREE.BoxGeometry(6, 22, 6), mat(0x334155, 0.8));
+  left.position.set(-10, 11, 0);
+  const right = left.clone();
+  right.position.x = 10;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(26, 5, 6), mat(0x1e293b, 0.75));
+  top.position.y = 23;
+  const brazier = new THREE.Mesh(
+    new THREE.SphereGeometry(1.4, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.9 }),
+  );
+  brazier.position.set(0, 26, 0);
+  group.add(left, right, top, brazier);
+  return group;
+}
+
+export function makeSeaStack(): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(4, 6.5, 18, 6), mat(0x3f3f46, 0.88));
+  mesh.position.y = 8;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+export function makeEmber(): THREE.Mesh {
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(0.45, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.85, depthWrite: false }),
+  );
+}
+
+export function makeMistRing(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(18, 26, 24),
+    new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.3;
+  return mesh;
+}
+
+export function makeBrazier(): THREE.Group {
+  const group = new THREE.Group();
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 3.2, 6), mat(0x44403c, 0.8));
+  stand.position.y = 1.6;
+  const flame = new THREE.Mesh(
+    new THREE.SphereGeometry(1.1, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 1 }),
+  );
+  flame.position.y = 3.6;
+  group.add(stand, flame);
+  return group;
+}
+
+export function makeSkullBanner(): THREE.Group {
+  const group = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 12, 6), mat(0x44403c, 0.8));
+  pole.position.y = 6;
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.6), mat(0x111827, 0.7));
+  flag.position.set(2.1, 10.2, 0);
+  group.add(pole, flag);
+  return group;
 }

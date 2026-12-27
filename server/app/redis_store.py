@@ -22,6 +22,8 @@ class MemoryRedis:
         expires = self.expiry.get(key)
         if expires is not None and expires < time.time():
             self.kv.pop(key, None)
+            self.sets.pop(key, None)
+            self.hashes.pop(key, None)
             self.expiry.pop(key, None)
 
     def get(self, key: str) -> str | None:
@@ -66,15 +68,19 @@ class MemoryRedis:
         return removed
 
     def smembers(self, key: str) -> list[str]:
+        self._purge(key)
         return sorted(self.sets[key])
 
     def scard(self, key: str) -> int:
+        self._purge(key)
         return len(self.sets[key])
 
     def hset(self, key: str, field: str, value: str) -> None:
+        self._purge(key)
         self.hashes[key][str(field)] = str(value)
 
     def hdel(self, key: str, *fields: str) -> int:
+        self._purge(key)
         removed = 0
         for field in fields:
             if str(field) in self.hashes[key]:
@@ -83,9 +89,11 @@ class MemoryRedis:
         return removed
 
     def hgetall(self, key: str) -> dict[str, str]:
+        self._purge(key)
         return dict(self.hashes[key])
 
     def hlen(self, key: str) -> int:
+        self._purge(key)
         return len(self.hashes[key])
 
 
