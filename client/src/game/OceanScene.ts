@@ -1,38 +1,37 @@
 import Phaser from "phaser";
 import { claimIsland } from "../core/beacons";
 import {
-  CARGO_CAPACITY,
-  GUST_MAX,
-  GUST_READY,
-  HOME_PORT_RADIUS,
-  WORLD_RADIUS,
-} from "../core/constants";
-import {
-  applyHullDamage,
-  bankRun,
-  bountyTier,
-  cargoTrim,
-  createRun,
-  isSunk,
-  sinkRun,
-} from "../core/economy";
-import { isRevealed, revealAround } from "../core/fog";
+  AUTO_BROADSIDE_RANGE,
+  FORT_VAULT_GOLD,
+  GUST_COOLDOWN_MS,
+  GUST_DASH_MS,
+  GUST_DASH_MULT,
+  HEAVY_SALVO_RANGE,
+  OUTPOST_REPAIR_COST,
+  TURN_RATE,
+  damageFeed,
+  fortCaptured,
+  gustCooldownRatio,
+  gustReady,
+  headingFromInput,
+  inBroadsideArc,
+  magnetPull,
+  objectiveLabel,
+  steerToward,
+} from "../core/combat";
+import { CARGO_CAPACITY, HOME_PORT_RADIUS, WORLD_RADIUS } from "../core/constants";
+import { bankRun, cargoTrim, createRun, isSunk, sinkRun } from "../core/economy";
 import { seasonFromDate } from "../core/season";
-import { loadFog, saveFog, saveProfile } from "../core/storage";
+import { saveProfile } from "../core/storage";
 import type { CaptainProfile, Island, RunState, World } from "../core/types";
 import { ZONE_NAMES } from "../core/types";
-import {
-  astrolabeStats,
-  platingStats,
-  sunVaneStats,
-  wingStats,
-} from "../core/upgrades";
-import { rivalRoster } from "../core/roster";
+import { platingStats, wingStats } from "../core/upgrades";
 import { generateWorld, islandInReach, nearestIsland } from "../core/world";
 import { clampToWorld, dist, inHomePort, oceanColor, zoneAt, zoneNameAt } from "../core/zones";
 import { harbor, harborBank, harborPlant, harborSink, seaLink } from "../net/harbor";
+import { audio, unlockAudio } from "./audio";
 import { bus, type DiscoveryPayload, type HudSnapshot } from "./eventBus";
-import { drawOceanWaves, FogVeil } from "./mist";
+import { drawOceanWaves } from "./mist";
 
 interface Boat {
   handle: string;
@@ -43,78 +42,165 @@ interface Boat {
   sprite: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
   wake: { x: number; y: number }[];
-  targetX: number;
-  targetY: number;
   hull: number;
   gold: number;
-  pennant?: Phaser.GameObjects.Image;
   emote?: Phaser.GameObjects.Text;
   emoteUntil: number;
-  towCrate?: SalvageCrate;
   shipKey: string;
 }
 
-interface SalvageCrate {
+interface NpcShip {
+  id: string;
+  kind: "raider" | "merchant";
+  x: number;
+  y: number;
+  heading: number;
+  hp: number;
+  maxHp: number;
+  gold: number;
+  alive: boolean;
+  fireAt: number;
+  sprite: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+  hpBar: Phaser.GameObjects.Graphics;
+}
+
+interface Shot {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  enemy: boolean;
+  source: string;
+  sprite: Phaser.GameObjects.Image;
+  life: number;
+}
+
+interface CoinDrop {
   x: number;
   y: number;
   gold: number;
+  heart: boolean;
   sprite: Phaser.GameObjects.Image;
-  towedBy: string | null;
 }
 
-const SHIP_KEYS = [
-  "cutter-mira",
-  "cutter-kairo",
-  "cutter-tala",
-  "cutter-solen",
-  "cutter-renji",
-  "cutter-nora",
-  "cutter-veyra",
-  "cutter-bryn",
-];
+interface CrateActor {
+  id: string;
+  x: number;
+  y: number;
+  gold: number;
+  alive: boolean;
+  sprite: Phaser.GameObjects.Image;
+}
+
+interface RingActor {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  readyAt: number;
+  sprite: Phaser.GameObjects.Image;
+}
+
+interface TowerActor {
+  id: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  fireAt: number;
+  aimUntil: number;
+  sprite: Phaser.GameObjects.Image;
+  hpBar: Phaser.GameObjects.Graphics;
+}
+
+interface FortActor {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  vaultGold: number;
+  captured: boolean;
+  sprite: Phaser.GameObjects.Image;
+  flag: Phaser.GameObjects.Text;
+  towers: TowerActor[];
+}
+
+interface DockActor {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  sprite: Phaser.GameObjects.Image;
+  label: Phaser.GameObjects.Text;
+}
+
+interface CoveActor {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  gold: number;
+  smashed: boolean;
+  sprite: Phaser.GameObjects.Image;
+}
+
+function hd(img: Phaser.GameObjects.Image, w: number, h: number): Phaser.GameObjects.Image {
+  img.setDisplaySize(w, h);
+  img.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+  return img;
+}
 
 export class OceanScene extends Phaser.Scene {
   profile!: CaptainProfile;
   run!: RunState;
   world!: World;
-  revealed = new Set<string>();
   player!: Boat;
-  bots: Boat[] = [];
   liveBoats: Boat[] = [];
+  npcs: NpcShip[] = [];
+  shots: Shot[] = [];
+  coins: CoinDrop[] = [];
+  crates: CrateActor[] = [];
+  rings: RingActor[] = [];
+  forts: FortActor[] = [];
+  docks: DockActor[] = [];
+  coves: CoveActor[] = [];
   lastSeaSend = 0;
   runDiscoveries: { island_id: string; island_name: string }[] = [];
   pvpSalvaged = 0;
-  crates: SalvageCrate[] = [];
   keys!: Record<string, Phaser.Input.Keyboard.Key>;
   joy = { x: 0, y: 0 };
   sailing = false;
   pausedModal = false;
   mapOpen = false;
   gustingUntil = 0;
+  gustReadyAt = 0;
   invulnUntil = 0;
   lastHud = 0;
-  lastFogSave = 0;
+  lastAutoFire = 0;
+  lastSalvo = 0;
   oceanGfx!: Phaser.GameObjects.Graphics;
   ribbonGfx!: Phaser.GameObjects.Graphics;
-  mistVeil!: FogVeil;
+  combatGfx!: Phaser.GameObjects.Graphics;
+  gustBar!: Phaser.GameObjects.Graphics;
+  gustCone!: Phaser.GameObjects.Image;
   rippleSprites: Phaser.GameObjects.Image[] = [];
   islandSprites = new Map<string, Phaser.GameObjects.Container>();
   hazardSprites: Phaser.GameObjects.GameObject[] = [];
-  cutterSprites: {
-    sprite: Phaser.GameObjects.Image;
-    light: Phaser.GameObjects.Image;
-    patrol: World["cutters"][number];
-  }[] = [];
-  squallSprites: { gfx: Phaser.GameObjects.Ellipse; data: World["squalls"][number] }[] = [];
   portSprite!: Phaser.GameObjects.Container;
-  hintText!: Phaser.GameObjects.Text;
-  vaneRing!: Phaser.GameObjects.Arc;
   islandLabels = new Map<string, Phaser.GameObjects.Text>();
   discoveryIsland: Island | null = null;
   weeklyGold = 0;
   waypointSeen = new Set<string>();
   mobile = false;
   sunkLock = false;
+  combatFeed = "";
+  combatFeedUntil = 0;
+  damageFlashUntil = 0;
+  nearbyDock: DockActor | null = null;
+  windBoostUntil = 0;
+  coveReefs: Phaser.GameObjects.Image[] = [];
 
   constructor() {
     super("ocean");
@@ -128,36 +214,41 @@ export class OceanScene extends Phaser.Scene {
     this.mobile = this.scale.width < 820 || window.matchMedia("(pointer: coarse)").matches;
     const season = seasonFromDate();
     this.world = generateWorld(season.seed, season);
-    this.revealed = loadFog(this.world.seasonId);
     this.run = createRun(this.profile.upgrades);
     this.weeklyGold = this.profile.lifetimeBanked;
 
     this.oceanGfx = this.add.graphics().setDepth(0);
     this.ribbonGfx = this.add.graphics().setDepth(41);
-    this.mistVeil = new FogVeil(this);
+    this.combatGfx = this.add.graphics().setDepth(19);
+    this.gustBar = this.add.graphics().setDepth(24);
+    this.gustCone = hd(this.add.image(0, 0, "gust-cone").setDepth(16).setAlpha(0), 54, 86);
 
     this.drawStaticWorld();
+    this.spawnActionField();
     this.spawnPlayer();
-    this.spawnBots();
-    this.spawnCutters();
-    this.spawnSqualls();
 
     this.cameras.main.setBounds(-WORLD_RADIUS, -WORLD_RADIUS, WORLD_RADIUS * 2, WORLD_RADIUS * 2);
-    this.cameras.main.startFollow(this.player.sprite, true, 0.12, 0.12);
-    this.cameras.main.setZoom(this.mobile ? 1.12 : 1.28);
+    this.cameras.main.startFollow(this.player.sprite, true, 0.14, 0.14);
+    this.cameras.main.setZoom(this.mobile ? 1.08 : 1.18);
     this.cameras.main.setBackgroundColor(oceanColor(0, 0));
 
     const keyboard = this.input.keyboard;
     if (!keyboard) throw new Error("Keyboard input missing");
-    this.keys = keyboard.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,E,F,M,Q") as Record<
+    this.keys = keyboard.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,E,F,M,Q") as Record<
       string,
       Phaser.Input.Keyboard.Key
     >;
 
+    this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+      unlockAudio();
+      if (!this.sailing || this.pausedModal) return;
+      if (pointer.rightButtonDown()) return;
+      this.tryBroadside();
+    });
+    this.input.keyboard?.on("keydown", () => unlockAudio());
+
     this.bindUi();
     this.exposeDebug();
-    revealAround(this.revealed, 0, 0, 560);
-    this.refreshMist();
     this.emitHud(true);
     bus.emit("screen", "port");
   }
@@ -184,6 +275,13 @@ export class OceanScene extends Phaser.Scene {
     bus.on("ui:joystick", (v) => {
       this.joy = v;
     });
+    bus.on("ui:mute", () => {
+      unlockAudio();
+      audio.toggleMute();
+      this.emitHud(true);
+    });
+    bus.on("ui:bankDock", () => this.bankAtDock());
+    bus.on("ui:repairDock", () => this.repairAtDock());
     bus.on("ui:upgrade", () => {
       this.run.maxHull = platingStats(this.profile.upgrades.plating).maxHull;
       this.run.hull = Math.min(this.run.hull, this.run.maxHull);
@@ -202,41 +300,31 @@ export class OceanScene extends Phaser.Scene {
   }
 
   setSail(): void {
+    unlockAudio();
     this.sailing = true;
     this.sunkLock = false;
-    this.player.x = 40;
-    this.player.y = 90;
-    this.player.heading = Math.PI / 2;
+    this.resetVoyageActors();
+    const fort = this.world.forts[0];
+    this.player.x = 36;
+    this.player.y = 88;
+    this.player.heading = fort
+      ? Math.atan2(fort.y - this.player.y, fort.x - this.player.x)
+      : Math.PI / 2;
+    this.player.speed = 90;
     this.run = createRun(this.profile.upgrades);
     this.runDiscoveries = [];
     this.pvpSalvaged = 0;
     this.waypointSeen = new Set();
+    this.gustReadyAt = 0;
+    this.gustingUntil = 0;
     if (harbor.awake) seaLink.connect(this.profile.handle);
     bus.emit("screen", "sail");
-    this.toast("Tradewinds fill the sails. Chart the Sun-Mist!");
+    this.toast("Tradewinds fill the sails. Gold, raiders, and a fort lie just ahead!");
   }
 
   returnToPort(fromSink: boolean): void {
     if (!fromSink && this.run.unbankedGold > 0) {
-      const payload = {
-        banked_gold: this.run.unbankedGold,
-        islands_charted: this.run.islandsLooted.length,
-        pvp_salvaged: this.pvpSalvaged,
-        discoveries: [...this.runDiscoveries],
-        waypoint_passes: [...this.waypointSeen],
-      };
-      const banked = bankRun(this.profile, this.run);
-      this.profile = banked.profile;
-      this.weeklyGold += banked.bankedNow;
-      this.run = banked.run;
-      saveProfile(this.profile);
-      bus.emit("profile", this.profile);
-      this.toast(`Banked ${banked.bankedNow} G in the Safe Harbor.`);
-      void harborBank(this.profile, payload).then((next) => {
-        this.profile = next;
-        saveProfile(this.profile);
-        bus.emit("profile", this.profile);
-      });
+      this.bankGold("Safe Harbor");
     } else {
       this.run = createRun(this.profile.upgrades);
     }
@@ -247,8 +335,33 @@ export class OceanScene extends Phaser.Scene {
     this.emitHud(true);
   }
 
+  bankGold(place: string): void {
+    if (this.run.unbankedGold <= 0) return;
+    const payload = {
+      banked_gold: this.run.unbankedGold,
+      islands_charted: this.run.islandsLooted.length,
+      pvp_salvaged: this.pvpSalvaged,
+      discoveries: [...this.runDiscoveries],
+      waypoint_passes: [...this.waypointSeen],
+    };
+    const banked = bankRun(this.profile, this.run);
+    this.profile = banked.profile;
+    this.weeklyGold += banked.bankedNow;
+    this.run = banked.run;
+    this.run.hull = this.run.maxHull;
+    saveProfile(this.profile);
+    bus.emit("profile", this.profile);
+    audio.play("bank");
+    this.toast(`Banked ${banked.bankedNow} G at ${place}.`);
+    void harborBank(this.profile, payload).then((next) => {
+      this.profile = next;
+      saveProfile(this.profile);
+      bus.emit("profile", this.profile);
+    });
+  }
+
   spawnPlayer(): void {
-    const sprite = this.add.image(0, 40, "cutter-albatross").setDepth(20).setScale(0.72);
+    const sprite = hd(this.add.image(0, 40, "cutter-albatross").setDepth(20), 92, 128);
     const label = this.add
       .text(0, 40, this.profile.handle, {
         fontFamily: "Plus Jakarta Sans, sans-serif",
@@ -259,10 +372,6 @@ export class OceanScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 1)
       .setDepth(22);
-    this.vaneRing = this.add
-      .circle(0, 40, sunVaneStats(this.profile.upgrades.vane).mistRadius, 0xffffff, 0)
-      .setStrokeStyle(2, 0xfff6e3, 0.45)
-      .setDepth(19);
     this.player = {
       handle: this.profile.handle,
       x: 0,
@@ -272,78 +381,161 @@ export class OceanScene extends Phaser.Scene {
       sprite,
       label,
       wake: [],
-      targetX: 0,
-      targetY: 0,
       hull: this.run.hull,
       gold: 0,
       emoteUntil: 0,
       shipKey: "cutter-albatross",
     };
-    const vane = this.add.image(0, 0, "sun-vane").setDepth(21).setScale(0.55);
-    vane.setName("player-vane");
   }
 
-  spawnBots(): void {
-    rivalRoster(this.profile.handle).forEach((handle, i) => {
-      const island = this.world.islands[(i * 3) % this.world.islands.length];
-      const nearPort = i < 3;
-      const x = nearPort ? 180 + i * 70 : island ? island.x + 80 : 400 + i * 40;
-      const y = nearPort ? -40 + i * 90 : island ? island.y + 40 : -200;
-      const key = SHIP_KEYS[i % SHIP_KEYS.length] ?? "cutter-mira";
-      const sprite = this.add.image(x, y, key).setDepth(18).setScale(0.64);
+  spawnActionField(): void {
+    this.clearActionField();
+    for (const crate of this.world.crates) {
+      const key = crate.kind === "barrel" ? "sea-barrel" : "sea-crate";
+      const sprite = hd(this.add.image(crate.x, crate.y, key).setDepth(12), crate.kind === "barrel" ? 30 : 38, crate.kind === "barrel" ? 34 : 34);
+      this.crates.push({ id: crate.id, x: crate.x, y: crate.y, gold: crate.gold, alive: true, sprite });
+    }
+    for (const ring of this.world.rings) {
+      const sprite = hd(this.add.image(ring.x, ring.y, "wind-ring").setDepth(11), ring.radius * 2.1, ring.radius * 2.1);
+      this.rings.push({ id: ring.id, x: ring.x, y: ring.y, radius: ring.radius, readyAt: 0, sprite });
+    }
+    for (const fort of this.world.forts) {
+      const sprite = hd(this.add.image(fort.x, fort.y, "pirate-fort").setDepth(10), 220, 188);
+      const flag = this.add
+        .text(fort.x, fort.y - 78, "⚔️", { fontSize: "22px" })
+        .setOrigin(0.5)
+        .setDepth(23);
+      const towers: TowerActor[] = fort.towers.map((tower) => {
+        const tSprite = hd(this.add.image(tower.x, tower.y, "fort-tower").setDepth(13), 58, 74);
+        const hpBar = this.add.graphics().setDepth(23);
+        return {
+          id: tower.id,
+          x: tower.x,
+          y: tower.y,
+          hp: tower.hp,
+          maxHp: tower.maxHp,
+          fireAt: 0,
+          aimUntil: 0,
+          sprite: tSprite,
+          hpBar,
+        };
+      });
+      this.forts.push({
+        id: fort.id,
+        name: fort.name,
+        x: fort.x,
+        y: fort.y,
+        radius: fort.radius,
+        vaultGold: fort.vaultGold,
+        captured: false,
+        sprite,
+        flag,
+        towers,
+      });
+    }
+    for (const dock of this.world.outposts) {
+      const sprite = hd(this.add.image(dock.x, dock.y, "outpost-dock").setDepth(10), 128, 64);
+      sprite.setTint(0xfff1b0);
       const label = this.add
-        .text(x, y, handle, {
+        .text(dock.x, dock.y + 40, `💰 ${dock.name}`, {
           fontFamily: "Plus Jakarta Sans, sans-serif",
           fontSize: "12px",
           color: "#183244",
           backgroundColor: "#FAF3E3",
-          padding: { x: 5, y: 2 },
+          padding: { x: 6, y: 2 },
+        })
+        .setOrigin(0.5, 0)
+        .setDepth(22);
+      this.docks.push({ id: dock.id, name: dock.name, x: dock.x, y: dock.y, sprite, label });
+    }
+    for (const cove of this.world.coves) {
+      const sprite = hd(this.add.image(cove.x, cove.y, "treasure-wreck").setDepth(11), 118, 76);
+      sprite.setTint(0xffe08a);
+      this.coves.push({
+        id: cove.id,
+        name: cove.name,
+        x: cove.x,
+        y: cove.y,
+        gold: cove.gold,
+        smashed: false,
+        sprite,
+      });
+      this.coveReefs.push(hd(this.add.image(cove.x + 46, cove.y + 18, "hazard-shoal").setDepth(8), 54, 46));
+      this.coveReefs.push(hd(this.add.image(cove.x - 40, cove.y + 22, "hazard-shoal").setDepth(8), 48, 42));
+    }
+    for (const npc of this.world.npcs) {
+      const key = npc.kind === "raider" ? "cutter-raider" : "cutter-merchant";
+      const sprite = hd(this.add.image(npc.x, npc.y, key).setDepth(18), 84, 116);
+      const label = this.add
+        .text(npc.x, npc.y, npc.kind === "raider" ? "Raider Sloop" : "Merchant", {
+          fontFamily: "Plus Jakarta Sans, sans-serif",
+          fontSize: "12px",
+          color: npc.kind === "raider" ? "#FAF3E3" : "#183244",
+          backgroundColor: npc.kind === "raider" ? "#8B1E2D" : "#F2B705",
+          padding: { x: 6, y: 2 },
         })
         .setOrigin(0.5, 1)
         .setDepth(22);
-      const bot: Boat = {
-        handle,
-        x,
-        y,
-        heading: 0,
-        speed: 90,
+      this.npcs.push({
+        id: npc.id,
+        kind: npc.kind,
+        x: npc.x,
+        y: npc.y,
+        heading: npc.heading,
+        hp: npc.hp,
+        maxHp: npc.hp,
+        gold: npc.gold,
+        alive: true,
+        fireAt: 0,
         sprite,
         label,
-        wake: [],
-        targetX: island?.x ?? 0,
-        targetY: island?.y ?? 0,
-        hull: 3,
-        gold: 120 + i * 70,
-        emoteUntil: 0,
-        shipKey: key,
-      };
-      if (zoneAt(x, y) === 4) {
-        bot.pennant = this.add.image(x, y, "bounty-pennant").setDepth(23).setScale(0.7);
+        hpBar: this.add.graphics().setDepth(23),
+      });
+    }
+  }
+
+  resetVoyageActors(): void {
+    this.spawnActionField();
+    for (const shot of this.shots) shot.sprite.destroy();
+    this.shots = [];
+    for (const coin of this.coins) coin.sprite.destroy();
+    this.coins = [];
+  }
+
+  clearActionField(): void {
+    for (const crate of this.crates) crate.sprite.destroy();
+    for (const ring of this.rings) ring.sprite.destroy();
+    for (const fort of this.forts) {
+      fort.sprite.destroy();
+      fort.flag.destroy();
+      for (const tower of fort.towers) {
+        tower.sprite.destroy();
+        tower.hpBar.destroy();
       }
-      this.bots.push(bot);
-    });
-  }
-
-  spawnCutters(): void {
-    for (const patrol of this.world.cutters) {
-      const sprite = this.add.image(patrol.cx, patrol.cy, "cutter-ironclad").setDepth(17).setScale(0.78);
-      const light = this.add.image(patrol.cx, patrol.cy, "searchlight").setDepth(6).setOrigin(0.08, 0.5);
-      this.cutterSprites.push({ sprite, light, patrol });
     }
-  }
-
-  spawnSqualls(): void {
-    for (const squall of this.world.squalls) {
-      const gfx = this.add.ellipse(squall.x, squall.y, squall.radius * 2, squall.radius * 1.3, 0x3d5d78, 0.38);
-      gfx.setDepth(5);
-      gfx.setStrokeStyle(3, 0xf2b705, 0.55);
-      this.squallSprites.push({ gfx, data: squall });
+    for (const dock of this.docks) {
+      dock.sprite.destroy();
+      dock.label.destroy();
     }
+    for (const cove of this.coves) cove.sprite.destroy();
+    for (const reef of this.coveReefs) reef.destroy();
+    this.coveReefs = [];
+    for (const npc of this.npcs) {
+      npc.sprite.destroy();
+      npc.label.destroy();
+      npc.hpBar.destroy();
+    }
+    this.crates = [];
+    this.rings = [];
+    this.forts = [];
+    this.docks = [];
+    this.coves = [];
+    this.npcs = [];
   }
 
   drawStaticWorld(): void {
     this.portSprite = this.add.container(0, 0).setDepth(8);
-    const port = this.add.image(0, 0, "home-port").setScale(1.15);
+    const port = hd(this.add.image(0, 0, "home-port"), 230, 180);
     this.portSprite.add(port);
 
     for (const island of this.world.islands) {
@@ -356,15 +548,15 @@ export class OceanScene extends Phaser.Scene {
               ? "island-glacier"
               : "island-atoll";
       const container = this.add.container(island.x, island.y).setDepth(9);
-      const body = this.add.image(0, 0, key).setScale(island.biome === "coral_atoll" ? 0.92 : 1);
-      const chest = this.add.image(10, 18, "prop-chest").setScale(0.7);
+      const body = hd(this.add.image(0, 0, key), island.radius * 2.4, island.radius * 2.15);
+      const chest = hd(this.add.image(10, 18, "prop-chest"), 28, 22);
       container.add([body, chest]);
       const globalBeacon = harbor.world?.discoveries.some((row) => row.island_id === island.id);
       if (this.profile.beacons[island.id] || globalBeacon) {
-        container.add(this.add.image(-18, -10, "prop-beacon").setScale(0.8));
+        container.add(hd(this.add.image(-18, -10, "prop-beacon"), 22, 34));
       }
       this.islandSprites.set(island.id, container);
-      const ripple = this.add.image(island.x, island.y + 8, "island-ripple").setDepth(6).setAlpha(0.55);
+      const ripple = hd(this.add.image(island.x, island.y + 8, "island-ripple").setDepth(6).setAlpha(0.55), 150, 100);
       ripple.setData("phase", island.x * 0.01);
       this.rippleSprites.push(ripple);
       const tag = this.add
@@ -381,16 +573,16 @@ export class OceanScene extends Phaser.Scene {
     }
 
     for (const shoal of this.world.shoals) {
-      const img = this.add.image(shoal.x, shoal.y, "hazard-shoal").setDepth(7).setScale(shoal.radius / 34);
+      const img = hd(this.add.image(shoal.x, shoal.y, "hazard-shoal").setDepth(7), shoal.radius * 2.1, shoal.radius * 1.8);
       this.hazardSprites.push(img);
     }
     for (const geyser of this.world.geysers) {
-      const img = this.add.image(geyser.x, geyser.y, "hazard-geyser").setDepth(7);
+      const img = hd(this.add.image(geyser.x, geyser.y, "hazard-geyser").setDepth(7), 90, 90);
       img.setData("geyser", geyser);
       this.hazardSprites.push(img);
     }
     for (const gyre of this.world.gyres) {
-      const img = this.add.image(gyre.x, gyre.y, "hazard-gyre").setDepth(4).setScale(gyre.radius / 90);
+      const img = hd(this.add.image(gyre.x, gyre.y, "hazard-gyre").setDepth(4), gyre.radius * 1.6, gyre.radius * 1.6);
       img.setData("spin", true);
       this.hazardSprites.push(img);
     }
@@ -401,31 +593,33 @@ export class OceanScene extends Phaser.Scene {
     this.drawOcean();
     this.drawRibbons();
     this.updateHazards(dt);
-    this.updateBots(dt);
     this.updateLiveSailors();
-    this.updateCutters();
-    this.updateCrates(dt);
+    this.updateNpcs(dt);
+    this.updateForts();
+    this.updateShots(dt);
+    this.updateCoins(dt);
+    this.updateRings();
 
     if (this.sailing && !this.pausedModal && !this.sunkLock) {
       this.updatePlayer(dt);
-      this.checkWorldInteractions(dt);
+      this.checkWorldInteractions();
+      this.tryAutoBroadside();
     } else {
       this.syncBoat(this.player);
     }
 
-    this.updateMist();
+    this.drawCombatCues();
+    this.updateGustVisuals();
     this.updateCameraMood();
     if (this.time.now - this.lastHud > 80) this.emitHud(false);
-    if (this.time.now - this.lastFogSave > 2500) {
-      saveFog(this.world.seasonId, this.revealed);
-      this.lastFogSave = this.time.now;
-    }
 
     if (Phaser.Input.Keyboard.JustDown(this.keys.M!)) {
       this.mapOpen = !this.mapOpen;
       this.emitHud(true);
     }
-    if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.SPACE!)) this.tryGust();
+    if (this.sailing && (Phaser.Input.Keyboard.JustDown(this.keys.SPACE!) || Phaser.Input.Keyboard.JustDown(this.keys.SHIFT!))) {
+      this.tryGust();
+    }
     if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.E!)) this.tryClaim();
     if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.F!)) this.tryBroadside();
     if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.Q!)) {
@@ -437,31 +631,26 @@ export class OceanScene extends Phaser.Scene {
   updatePlayer(dt: number): void {
     const wing = wingStats(this.profile.upgrades.wing);
     const trim = cargoTrim(this.run.cargo);
-    let turn = 0;
-    let thrust = 0.55;
-    if (this.keys.A?.isDown || this.keys.LEFT?.isDown) turn -= 1;
-    if (this.keys.D?.isDown || this.keys.RIGHT?.isDown) turn += 1;
-    if (this.keys.W?.isDown || this.keys.UP?.isDown) thrust = 1;
-    if (this.keys.S?.isDown || this.keys.DOWN?.isDown) thrust = 0.25;
+    let dx = 0;
+    let dy = 0;
+    if (this.keys.A?.isDown || this.keys.LEFT?.isDown) dx -= 1;
+    if (this.keys.D?.isDown || this.keys.RIGHT?.isDown) dx += 1;
+    if (this.keys.W?.isDown || this.keys.UP?.isDown) dy -= 1;
+    if (this.keys.S?.isDown || this.keys.DOWN?.isDown) dy += 1;
     if (Math.hypot(this.joy.x, this.joy.y) > 0.12) {
-      const desired = Math.atan2(this.joy.y, this.joy.x);
-      this.player.heading = Phaser.Math.Angle.RotateTo(
-        this.player.heading,
-        desired,
-        wing.turnRate * trim.turn * dt,
-      );
-      thrust = Math.min(1, Math.hypot(this.joy.x, this.joy.y));
-    } else {
-      this.player.heading += turn * wing.turnRate * trim.turn * dt;
+      dx = this.joy.x;
+      dy = this.joy.y;
+    }
+    const desired = headingFromInput(dx, dy);
+    if (desired !== null) {
+      this.player.heading = steerToward(this.player.heading, desired, TURN_RATE * trim.turn, dt);
     }
 
     const ribbon = this.ribbonBoost(this.player.x, this.player.y);
-    const draft = this.draftBoost(this.player);
-    const gust = this.time.now < this.gustingUntil ? 1.85 : 1;
-    const tow = this.player.towCrate ? platingStats(this.profile.upgrades.plating).towFactor : 1;
-    const target =
-      wing.cruiseSpeed * trim.speed * thrust * ribbon * draft.speed * gust * tow;
-    this.player.speed = Phaser.Math.Linear(this.player.speed, target, 1 - Math.pow(0.001, dt));
+    const gust = this.time.now < this.gustingUntil ? GUST_DASH_MULT : 1;
+    const wind = this.time.now < this.windBoostUntil ? 1.45 : 1;
+    const target = wing.cruiseSpeed * trim.speed * ribbon * gust * wind;
+    this.player.speed = Phaser.Math.Linear(this.player.speed, target, 1 - Math.pow(0.0008, dt));
     this.player.x += Math.cos(this.player.heading) * this.player.speed * dt;
     this.player.y += Math.sin(this.player.heading) * this.player.speed * dt;
     const clamped = clampToWorld(this.player.x, this.player.y);
@@ -472,64 +661,170 @@ export class OceanScene extends Phaser.Scene {
     this.syncBoat(this.player);
     this.broadcastSea();
 
-    if (ribbon > 1.05 || draft.active) {
-      this.run.gust = Math.min(GUST_MAX, this.run.gust + (draft.active ? 28 : 16) * dt);
+    if (this.time.now < this.invulnUntil) {
+      this.player.sprite.setAlpha(Math.floor(this.time.now / 80) % 2 === 0 ? 0.35 : 1);
     } else {
-      this.run.gust = Math.min(GUST_MAX, this.run.gust + 4 * dt);
+      this.player.sprite.setAlpha(1);
     }
-
-    const vane = sunVaneStats(this.profile.upgrades.vane);
-    revealAround(this.revealed, this.player.x, this.player.y, vane.mistRadius);
   }
 
-  visibleBotCount(): number {
-    const live = seaLink.sailors.filter((sailor) => sailor.handle !== this.profile.handle).length;
-    return Math.max(2, this.bots.length - live);
+  updateNpcs(dt: number): void {
+    const t = this.time.now / 1000;
+    for (const npc of this.npcs) {
+      if (!npc.alive) {
+        npc.sprite.setVisible(false);
+        npc.label.setVisible(false);
+        npc.hpBar.clear();
+        continue;
+      }
+      npc.heading += Math.sin(t * 0.6 + npc.x * 0.01) * 0.8 * dt;
+      const speed = npc.kind === "raider" ? 78 : 64;
+      npc.x += Math.cos(npc.heading) * speed * dt;
+      npc.y += Math.sin(npc.heading) * speed * dt;
+      const home = this.world.npcs.find((row) => row.id === npc.id);
+      if (home && dist(npc.x, npc.y, home.x, home.y) > 220) {
+        npc.heading = Math.atan2(home.y - npc.y, home.x - npc.x);
+      }
+      const clamped = clampToWorld(npc.x, npc.y);
+      npc.x = clamped.x;
+      npc.y = clamped.y;
+      npc.sprite.setPosition(npc.x, npc.y);
+      npc.sprite.setRotation(npc.heading + Math.PI / 2);
+      npc.label.setPosition(npc.x, npc.y - 54);
+      this.drawHpBar(npc.hpBar, npc.x, npc.y - 68, npc.hp, npc.maxHp);
+      if (
+        this.sailing &&
+        npc.kind === "raider" &&
+        this.time.now > npc.fireAt &&
+        dist(npc.x, npc.y, this.player.x, this.player.y) < 240
+      ) {
+        npc.fireAt = this.time.now + 1400;
+        this.spawnShot(npc.x, npc.y, this.player.x, this.player.y, true, "Raider Shot");
+      }
+    }
   }
 
-  updateBots(dt: number): void {
-    const visible = this.visibleBotCount();
-    this.bots.forEach((bot, index) => {
-      const show = index < visible;
-      bot.sprite.setVisible(show);
-      bot.label.setVisible(show);
-      if (bot.pennant) bot.pennant.setVisible(show && zoneAt(bot.x, bot.y) === 4);
-    });
-    for (const bot of this.bots.slice(0, visible)) {
-      if (dist(bot.x, bot.y, bot.targetX, bot.targetY) < 50) {
-        const next = this.world.islands[Math.floor(Math.random() * this.world.islands.length)];
-        if (next) {
-          bot.targetX = next.x + (Math.random() * 80 - 40);
-          bot.targetY = next.y + (Math.random() * 80 - 40);
+  updateForts(): void {
+    for (const fort of this.forts) {
+      fort.flag.setText(fort.captured ? "⚑" : "⚔️");
+      fort.flag.setColor(fort.captured ? "#F2B705" : "#8B1E2D");
+      for (const tower of fort.towers) {
+        tower.sprite.setVisible(tower.hp > 0);
+        if (tower.hp <= 0) {
+          tower.hpBar.clear();
+          continue;
+        }
+        this.drawHpBar(tower.hpBar, tower.x, tower.y - 42, tower.hp, tower.maxHp);
+        if (!this.sailing || fort.captured) continue;
+        const range = dist(tower.x, tower.y, this.player.x, this.player.y);
+        if (range < 280 && this.time.now > tower.fireAt) {
+          if (tower.aimUntil === 0) tower.aimUntil = this.time.now + 700;
+          if (this.time.now >= tower.aimUntil) {
+            tower.fireAt = this.time.now + 1600;
+            tower.aimUntil = 0;
+            this.spawnShot(tower.x, tower.y, this.player.x, this.player.y, true, "Fort Cannon");
+          }
+        } else if (range >= 280) {
+          tower.aimUntil = 0;
         }
       }
-      const desired = Math.atan2(bot.targetY - bot.y, bot.targetX - bot.x);
-      bot.heading = Phaser.Math.Angle.RotateTo(bot.heading, desired, 2.2 * dt);
-      const zone = zoneAt(bot.x, bot.y);
-      bot.speed = 88 + zone * 8;
-      bot.x += Math.cos(bot.heading) * bot.speed * dt;
-      bot.y += Math.sin(bot.heading) * bot.speed * dt;
-      const clamped = clampToWorld(bot.x, bot.y);
-      bot.x = clamped.x;
-      bot.y = clamped.y;
-      this.recordWake(bot);
-      this.syncBoat(bot);
-      if (zone === 4 && !bot.pennant) {
-        bot.pennant = this.add.image(bot.x, bot.y, "bounty-pennant").setDepth(23).setScale(0.7);
+    }
+  }
+
+  updateShots(dt: number): void {
+    for (const shot of this.shots) {
+      shot.x += shot.vx * dt;
+      shot.y += shot.vy * dt;
+      shot.life -= dt;
+      shot.sprite.setPosition(shot.x, shot.y);
+      if (shot.life <= 0) {
+        this.splash(shot.x, shot.y);
+        shot.sprite.destroy();
+        continue;
       }
-      if (bot.pennant) {
-        bot.pennant.setVisible(zone === 4);
-        bot.pennant.setPosition(bot.x + 10, bot.y - 36);
+      if (shot.enemy) {
+        if (this.sailing && this.time.now > this.invulnUntil && dist(shot.x, shot.y, this.player.x, this.player.y) < 22) {
+          shot.life = 0;
+          shot.sprite.destroy();
+          this.hurtPlayer(shot.source);
+        }
+        continue;
       }
-      if (bot.emote && this.time.now > bot.emoteUntil) {
-        bot.emote.destroy();
-        bot.emote = undefined;
+      for (const npc of this.npcs) {
+        if (!npc.alive) continue;
+        if (dist(shot.x, shot.y, npc.x, npc.y) < 26) {
+          shot.life = 0;
+          shot.sprite.destroy();
+          this.hitNpc(npc);
+          break;
+        }
       }
-      if (Math.random() < 0.002) {
-        this.showEmote(bot, Math.random() < 0.5 ? "Ahoy!" : "Draft me!");
+      if (shot.life <= 0) continue;
+      for (const fort of this.forts) {
+        for (const tower of fort.towers) {
+          if (tower.hp <= 0) continue;
+          if (dist(shot.x, shot.y, tower.x, tower.y) < 28) {
+            shot.life = 0;
+            shot.sprite.destroy();
+            this.hitTower(fort, tower);
+            break;
+          }
+        }
       }
-      if (zone === 4 && this.sailing && dist(bot.x, bot.y, this.player.x, this.player.y) < 90) {
-        if (Math.random() < 0.01) this.hurtPlayer(0.35, `${bot.handle} fired a broadside!`);
+      if (shot.life <= 0) continue;
+      for (const crate of this.crates) {
+        if (!crate.alive) continue;
+        if (dist(shot.x, shot.y, crate.x, crate.y) < 24) {
+          shot.life = 0;
+          shot.sprite.destroy();
+          this.burstCrate(crate);
+          break;
+        }
+      }
+      if (shot.life <= 0) continue;
+      for (const cove of this.coves) {
+        if (cove.smashed) continue;
+        if (dist(shot.x, shot.y, cove.x, cove.y) < 36) {
+          shot.life = 0;
+          shot.sprite.destroy();
+          this.smashCove(cove);
+          break;
+        }
+      }
+    }
+    this.shots = this.shots.filter((shot) => shot.life > 0);
+  }
+
+  updateCoins(dt: number): void {
+    for (const coin of this.coins) {
+      const pulled = magnetPull(coin, this.player, dt, 170);
+      coin.x = pulled.x;
+      coin.y = pulled.y;
+      coin.sprite.setPosition(coin.x, coin.y);
+      if (this.sailing && dist(coin.x, coin.y, this.player.x, this.player.y) < 26) {
+        if (coin.heart) {
+          this.run.hull = Math.min(this.run.maxHull, this.run.hull + 1);
+          this.toast("+1 ♥ Repair Plank");
+        } else {
+          this.run.unbankedGold += coin.gold;
+          audio.play("coin");
+        }
+        coin.sprite.destroy();
+        coin.gold = -1;
+      }
+    }
+    this.coins = this.coins.filter((coin) => coin.gold >= 0);
+  }
+
+  updateRings(): void {
+    for (const ring of this.rings) {
+      ring.sprite.setAlpha(0.72 + Math.sin(this.time.now / 220) * 0.22);
+      if (!this.sailing || this.time.now < ring.readyAt) continue;
+      if (dist(this.player.x, this.player.y, ring.x, ring.y) < ring.radius) {
+        ring.readyAt = this.time.now + 7000;
+        this.windBoostUntil = this.time.now + 900;
+        audio.play("ring");
+        this.toast("Wind Boost Ring!");
       }
     }
   }
@@ -537,7 +832,7 @@ export class OceanScene extends Phaser.Scene {
   updateLiveSailors(): void {
     for (const event of seaLink.takeEvents()) {
       if (event.type === "broadside" && event.target && seaLink.sailors.some((s) => s.id === event.target && s.handle === this.profile.handle)) {
-        this.hurtPlayer(1, "A rival corsair fired a broadside!");
+        this.hurtPlayer("Rival Broadside");
       }
       if (event.type === "emote" && event.id) {
         const boat = this.liveBoats.find((item) => item.shipKey === event.id);
@@ -550,7 +845,6 @@ export class OceanScene extends Phaser.Scene {
       if (!seen.has(boat.shipKey)) {
         boat.sprite.destroy();
         boat.label.destroy();
-        boat.pennant?.destroy();
         boat.emote?.destroy();
       }
     }
@@ -568,23 +862,17 @@ export class OceanScene extends Phaser.Scene {
       boat.gold = sailor.gold;
       this.syncBoat(boat);
       if (sailor.emote && this.time.now > boat.emoteUntil) this.showEmote(boat, sailor.emote);
-      if (sailor.pennant || sailor.zone === 4) {
-        if (!boat.pennant) boat.pennant = this.add.image(boat.x, boat.y, "bounty-pennant").setDepth(23).setScale(0.7);
-        boat.pennant.setVisible(true);
-        boat.pennant.setPosition(boat.x + 10, boat.y - 36);
-      }
     }
   }
 
   makeLiveBoat(id: string, handle: string, x: number, y: number): Boat {
-    const key = SHIP_KEYS[Math.abs(id.length + handle.length) % SHIP_KEYS.length] ?? "cutter-mira";
-    const sprite = this.add.image(x, y, key).setDepth(18).setScale(0.66);
+    const sprite = hd(this.add.image(x, y, "cutter-live").setDepth(18), 84, 116);
     const label = this.add
-      .text(x, y, handle, {
+      .text(x, y, `● ${handle}`, {
         fontFamily: "Plus Jakarta Sans, sans-serif",
         fontSize: "12px",
-        color: "#183244",
-        backgroundColor: "#FFF6E3",
+        color: "#0E5B3A",
+        backgroundColor: "#E5FFF4",
         padding: { x: 5, y: 2 },
       })
       .setOrigin(0.5, 1)
@@ -598,8 +886,6 @@ export class OceanScene extends Phaser.Scene {
       sprite,
       label,
       wake: [],
-      targetX: x,
-      targetY: y,
       hull: 3,
       gold: 0,
       emoteUntil: 0,
@@ -619,31 +905,8 @@ export class OceanScene extends Phaser.Scene {
       wake: this.player.wake.slice(-18),
       gold: this.run.unbankedGold,
       zone: zoneAt(this.player.x, this.player.y),
-      pennant: zoneAt(this.player.x, this.player.y) === 4 && bountyTier(this.run.unbankedGold) !== "none",
+      pennant: false,
     });
-  }
-
-  updateCutters(): void {
-    const t = this.time.now / 1000;
-    for (const cutter of this.cutterSprites) {
-      const a = cutter.patrol.phase + t * cutter.patrol.speed;
-      const x = cutter.patrol.cx + Math.cos(a) * cutter.patrol.radius;
-      const y = cutter.patrol.cy + Math.sin(a) * cutter.patrol.radius;
-      const heading = a + Math.PI / 2;
-      cutter.sprite.setPosition(x, y);
-      cutter.sprite.setRotation(heading + Math.PI / 2);
-      cutter.light.setPosition(x, y);
-      cutter.light.setRotation(heading);
-      if (
-        this.sailing &&
-        this.time.now > this.invulnUntil &&
-        dist(this.player.x, this.player.y, x, y) < 150
-      ) {
-        const ang = Math.atan2(this.player.y - y, this.player.x - x);
-        const diff = Math.abs(Phaser.Math.Angle.Wrap(ang - heading));
-        if (diff < 0.45) this.hurtPlayer(0.45, "Ironclad Cutter spotted your sails!");
-      }
-    }
   }
 
   updateHazards(dt: number): void {
@@ -652,79 +915,41 @@ export class OceanScene extends Phaser.Scene {
       if (img.getData("spin")) img.rotation += dt * 1.4;
       const geyser = img.getData("geyser") as World["geysers"][number] | undefined;
       if (geyser) {
-        const pulse = (Math.sin(this.time.now / 1000 / geyser.period * Math.PI * 2 + geyser.phase) + 1) / 2;
-        img.setScale(0.85 + pulse * 0.45);
+        const pulse = (Math.sin((this.time.now / 1000 / geyser.period) * Math.PI * 2 + geyser.phase) + 1) / 2;
+        img.setDisplaySize(90 * (0.85 + pulse * 0.45), 90 * (0.85 + pulse * 0.45));
         img.setAlpha(0.55 + pulse * 0.45);
         if (this.sailing && pulse > 0.86 && dist(this.player.x, this.player.y, geyser.x, geyser.y) < geyser.radius) {
-          this.player.x += Math.cos(this.player.heading) * 40 * dt * 8;
-          this.player.y += Math.sin(this.player.heading) * 40 * dt * 8;
-          this.hurtPlayer(0.25 * dt * 8, "Tide Geyser tossed the cutter!");
+          this.hurtPlayer("Tide Geyser");
         }
-      }
-    }
-    for (const gyre of this.world.gyres) {
-      if (!this.sailing) continue;
-      const d = dist(this.player.x, this.player.y, gyre.x, gyre.y);
-      if (d < gyre.radius && this.time.now >= this.gustingUntil) {
-        const pull = (1 - d / gyre.radius) * 70 * dt;
-        this.player.x += ((gyre.x - this.player.x) / (d || 1)) * pull;
-        this.player.y += ((gyre.y - this.player.y) / (d || 1)) * pull;
-        this.player.heading += 1.8 * dt;
-      }
-    }
-    for (const squall of this.squallSprites) {
-      squall.data.x += squall.data.vx * dt;
-      squall.data.y += squall.data.vy * dt;
-      if (Math.hypot(squall.data.x, squall.data.y) > WORLD_RADIUS - 200) {
-        squall.data.vx *= -1;
-        squall.data.vy *= -1;
-      }
-      squall.gfx.setPosition(squall.data.x, squall.data.y);
-      if (this.sailing && dist(this.player.x, this.player.y, squall.data.x, squall.data.y) < squall.data.radius) {
-        this.player.heading += 0.8 * dt;
-        if (Math.random() < 0.01) this.hurtPlayer(0.4, "Squall Front lightning struck!");
       }
     }
     if (!this.sailing) return;
     for (const shoal of this.world.shoals) {
       if (dist(this.player.x, this.player.y, shoal.x, shoal.y) < shoal.radius + 10) {
-        const dmg = 0.55 * platingStats(this.profile.upgrades.plating).shoalDamage * dt * 3;
-        this.hurtPlayer(dmg, "Coral Shoal scraped the hull!");
-        this.player.speed *= 0.92;
+        this.hurtPlayer("Reef Rocks");
+        this.player.speed *= 0.86;
+      }
+    }
+    for (const cove of this.coves) {
+      if (dist(this.player.x, this.player.y, cove.x + 46, cove.y + 18) < 28 || dist(this.player.x, this.player.y, cove.x - 40, cove.y + 22) < 26) {
+        this.hurtPlayer("Reef Rocks");
       }
     }
   }
 
-  updateCrates(_dt: number): void {
-    for (const crate of this.crates) {
-      if (crate.towedBy === this.player.handle) {
-        crate.x = this.player.x - Math.cos(this.player.heading) * 46;
-        crate.y = this.player.y - Math.sin(this.player.heading) * 46;
-        this.player.towCrate = crate;
-      } else if (crate.towedBy) {
-        const bot = this.bots.find((b) => b.handle === crate.towedBy);
-        if (bot) {
-          crate.x = bot.x - Math.cos(bot.heading) * 46;
-          crate.y = bot.y - Math.sin(bot.heading) * 46;
-          bot.towCrate = crate;
-        }
-      }
-      crate.sprite.setPosition(crate.x, crate.y);
-    }
-    void _dt;
-  }
-
-  checkWorldInteractions(_dt: number): void {
+  checkWorldInteractions(): void {
     if (inHomePort(this.player.x, this.player.y) && this.run.unbankedGold > 0) {
-      if (this.player.towCrate) {
-        this.pvpSalvaged += this.player.towCrate.gold;
-      this.run.unbankedGold += this.player.towCrate.gold;
-        this.player.towCrate.sprite.destroy();
-        this.crates = this.crates.filter((c) => c !== this.player.towCrate);
-        this.player.towCrate = undefined;
-      }
       this.returnToPort(false);
       return;
+    }
+
+    this.nearbyDock = this.docks.find((dock) => dist(this.player.x, this.player.y, dock.x, dock.y) < 78) ?? null;
+
+    for (const crate of this.crates) {
+      if (crate.alive && dist(this.player.x, this.player.y, crate.x, crate.y) < 36) this.burstCrate(crate);
+    }
+    for (const cove of this.coves) {
+      if (!cove.smashed && dist(this.player.x, this.player.y, cove.x, cove.y) < 42) this.smashCove(cove);
     }
 
     for (const island of this.world.islands) {
@@ -734,19 +959,246 @@ export class OceanScene extends Phaser.Scene {
         }
       }
     }
+  }
 
-    const near = islandInReach(this.world, this.player.x, this.player.y, 36);
-    if (near && !this.run.islandsLooted.includes(near.id) && !this.pausedModal) {
-      this.openDiscovery(near);
+  tryAutoBroadside(): void {
+    if (this.time.now - this.lastAutoFire < 680) return;
+    const target = this.nearestArcTarget(AUTO_BROADSIDE_RANGE);
+    if (!target) return;
+    this.lastAutoFire = this.time.now;
+    this.fireAt(target.x, target.y, false);
+  }
+
+  tryBroadside(): void {
+    if (!this.sailing) return;
+    if (this.time.now - this.lastSalvo < 420) return;
+    this.lastSalvo = this.time.now;
+    const target = this.nearestTarget(HEAVY_SALVO_RANGE);
+    const aimX = target?.x ?? this.player.x + Math.cos(this.player.heading + Math.PI / 2) * 140;
+    const aimY = target?.y ?? this.player.y + Math.sin(this.player.heading + Math.PI / 2) * 140;
+    this.fireAt(aimX, aimY, true);
+    const otherX = this.player.x + Math.cos(this.player.heading - Math.PI / 2) * 140;
+    const otherY = this.player.y + Math.sin(this.player.heading - Math.PI / 2) * 140;
+    this.spawnShot(this.player.x, this.player.y, otherX, otherY, false, "player");
+  }
+
+  fireAt(x: number, y: number, heavy: boolean): void {
+    audio.play("cannon");
+    this.muzzleSmoke();
+    this.spawnShot(this.player.x, this.player.y, x, y, false, "player");
+    if (heavy) {
+      this.spawnShot(this.player.x, this.player.y, x + 10, y - 8, false, "player");
+      this.spawnShot(this.player.x, this.player.y, x - 10, y + 8, false, "player");
     }
+    this.cameras.main.shake(70, 0.0025);
+  }
 
-    for (const crate of this.crates) {
-      if (!crate.towedBy && dist(this.player.x, this.player.y, crate.x, crate.y) < 42) {
-        crate.towedBy = this.player.handle;
-        this.player.towCrate = crate;
-        this.toast("Salvage Tow-Line hooked. Haul it home!");
+  nearestArcTarget(range: number): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bestD = range;
+    const consider = (x: number, y: number) => {
+      if (!inBroadsideArc(this.player.heading, this.player, { x, y }, range)) return;
+      const d = dist(this.player.x, this.player.y, x, y);
+      if (d < bestD) {
+        bestD = d;
+        best = { x, y };
       }
+    };
+    for (const npc of this.npcs) if (npc.alive) consider(npc.x, npc.y);
+    for (const fort of this.forts) for (const tower of fort.towers) if (tower.hp > 0) consider(tower.x, tower.y);
+    for (const crate of this.crates) if (crate.alive) consider(crate.x, crate.y);
+    for (const cove of this.coves) if (!cove.smashed) consider(cove.x, cove.y);
+    return best;
+  }
+
+  nearestTarget(range: number): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bestD = range;
+    const consider = (x: number, y: number) => {
+      const d = dist(this.player.x, this.player.y, x, y);
+      if (d < bestD) {
+        bestD = d;
+        best = { x, y };
+      }
+    };
+    for (const npc of this.npcs) if (npc.alive) consider(npc.x, npc.y);
+    for (const fort of this.forts) for (const tower of fort.towers) if (tower.hp > 0) consider(tower.x, tower.y);
+    for (const crate of this.crates) if (crate.alive) consider(crate.x, crate.y);
+    return best;
+  }
+
+  spawnShot(x: number, y: number, tx: number, ty: number, enemy: boolean, source: string): void {
+    const ang = Math.atan2(ty - y, tx - x);
+    const speed = enemy ? 240 : 320;
+    const sprite = hd(
+      this.add.image(x, y, enemy ? "cannonball-enemy" : "cannonball").setDepth(17),
+      enemy ? 14 : 12,
+      enemy ? 14 : 12,
+    );
+    if (enemy) sprite.setTint(0xff4a4a);
+    this.shots.push({
+      x,
+      y,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      enemy,
+      source,
+      sprite,
+      life: 1.15,
+    });
+  }
+
+  hitNpc(npc: NpcShip): void {
+    npc.hp -= 1;
+    audio.play("hit");
+    this.sparks(npc.x, npc.y);
+    if (npc.hp > 0) return;
+    npc.alive = false;
+    this.burstCoins(npc.x, npc.y, npc.gold, npc.kind === "raider" && Math.random() < 0.45);
+    this.toast(npc.kind === "raider" ? "Raider Sloop sunk! Gold inbound." : "Merchant hold burst open!");
+  }
+
+  hitTower(fort: FortActor, tower: TowerActor): void {
+    tower.hp -= 1;
+    audio.play("hit");
+    this.sparks(tower.x, tower.y);
+    if (tower.hp > 0) return;
+    audio.play("explode");
+    this.burst(tower.x, tower.y, "smoke1", 8);
+    tower.sprite.setVisible(false);
+    if (fortCaptured(fort.towers) && !fort.captured) this.captureFort(fort);
+  }
+
+  captureFort(fort: FortActor): void {
+    fort.captured = true;
+    audio.play("fanfare");
+    this.burstCoins(fort.x, fort.y, fort.vaultGold || FORT_VAULT_GOLD, false);
+    this.toast(`${fort.name} captured! Vault +${fort.vaultGold} G`);
+  }
+
+  burstCrate(crate: CrateActor): void {
+    if (!crate.alive) return;
+    crate.alive = false;
+    crate.sprite.setVisible(false);
+    audio.play("smash");
+    this.burstCoins(crate.x, crate.y, crate.gold, false);
+  }
+
+  smashCove(cove: CoveActor): void {
+    if (cove.smashed) return;
+    cove.smashed = true;
+    cove.sprite.setAlpha(0.45);
+    audio.play("smash");
+    this.burstCoins(cove.x, cove.y, cove.gold, false);
+    this.toast(`${cove.name} treasure burst into the sea!`);
+  }
+
+  burstCoins(x: number, y: number, gold: number, heart: boolean): void {
+    const n = Math.max(4, Math.min(12, Math.round(gold / 18)));
+    const each = Math.max(4, Math.round(gold / n));
+    for (let i = 0; i < n; i += 1) {
+      const ang = (i / n) * Math.PI * 2;
+      const sprite = hd(this.add.image(x, y, "gold-coin").setDepth(16), 18, 18);
+      this.coins.push({
+        x: x + Math.cos(ang) * 18,
+        y: y + Math.sin(ang) * 18,
+        gold: each,
+        heart: false,
+        sprite,
+      });
     }
+    if (heart) {
+      const sprite = hd(this.add.image(x, y - 12, "repair-heart").setDepth(16), 20, 18);
+      this.coins.push({ x, y: y - 12, gold: 0, heart: true, sprite });
+    }
+  }
+
+  tryGust(): void {
+    if (!this.sailing || !gustReady(this.time.now, this.gustReadyAt)) return;
+    this.gustReadyAt = this.time.now + GUST_COOLDOWN_MS;
+    this.gustingUntil = this.time.now + GUST_DASH_MS;
+    this.invulnUntil = Math.max(this.invulnUntil, this.time.now + 280);
+    this.player.speed *= GUST_DASH_MULT;
+    audio.play("gust");
+    this.cameras.main.shake(120, 0.004);
+    this.burst(
+      this.player.x - Math.cos(this.player.heading) * 28,
+      this.player.y - Math.sin(this.player.heading) * 28,
+      "wake-foam",
+      6,
+    );
+  }
+
+  hurtPlayer(source: string): void {
+    if (this.time.now < this.invulnUntil || !this.sailing) return;
+    this.run.hull = Math.max(0, this.run.hull - 1);
+    this.invulnUntil = this.time.now + 900;
+    this.damageFlashUntil = this.time.now + 300;
+    this.combatFeed = damageFeed(source);
+    this.combatFeedUntil = this.time.now + 1800;
+    this.cameras.main.shake(180, 0.01);
+    audio.play("hurt");
+    audio.play("hit");
+    this.burst(this.player.x, this.player.y, "splinter", 7);
+    const tag = this.add
+      .text(this.player.x, this.player.y - 40, "-1 ♥", {
+        fontFamily: "Plus Jakarta Sans, sans-serif",
+        fontSize: "20px",
+        color: "#E23B3B",
+        fontStyle: "800",
+      })
+      .setOrigin(0.5)
+      .setDepth(40);
+    this.tweens.add({
+      targets: tag,
+      y: tag.y - 36,
+      alpha: 0,
+      duration: 700,
+      onComplete: () => tag.destroy(),
+    });
+    this.emitHud(true);
+    if (isSunk(this.run)) this.sinkPlayer(source);
+  }
+
+  sinkPlayer(reason: string): void {
+    this.sunkLock = true;
+    const lost = this.run.unbankedGold;
+    const sunk = sinkRun(this.profile, this.run);
+    this.profile = sunk.profile;
+    this.run = sunk.run;
+    saveProfile(this.profile);
+    bus.emit("profile", this.profile);
+    void harborSink(this.profile, {
+      lost_gold: lost,
+      islands_charted: this.run.islandsLooted.length,
+      pvp_salvaged: this.pvpSalvaged,
+    });
+    bus.emit("toast", `${reason} sank the cutter. Lost ${lost} unbanked Gold. Banked Gold is safe.`);
+    bus.emit("screen", "sunk");
+    this.time.delayedCall(1800, () => this.returnToPort(true));
+  }
+
+  bankAtDock(): void {
+    if (!this.nearbyDock) return;
+    this.bankGold(this.nearbyDock.name);
+  }
+
+  repairAtDock(): void {
+    if (!this.nearbyDock) return;
+    if (this.run.hull >= this.run.maxHull) {
+      this.toast("Hull is already sound.");
+      return;
+    }
+    if (this.profile.bankedGold < OUTPOST_REPAIR_COST) {
+      this.toast("Need 50 banked Gold to repair.");
+      return;
+    }
+    this.profile = { ...this.profile, bankedGold: this.profile.bankedGold - OUTPOST_REPAIR_COST };
+    this.run.hull = Math.min(this.run.maxHull, this.run.hull + 1);
+    saveProfile(this.profile);
+    bus.emit("profile", this.profile);
+    audio.play("bank");
+    this.toast("Outpost patched 1 Heart for 50 G.");
   }
 
   openDiscovery(island: Island): void {
@@ -772,16 +1224,14 @@ export class OceanScene extends Phaser.Scene {
   }
 
   tryClaim(): void {
-    const island =
-      this.discoveryIsland ?? islandInReach(this.world, this.player.x, this.player.y, 40);
-    if (!island) {
-      const crate = this.crates.find(
-        (c) => !c.towedBy && dist(this.player.x, this.player.y, c.x, c.y) < 50,
-      );
-      if (crate) {
-        crate.towedBy = this.player.handle;
-        this.player.towCrate = crate;
-      }
+    if (this.nearbyDock) {
+      this.bankAtDock();
+      return;
+    }
+    const island = this.discoveryIsland ?? islandInReach(this.world, this.player.x, this.player.y, 40);
+    if (!island) return;
+    if (!this.discoveryIsland) {
+      this.openDiscovery(island);
       return;
     }
     const result = claimIsland(this.profile, this.run, island, `Voyage #${this.world.voyageNumber}`);
@@ -800,11 +1250,12 @@ export class OceanScene extends Phaser.Scene {
     if (result.firstCharted) {
       this.runDiscoveries.push({ island_id: island.id, island_name: island.name });
       void harborPlant(island.id, island.name);
-      seaLink.socket?.readyState === WebSocket.OPEN &&
+      if (seaLink.socket?.readyState === WebSocket.OPEN) {
         seaLink.socket.send(JSON.stringify({ type: "beacon", island_id: island.id, island_name: island.name }));
+      }
     }
     const container = this.islandSprites.get(island.id);
-    if (container) container.add(this.add.image(-18, -10, "prop-beacon").setScale(0.8));
+    if (container) container.add(hd(this.add.image(-18, -10, "prop-beacon"), 22, 34));
     this.pausedModal = false;
     this.discoveryIsland = null;
     bus.emit("discovery", null);
@@ -815,97 +1266,9 @@ export class OceanScene extends Phaser.Scene {
     );
   }
 
-  tryGust(): void {
-    if (!this.sailing || this.run.gust < GUST_READY) return;
-    this.run.gust = Math.max(0, this.run.gust - 55);
-    this.gustingUntil = this.time.now + 780;
-    this.invulnUntil = this.time.now + 400;
-    this.cameras.main.shake(120, 0.004);
-  }
-
-  tryBroadside(): void {
-    if (!this.sailing || zoneAt(this.player.x, this.player.y) !== 4) {
-      this.toast("Broadsides are only loosed in Corsair Reach.");
-      return;
-    }
-    let hit: Boat | null = null;
-    let best = 130;
-    for (const bot of [...this.bots.slice(0, this.visibleBotCount()), ...this.liveBoats]) {
-      const d = dist(this.player.x, this.player.y, bot.x, bot.y);
-      if (d < best) {
-        best = d;
-        hit = bot;
-      }
-    }
-    if (hit && this.liveBoats.includes(hit)) {
-      seaLink.socket?.readyState === WebSocket.OPEN &&
-        seaLink.socket.send(JSON.stringify({ type: "broadside", target: hit.shipKey, x: hit.x, y: hit.y }));
-    }
-    if (!hit) {
-      this.toast("No rival cutter in broadside range.");
-      return;
-    }
-    hit.hull -= 1;
-    this.cameras.main.shake(80, 0.003);
-    if (hit.hull <= 0) {
-      const crate: SalvageCrate = {
-        x: hit.x,
-        y: hit.y,
-        gold: Math.max(80, hit.gold),
-        sprite: this.add.image(hit.x, hit.y, "salvage-crate").setDepth(16),
-        towedBy: null,
-      };
-      this.crates.push(crate);
-      hit.hull = 3;
-      hit.gold = 90;
-      const island = nearestIsland(this.world, hit.x, hit.y);
-      hit.x = island?.x ?? 0;
-      hit.y = (island?.y ?? 0) + 120;
-      this.toast(`${hit.handle} struck their colors! Salvage crate adrift.`);
-    } else {
-      this.toast(`Broadside struck ${hit.handle}!`);
-    }
-  }
-
-  hurtPlayer(amount: number, reason: string): void {
-    if (this.time.now < this.invulnUntil || !this.sailing) return;
-    this.run = applyHullDamage(this.run, amount);
-    this.invulnUntil = this.time.now + 500;
-    if (isSunk(this.run)) this.sinkPlayer(reason);
-  }
-
-  sinkPlayer(reason: string): void {
-    this.sunkLock = true;
-    const lost = this.run.unbankedGold;
-    if (zoneAt(this.player.x, this.player.y) === 4 && lost > 0) {
-      this.crates.push({
-        x: this.player.x,
-        y: this.player.y,
-        gold: lost,
-        sprite: this.add.image(this.player.x, this.player.y, "salvage-crate").setDepth(16),
-        towedBy: null,
-      });
-    }
-    const sunk = sinkRun(this.profile, this.run);
-    this.profile = sunk.profile;
-    this.run = sunk.run;
-    saveProfile(this.profile);
-    bus.emit("profile", this.profile);
-    void harborSink(this.profile, {
-      lost_gold: lost,
-      islands_charted: this.run.islandsLooted.length,
-      pvp_salvaged: this.pvpSalvaged,
-    });
-    bus.emit("toast", `${reason} Lost ${lost} unbanked Gold. Banked Gold is safe.`);
-    bus.emit("screen", "sunk");
-    this.time.delayedCall(1800, () => this.returnToPort(true));
-  }
-
   ribbonBoost(x: number, y: number): number {
-    const sight = sunVaneStats(this.profile.upgrades.vane).ribbonSight;
     const boost = wingStats(this.profile.upgrades.wing).ribbonBoost;
     for (const ribbon of this.world.ribbons) {
-      if (dist(x, y, ribbon.points[0]?.x ?? 0, ribbon.points[0]?.y ?? 0) > sight + 800) continue;
       for (let i = 0; i < ribbon.points.length - 1; i += 1) {
         const a = ribbon.points[i]!;
         const b = ribbon.points[i + 1]!;
@@ -915,27 +1278,14 @@ export class OceanScene extends Phaser.Scene {
     return 1;
   }
 
-  draftBoost(boat: Boat): { active: boolean; speed: number; label: string } {
-    const radius = wingStats(this.profile.upgrades.wing).draftRadius;
-    for (const other of [...this.bots, ...this.liveBoats]) {
-      for (const p of other.wake) {
-        if (dist(boat.x, boat.y, p.x, p.y) < radius) {
-          return { active: true, speed: 1.18, label: `DRAFTING · ${other.handle}` };
-        }
-      }
-    }
-    return { active: false, speed: 1, label: "" };
-  }
-
   recordWake(boat: Boat): void {
     boat.wake.push({ x: boat.x, y: boat.y });
     if (boat.wake.length > 18) boat.wake.shift();
     if (boat.wake.length % 2 === 0 && this.cameras.main.worldView.contains(boat.x, boat.y)) {
-      const foam = this.add.image(boat.x, boat.y, "wake-foam").setDepth(3).setAlpha(0.55).setScale(0.7);
+      const foam = hd(this.add.image(boat.x, boat.y, "wake-foam").setDepth(3).setAlpha(0.55), 28, 16);
       this.tweens.add({
         targets: foam,
         alpha: 0,
-        scale: 1.3,
         duration: 700,
         onComplete: () => foam.destroy(),
       });
@@ -945,26 +1295,7 @@ export class OceanScene extends Phaser.Scene {
   syncBoat(boat: Boat): void {
     boat.sprite.setPosition(boat.x, boat.y);
     boat.sprite.setRotation(boat.heading + Math.PI / 2);
-    boat.label.setPosition(boat.x, boat.y - 52);
-    if (boat === this.player) {
-      const vane = this.children.getByName("player-vane") as Phaser.GameObjects.Image | null;
-      if (vane) {
-        vane.setPosition(
-          boat.x + Math.cos(boat.heading) * 28,
-          boat.y + Math.sin(boat.heading) * 28,
-        );
-        vane.rotation += 0.08;
-      }
-      this.vaneRing.setPosition(boat.x, boat.y);
-      this.vaneRing.setRadius(sunVaneStats(this.profile.upgrades.vane).mistRadius);
-      if (zoneAt(boat.x, boat.y) === 4 && bountyTier(this.run.unbankedGold) !== "none") {
-        if (!boat.pennant) boat.pennant = this.add.image(boat.x, boat.y, "bounty-pennant").setDepth(23);
-        boat.pennant.setVisible(true);
-        boat.pennant.setPosition(boat.x + 8, boat.y - 38);
-      } else if (boat.pennant) {
-        boat.pennant.setVisible(false);
-      }
-    }
+    boat.label.setPosition(boat.x, boat.y - 56);
   }
 
   pushFromIslands(boat: Boat): void {
@@ -975,6 +1306,14 @@ export class OceanScene extends Phaser.Scene {
         const push = (min - d) / d;
         boat.x += (boat.x - island.x) * push;
         boat.y += (boat.y - island.y) * push;
+      }
+    }
+    for (const fort of this.forts) {
+      const d = dist(boat.x, boat.y, fort.x, fort.y);
+      if (d < 48 && d > 0.1) {
+        const push = (48 - d) / d;
+        boat.x += (boat.x - fort.x) * push;
+        boat.y += (boat.y - fort.y) * push;
       }
     }
     if (dist(boat.x, boat.y, 0, 0) < 36) {
@@ -993,12 +1332,13 @@ export class OceanScene extends Phaser.Scene {
     this.oceanGfx.clear();
     this.oceanGfx.fillStyle(oceanColor(this.player.x, this.player.y), 1);
     this.oceanGfx.fillRect(x - 20, y - 20, w + 40, h + 40);
+    this.oceanGfx.fillStyle(0x7ee7ef, 0.12);
+    this.oceanGfx.fillCircle(this.player.x, this.player.y, 420);
     drawOceanWaves(this.oceanGfx, new Phaser.Geom.Rectangle(x, y, w, h), this.time.now);
-    this.oceanGfx.lineStyle(2, 0xe8fbff, 0.12);
+    this.oceanGfx.lineStyle(3, 0xffffff, 0.28);
     this.oceanGfx.strokeCircle(0, 0, HOME_PORT_RADIUS);
     for (const ripple of this.rippleSprites) {
       const phase = (ripple.getData("phase") as number) + this.time.now / 700;
-      ripple.setScale(0.92 + Math.sin(phase) * 0.08);
       ripple.setAlpha(0.35 + (Math.sin(phase) + 1) * 0.12);
     }
   }
@@ -1006,34 +1346,66 @@ export class OceanScene extends Phaser.Scene {
   drawRibbons(): void {
     this.ribbonGfx.clear();
     const t = this.time.now / 400;
-    const sight = sunVaneStats(this.profile.upgrades.vane).ribbonSight;
     for (const ribbon of this.world.ribbons) {
-      const first = ribbon.points[0];
-      if (!first) continue;
-      if (dist(this.player.x, this.player.y, first.x, first.y) > sight + 900) continue;
-      this.ribbonGfx.lineStyle(26, 0x5be7c4, 0.34);
+      this.ribbonGfx.lineStyle(22, 0x5be7c4, 0.28);
       this.strokeRibbon(ribbon.points);
-      this.ribbonGfx.lineStyle(8, 0xf2b705, 0.28);
-      this.strokeRibbon(ribbon.points);
-      this.ribbonGfx.lineStyle(5, 0xe8fbff, 0.95);
+      this.ribbonGfx.lineStyle(5, 0xe8fbff, 0.9);
       this.strokeDashed(ribbon.points, t);
     }
-    const draft = this.draftBoost(this.player);
-    if (draft.active) {
-      this.ribbonGfx.lineStyle(6, 0x5be7c4, 0.55);
-      this.ribbonGfx.beginPath();
-      this.ribbonGfx.moveTo(this.player.x, this.player.y);
-      const lead = this.bots.find((b) => draft.label.includes(b.handle));
-      if (lead) this.ribbonGfx.lineTo(lead.x, lead.y);
-      this.ribbonGfx.strokePath();
+  }
+
+  drawCombatCues(): void {
+    this.combatGfx.clear();
+    if (!this.sailing) return;
+    const nearby = this.nearestTarget(AUTO_BROADSIDE_RANGE + 40);
+    if (nearby) {
+      this.combatGfx.lineStyle(2, 0xfff6e3, 0.28);
+      this.combatGfx.beginPath();
+      this.combatGfx.arc(
+        this.player.x,
+        this.player.y,
+        AUTO_BROADSIDE_RANGE,
+        this.player.heading + Math.PI / 2 - 0.72,
+        this.player.heading + Math.PI / 2 + 0.72,
+      );
+      this.combatGfx.strokePath();
+      this.combatGfx.beginPath();
+      this.combatGfx.arc(
+        this.player.x,
+        this.player.y,
+        AUTO_BROADSIDE_RANGE,
+        this.player.heading - Math.PI / 2 - 0.72,
+        this.player.heading - Math.PI / 2 + 0.72,
+      );
+      this.combatGfx.strokePath();
     }
-    for (const crate of this.crates) {
-      if (!crate.towedBy) continue;
-      const owner = crate.towedBy === this.player.handle ? this.player : this.bots.find((b) => b.handle === crate.towedBy);
-      if (!owner) continue;
-      this.ribbonGfx.lineStyle(3, 0xf2b705, 0.9);
-      this.ribbonGfx.lineBetween(owner.x, owner.y, crate.x, crate.y);
+    for (const fort of this.forts) {
+      for (const tower of fort.towers) {
+        if (tower.hp <= 0 || tower.aimUntil === 0) continue;
+        this.combatGfx.lineStyle(3, 0xe23b3b, 0.85);
+        this.combatGfx.lineBetween(tower.x, tower.y, this.player.x, this.player.y);
+        this.combatGfx.strokeCircle(this.player.x, this.player.y, 28);
+      }
     }
+  }
+
+  updateGustVisuals(): void {
+    const dashing = this.time.now < this.gustingUntil;
+    this.gustCone.setAlpha(dashing ? 0.9 : 0);
+    this.gustCone.setPosition(
+      this.player.x - Math.cos(this.player.heading) * 46,
+      this.player.y - Math.sin(this.player.heading) * 46,
+    );
+    this.gustCone.setRotation(this.player.heading + Math.PI / 2);
+    this.gustBar.clear();
+    if (!this.sailing) return;
+    const ratio = gustCooldownRatio(this.time.now, this.gustReadyAt);
+    const x = this.player.x - 28;
+    const y = this.player.y + 58;
+    this.gustBar.fillStyle(0x183244, 0.45);
+    this.gustBar.fillRoundedRect(x, y, 56, 7, 3);
+    this.gustBar.fillStyle(ratio >= 1 ? 0xf2b705 : 0xfff6e3, 0.95);
+    this.gustBar.fillRoundedRect(x, y, 56 * ratio, 7, 3);
   }
 
   strokeRibbon(points: { x: number; y: number }[]): void {
@@ -1064,25 +1436,48 @@ export class OceanScene extends Phaser.Scene {
     }
   }
 
-  updateMist(): void {
-    const vane = sunVaneStats(this.profile.upgrades.vane).mistRadius;
-    this.mistVeil.update(this.revealed, this.player.x, this.player.y, vane);
-    for (const [id, label] of this.islandLabels) {
-      const island = this.world.islands.find((item) => item.id === id);
-      if (!island) continue;
-      const seen =
-        isRevealed(this.revealed, island.x, island.y) ||
-        dist(island.x, island.y, this.player.x, this.player.y) < vane + 40;
-      label.setVisible(seen);
-    }
-  }
-
-  refreshMist(): void {
-    this.updateMist();
-  }
-
   updateCameraMood(): void {
     this.cameras.main.setBackgroundColor(oceanColor(this.player.x, this.player.y));
+  }
+
+  drawHpBar(gfx: Phaser.GameObjects.Graphics, x: number, y: number, hp: number, maxHp: number): void {
+    gfx.clear();
+    gfx.fillStyle(0x183244, 0.55);
+    gfx.fillRect(x - 18, y, 36, 5);
+    gfx.fillStyle(0xe23b3b, 0.95);
+    gfx.fillRect(x - 18, y, 36 * Math.max(0, hp / maxHp), 5);
+  }
+
+  muzzleSmoke(): void {
+    this.burst(
+      this.player.x + Math.cos(this.player.heading + Math.PI / 2) * 22,
+      this.player.y + Math.sin(this.player.heading + Math.PI / 2) * 22,
+      "smoke1",
+      3,
+    );
+  }
+
+  sparks(x: number, y: number): void {
+    this.burst(x, y, "spark", 5);
+  }
+
+  splash(x: number, y: number): void {
+    const img = hd(this.add.image(x, y, "splash").setDepth(15).setAlpha(0.9), 28, 18);
+    this.tweens.add({ targets: img, alpha: 0, duration: 280, onComplete: () => img.destroy() });
+  }
+
+  burst(x: number, y: number, key: string, count: number): void {
+    for (let i = 0; i < count; i += 1) {
+      const img = hd(this.add.image(x, y, key).setDepth(25), 16, 16);
+      this.tweens.add({
+        targets: img,
+        x: x + (Math.random() - 0.5) * 46,
+        y: y + (Math.random() - 0.5) * 46,
+        alpha: 0,
+        duration: 380,
+        onComplete: () => img.destroy(),
+      });
+    }
   }
 
   showEmote(boat: Boat, text: string): void {
@@ -1104,48 +1499,70 @@ export class OceanScene extends Phaser.Scene {
     bus.emit("toast", message);
   }
 
+  compassText(): string {
+    if (this.run.unbankedGold > 0) {
+      const dock = this.docks[0];
+      const portD = Math.hypot(this.player.x, this.player.y);
+      const dockD = dock ? dist(this.player.x, this.player.y, dock.x, dock.y) : Infinity;
+      if (dock && dockD < portD) return objectiveLabel("bank", dockD, this.run.unbankedGold);
+      return objectiveLabel("bank", portD, this.run.unbankedGold);
+    }
+    const fort = this.forts.find((item) => !item.captured) ?? this.forts[0];
+    if (!fort) return objectiveLabel("port", Math.hypot(this.player.x, this.player.y));
+    return objectiveLabel("fort", dist(this.player.x, this.player.y, fort.x, fort.y));
+  }
+
   emitHud(force: boolean): void {
     void force;
     this.lastHud = this.time.now;
     const near = islandInReach(this.world, this.player.x, this.player.y, 50);
-    const draft = this.draftBoost(this.player);
     const zone = zoneAt(this.player.x, this.player.y);
     const snap: HudSnapshot = {
       zoneName: zoneNameAt(this.player.x, this.player.y),
       zoneId: zone,
-      liveSailors: Math.max(this.visibleBotCount() + this.liveBoats.length + 1, seaLink.live || 0),
+      liveSailors: Math.max(1, (seaLink.live || 0) + this.liveBoats.length),
       hearts: Math.ceil(this.run.hull),
       maxHearts: this.run.maxHull,
       unbankedGold: this.run.unbankedGold,
       bankedGold: this.profile.bankedGold,
       cargo: this.run.cargo,
       cargoCap: CARGO_CAPACITY,
-      gust: this.run.gust,
-      gustReady: this.run.gust >= GUST_READY,
-      drafting: draft.active,
-      draftLabel: draft.active ? `${draft.label} · GUST READY` : this.ribbonBoost(this.player.x, this.player.y) > 1 ? "RIDING WIND RIBBON" : "",
+      gust: gustCooldownRatio(this.time.now, this.gustReadyAt) * 100,
+      gustReady: gustReady(this.time.now, this.gustReadyAt),
+      drafting: this.time.now < this.windBoostUntil,
+      draftLabel: this.time.now < this.gustingUntil ? "GUST DASH" : this.time.now < this.windBoostUntil ? "WIND BOOST" : "",
       nearIsland: Boolean(near),
-      islandHint: near ? `${near.name} · +${near.chestGold}G` : "",
+      islandHint: this.nearbyDock
+        ? `${this.nearbyDock.name} · Bank or Repair`
+        : near
+          ? `${near.name} · E to claim`
+          : "",
       inPort: inHomePort(this.player.x, this.player.y),
       pvp: zone === 4,
-      towing: Boolean(this.player.towCrate),
+      towing: false,
       handle: this.profile.handle,
       astrolabeLevel: this.profile.upgrades.astrolabe,
       playerX: this.player.x,
       playerY: this.player.y,
       heading: this.player.heading,
-      atlasRange: astrolabeStats(this.profile.upgrades.astrolabe).atlasRange,
+      atlasRange: 5200,
       mapOpen: this.mapOpen,
       mobile: this.mobile,
+      muted: audio.isMuted(),
+      compass: this.sailing ? this.compassText() : "",
+      combatFeed: this.time.now < this.combatFeedUntil ? this.combatFeed : "",
+      damageFlash: this.time.now < this.damageFlashUntil,
+      outpostPrompt: this.nearbyDock ? this.nearbyDock.name : "",
+      gustRatio: gustCooldownRatio(this.time.now, this.gustReadyAt),
     };
     bus.emit("hud", snap);
     this.game.registry.set("atlas", {
       world: this.world,
-      revealed: this.revealed,
       player: { x: this.player.x, y: this.player.y, heading: this.player.heading },
-      bots: [...this.bots, ...this.liveBoats].map((b) => ({ x: b.x, y: b.y, handle: b.handle })),
-      beacons: this.profile.beacons,
-      astrolabe: this.profile.upgrades.astrolabe,
+      forts: this.forts.map((fort) => ({ x: fort.x, y: fort.y, captured: fort.captured, name: fort.name })),
+      docks: this.docks.map((dock) => ({ x: dock.x, y: dock.y, name: dock.name })),
+      raiders: this.npcs.filter((npc) => npc.alive && npc.kind === "raider").map((npc) => ({ x: npc.x, y: npc.y })),
+      live: this.liveBoats.map((boat) => ({ x: boat.x, y: boat.y, handle: boat.handle })),
     });
   }
 
@@ -1158,41 +1575,8 @@ export class OceanScene extends Phaser.Scene {
         const island = this.world.islands.find((i) => i.zone === zone) ?? this.world.islands[0];
         if (!island) return;
         this.sailing = true;
-        this.pausedModal = false;
-        this.discoveryIsland = null;
-        bus.emit("discovery", null);
-        let px = island.x + island.radius + 96;
-        let py = island.y + 28;
-        let best = 9999;
-        for (const ribbon of this.world.ribbons) {
-          for (const point of ribbon.points) {
-            const d = dist(point.x, point.y, island.x, island.y);
-            if (d < best && d < 480) {
-              best = d;
-              px = point.x;
-              py = point.y;
-            }
-          }
-        }
-        this.player.x = px;
-        this.player.y = py;
-        this.player.heading = -Math.PI / 2;
-        const escort = this.bots[1] ?? this.bots[0];
-        if (escort) {
-          escort.x = this.player.x + 8;
-          escort.y = this.player.y - 118;
-          escort.heading = -Math.PI / 2;
-          escort.speed = 40;
-          escort.targetX = escort.x;
-          escort.targetY = escort.y - 80;
-          escort.wake = Array.from({ length: 14 }, (_, i) => ({
-            x: escort.x,
-            y: escort.y + 16 + i * 12,
-          }));
-        }
-        const vane = sunVaneStats(this.profile.upgrades.vane).mistRadius;
-        revealAround(this.revealed, this.player.x, this.player.y, vane + 20);
-        revealAround(this.revealed, island.x, island.y, island.radius + 40);
+        this.player.x = island.x + island.radius + 96;
+        this.player.y = island.y + 28;
         this.cameras.main.centerOn(this.player.x, this.player.y);
         bus.emit("screen", "sail");
       },
@@ -1202,7 +1586,6 @@ export class OceanScene extends Phaser.Scene {
         this.sailing = true;
         this.player.x = island.x + island.radius + 12;
         this.player.y = island.y;
-        revealAround(this.revealed, island.x, island.y, 280);
         this.openDiscovery(island);
         bus.emit("screen", "sail");
       },
@@ -1214,8 +1597,6 @@ export class OceanScene extends Phaser.Scene {
         this.pausedModal = false;
         this.player.x = island.x + 18;
         this.player.y = island.y + island.radius + 86;
-        revealAround(this.revealed, island.x, island.y, island.radius + 160);
-        revealAround(this.revealed, this.player.x, this.player.y, 240);
         this.cameras.main.centerOn(this.player.x, this.player.y);
         this.openDiscovery(island);
         bus.emit("screen", "sail");
@@ -1224,9 +1605,70 @@ export class OceanScene extends Phaser.Scene {
       getWorld: () => this.world,
       getBoatLabels: () => [
         this.player.label.text,
-        ...this.bots.filter((bot) => bot.label.visible).map((bot) => bot.label.text),
+        ...this.npcs.filter((npc) => npc.alive).map((npc) => npc.label.text),
         ...this.liveBoats.map((bot) => bot.label.text),
       ],
+      getFeelState: () => ({
+        sailing: this.sailing,
+        x: this.player.x,
+        y: this.player.y,
+        heading: this.player.heading,
+        hull: this.run.hull,
+        gold: this.run.unbankedGold,
+        gustReady: gustReady(this.time.now, this.gustReadyAt),
+        gusting: this.time.now < this.gustingUntil,
+        mapOpen: this.mapOpen,
+        combatFeed: this.combatFeed,
+        nearby: {
+          crates: this.crates.filter((c) => c.alive && dist(c.x, c.y, this.player.x, this.player.y) < 700).length,
+          rings: this.rings.filter((r) => dist(r.x, r.y, this.player.x, this.player.y) < 700).length,
+          raiders: this.npcs.filter((n) => n.alive && n.kind === "raider" && dist(n.x, n.y, this.player.x, this.player.y) < 700).length,
+          merchants: this.npcs.filter((n) => n.alive && n.kind === "merchant" && dist(n.x, n.y, this.player.x, this.player.y) < 700).length,
+          forts: this.forts.filter((f) => dist(f.x, f.y, this.player.x, this.player.y) < 780).length,
+        },
+        shipTexture: {
+          width: this.player.sprite.texture.getSourceImage().width,
+          height: this.player.sprite.texture.getSourceImage().height,
+        },
+        labels: [
+          this.player.label.text,
+          ...this.npcs.filter((npc) => npc.alive).map((npc) => npc.label.text),
+        ],
+      }),
+      fireSalvo: () => this.tryBroadside(),
+      gust: () => this.tryGust(),
+      takeDamage: (source = "Raider Shot") => this.hurtPlayer(source),
+      heal: () => {
+        this.sunkLock = false;
+        this.run.hull = this.run.maxHull;
+        this.invulnUntil = this.time.now + 2500;
+        bus.emit("screen", "sail");
+        this.emitHud(true);
+      },
+      openMap: () => {
+        this.mapOpen = true;
+        this.emitHud(true);
+      },
+      teleportNearFort: () => {
+        const fort = this.forts[0];
+        if (!fort) return;
+        this.sailing = true;
+        this.player.x = fort.x + 120;
+        this.player.y = fort.y + 20;
+        this.player.heading = Math.PI;
+        this.cameras.main.centerOn(this.player.x, this.player.y);
+        bus.emit("screen", "sail");
+      },
+      teleportNearRaider: () => {
+        const raider = this.npcs.find((npc) => npc.kind === "raider" && npc.alive);
+        if (!raider) return;
+        this.sailing = true;
+        this.player.x = raider.x + 70;
+        this.player.y = raider.y;
+        this.player.heading = Math.PI;
+        this.cameras.main.centerOn(this.player.x, this.player.y);
+        bus.emit("screen", "sail");
+      },
       plantAndBank: async () => {
         this.tryClaim();
         this.returnToPort(false);

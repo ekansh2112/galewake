@@ -13,6 +13,12 @@ import type {
   World,
   ZoneId,
   Vec2,
+  PirateFort,
+  OutpostDock,
+  TreasureCove,
+  SeaCrate,
+  WindRing,
+  NpcSpawn,
 } from "./types";
 import { dist, zoneAt } from "./zones";
 
@@ -168,6 +174,12 @@ export function generateWorld(seed: number, season: SeasonInfo = seasonFromDate(
   const squalls: Squall[] = [];
   const cutters: CutterPatrol[] = [];
   const ribbons: WindRibbon[] = [];
+  const forts: PirateFort[] = [];
+  const outposts: OutpostDock[] = [];
+  const coves: TreasureCove[] = [];
+  const crates: SeaCrate[] = [];
+  const rings: WindRing[] = [];
+  const npcs: NpcSpawn[] = [];
   const occupied: Vec2[] = [{ x: 0, y: 0 }];
 
   const biomeCounts: Record<Biome, number> = {
@@ -277,6 +289,8 @@ export function generateWorld(seed: number, season: SeasonInfo = seasonFromDate(
     });
   }
 
+  placeActionField(rng, occupied, forts, outposts, coves, crates, rings, npcs);
+
   return {
     seed,
     seasonId: season.id,
@@ -290,7 +304,175 @@ export function generateWorld(seed: number, season: SeasonInfo = seasonFromDate(
     squalls,
     cutters,
     ribbons,
+    forts,
+    outposts,
+    coves,
+    crates,
+    rings,
+    npcs,
   };
+}
+
+const FORT_NAMES = [
+  "Redwake Fort",
+  "Skullhaven Keep",
+  "Iron Tide Bastion",
+  "Crow's Nest Citadel",
+  "Blackflag Redoubt",
+  "Saltpeter Hold",
+];
+
+function placeActionField(
+  rng: () => number,
+  occupied: Vec2[],
+  forts: PirateFort[],
+  outposts: OutpostDock[],
+  coves: TreasureCove[],
+  crates: SeaCrate[],
+  rings: WindRing[],
+  npcs: NpcSpawn[],
+): void {
+  const firstAng = rng() * Math.PI * 2;
+  const fortSpots: Vec2[] = [{ x: Math.cos(firstAng) * 460, y: Math.sin(firstAng) * 460 }];
+  for (let i = 1; i < 6; i += 1) {
+    const ang = firstAng + (i / 6) * Math.PI * 2 + rng() * 0.3;
+    const rad = 980 + i * 520 + rng() * 180;
+    fortSpots.push({ x: Math.cos(ang) * rad, y: Math.sin(ang) * rad });
+  }
+  fortSpots.forEach((spot, i) => {
+    occupied.push(spot);
+    const towers = [0, 1, 2].map((t) => {
+      const a = (t / 3) * Math.PI * 2 + 0.4;
+      return {
+        id: `tower:${i}:${t}`,
+        x: spot.x + Math.cos(a) * 78,
+        y: spot.y + Math.sin(a) * 78,
+        hp: 3,
+        maxHp: 3,
+      };
+    });
+    forts.push({
+      id: `fort:${i}`,
+      name: FORT_NAMES[i] ?? `Pirate Fort ${i + 1}`,
+      x: spot.x,
+      y: spot.y,
+      radius: 92,
+      towers,
+      vaultGold: 250,
+    });
+  });
+
+  const dockAng = firstAng + 1.7;
+  outposts.push({
+    id: "dock:0",
+    name: "Lantern Outpost",
+    x: Math.cos(dockAng) * 340,
+    y: Math.sin(dockAng) * 340,
+  });
+  outposts.push({
+    id: "dock:1",
+    name: "Tradewind Pier",
+    x: Math.cos(dockAng + 2.4) * 1280,
+    y: Math.sin(dockAng + 2.4) * 1280,
+  });
+
+  coves.push({
+    id: "cove:0",
+    name: "Wrecklight Cove",
+    x: Math.cos(firstAng - 1.1) * 520,
+    y: Math.sin(firstAng - 1.1) * 520,
+    gold: 90,
+  });
+  occupied.push({ x: coves[0]!.x, y: coves[0]!.y });
+  coves.push({
+    id: "cove:1",
+    name: "Keelgrave Cove",
+    x: Math.cos(firstAng + 2.8) * 1500,
+    y: Math.sin(firstAng + 2.8) * 1500,
+    gold: 140,
+  });
+
+  crates.push(
+    {
+      id: "crate:near:0",
+      x: Math.cos(firstAng) * 210,
+      y: Math.sin(firstAng) * 210,
+      gold: 24,
+      kind: "crate",
+    },
+    {
+      id: "crate:near:1",
+      x: Math.cos(firstAng + 0.28) * 255,
+      y: Math.sin(firstAng + 0.28) * 255,
+      gold: 22,
+      kind: "barrel",
+    },
+    {
+      id: "crate:near:2",
+      x: Math.cos(firstAng - 0.32) * 280,
+      y: Math.sin(firstAng - 0.32) * 280,
+      gold: 26,
+      kind: "crate",
+    },
+  );
+  for (let i = 0; i < 18; i += 1) {
+    const near = i < 10;
+    const ang = rng() * Math.PI * 2;
+    const rad = near ? 210 + rng() * 380 : 700 + rng() * 2200;
+    crates.push({
+      id: `crate:${i}`,
+      x: Math.cos(ang) * rad,
+      y: Math.sin(ang) * rad,
+      gold: 18 + Math.floor(rng() * 28),
+      kind: rng() < 0.45 ? "barrel" : "crate",
+    });
+  }
+
+  for (let i = 0; i < 10; i += 1) {
+    const ang = firstAng + i * 0.7;
+    const rad = i < 4 ? 240 + i * 70 : 800 + i * 180;
+    rings.push({
+      id: `ring:${i}`,
+      x: Math.cos(ang) * rad,
+      y: Math.sin(ang) * rad,
+      radius: 46,
+    });
+  }
+
+  npcs.push(
+    {
+      id: "npc:raider:0",
+      kind: "raider",
+      x: Math.cos(firstAng + 0.55) * 390,
+      y: Math.sin(firstAng + 0.55) * 390,
+      heading: firstAng,
+      hp: 3,
+      gold: 70,
+    },
+    {
+      id: "npc:merchant:0",
+      kind: "merchant",
+      x: Math.cos(firstAng - 0.7) * 430,
+      y: Math.sin(firstAng - 0.7) * 430,
+      heading: firstAng + 1,
+      hp: 4,
+      gold: 120,
+    },
+  );
+  for (let i = 1; i < 7; i += 1) {
+    const ang = rng() * Math.PI * 2;
+    const rad = 900 + rng() * 2400;
+    const raider = i % 2 === 0;
+    npcs.push({
+      id: `npc:${raider ? "raider" : "merchant"}:${i}`,
+      kind: raider ? "raider" : "merchant",
+      x: Math.cos(ang) * rad,
+      y: Math.sin(ang) * rad,
+      heading: ang,
+      hp: raider ? 3 : 4,
+      gold: raider ? 80 : 140,
+    });
+  }
 }
 
 function poeticName(biome: Biome, index: number, placed: Island[]): string {
@@ -308,7 +490,8 @@ export function worldFingerprint(world: World): string {
   const islandBits = world.islands
     .map((i) => `${i.id}:${i.x.toFixed(2)}:${i.y.toFixed(2)}:${i.chestGold}`)
     .join("|");
-  return `${world.seed}:${world.islands.length}:${islandBits}`;
+  const fortBits = world.forts.map((fort) => `${fort.id}:${fort.x.toFixed(1)}:${fort.y.toFixed(1)}`).join("|");
+  return `${world.seed}:${world.islands.length}:${islandBits}:${fortBits}`;
 }
 
 export function nearestIsland(world: World, x: number, y: number): Island | null {

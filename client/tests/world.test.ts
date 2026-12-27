@@ -41,6 +41,8 @@ describe("deterministic weekly world", () => {
     expect(world.gyres.length).toBeGreaterThan(0);
     expect(world.cutters.length).toBeGreaterThan(0);
     expect(world.ribbons.length).toBeGreaterThan(0);
+    expect(world.forts.length).toBeGreaterThanOrEqual(4);
+    expect(world.crates.length).toBeGreaterThan(10);
   });
 
   it("keeps islands outside Home Port and inside the world rim", () => {

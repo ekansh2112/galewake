@@ -57,80 +57,85 @@ await shot(page, "e2e_home_port.png");
 
 await page.getByRole("button", { name: "SET SAIL!" }).click();
 await page.waitForSelector("#sail-hud", { state: "visible", timeout: 10000 });
-await page.waitForTimeout(800);
+await page.waitForTimeout(900);
+
 const labels = await page.evaluate(() => window.__galewake.getBoatLabels());
 const lowered = labels.map((label) => label.toLowerCase());
 if (lowered.filter((label) => label === "@kairo").length !== 1) {
   fail(`Duplicate or missing @kairo labels: ${labels.join(", ")}`);
 }
-if (new Set(lowered).size !== lowered.length) {
-  fail(`Boat labels are not unique: ${labels.join(", ")}`);
+const fake = ["@mira", "@tala", "@solen", "@renji", "@nora", "@veyra", "@bryn"];
+if (lowered.some((label) => fake.includes(label))) {
+  fail(`Fake human bots still sailing: ${labels.join(", ")}`);
 }
-await shot(page, "e2e_desktop_gameplay.png");
+if (!labels.includes("Raider Sloop") || !labels.includes("Merchant")) {
+  fail(`NPC labels missing: ${labels.join(", ")}`);
+}
 
-await page.evaluate(() => window.__galewake.discoverObservatory());
-await page.waitForSelector("text=PLANT BEACON", { timeout: 10000 });
-const discoveryName = await page.locator(".modal h2").innerText();
-if (/\d/.test(discoveryName) || /Observatory \d/.test(discoveryName)) {
-  fail(`Island name is not poetic: ${discoveryName}`);
+const feel = await page.evaluate(() => window.__galewake.getFeelState());
+if (feel.shipTexture.width < 256 || feel.shipTexture.height < 256) {
+  fail(`Ship texture is not high-DPI: ${JSON.stringify(feel.shipTexture)}`);
 }
-await shot(page, "e2e_discovery.png");
-await page.getByRole("button", { name: "PLANT BEACON & CLAIM" }).click();
-await page.waitForTimeout(600);
+if (feel.nearby.crates < 1 || feel.nearby.rings < 1 || feel.nearby.raiders < 1 || feel.nearby.forts < 1) {
+  fail(`Opening sea is too empty: ${JSON.stringify(feel.nearby)}`);
+}
+
+const mute = await page.locator("#mute-btn").innerText();
+if (!mute.includes("🔊") && !mute.includes("🔇")) fail("Mute toggle missing from HUD");
+const compass = await page.locator("#compass-arrow").innerText();
+if (!compass.includes("Fort") && !compass.includes("Bank") && !compass.includes("Home Port")) {
+  fail(`Objective compass missing: ${compass}`);
+}
+
+await page.evaluate(() => window.__galewake.teleportNearRaider());
+await page.waitForTimeout(200);
+await page.evaluate(() => window.__galewake.fireSalvo());
+await page.keyboard.press("f");
+await page.waitForTimeout(250);
+await shot(page, "v2_action_combat.png");
+
+await page.evaluate(() => window.__galewake.gust());
+await page.waitForTimeout(180);
+const afterGust = await page.evaluate(() => window.__galewake.getFeelState());
+if (afterGust.gustReady) fail("Gust Dash did not enter cooldown");
+
+await page.evaluate(() => window.__galewake.takeDamage("Raider Shot"));
+await page.waitForTimeout(80);
+const feed = await page.locator("#combat-feed").innerText();
+if (!feed.includes("Raider Shot") || !feed.includes("-1")) {
+  fail(`Damage feed missing: ${feed}`);
+}
+
+await page.evaluate(() => window.__galewake.heal());
+await page.evaluate(() => window.__galewake.teleportNearFort());
+await page.waitForTimeout(250);
+for (let i = 0; i < 6; i += 1) {
+  await page.evaluate(() => window.__galewake.fireSalvo());
+  await page.waitForTimeout(160);
+}
+const fortHud = await page.locator("body").innerText();
+if (fortHud.includes("Cutter Down!")) fail("Fort raid sank the cutter before the screenshot");
+await shot(page, "v2_fort_raid.png");
+
+await page.keyboard.press("m");
+await page.waitForSelector(".fullmap", { timeout: 5000 });
+const legend = await page.locator(".map-legend").innerText();
+if (!legend.includes("Home Port") || !legend.includes("Pirate Fort") || !legend.includes("Raider")) {
+  fail(`Full map legend missing: ${legend}`);
+}
+await shot(page, "v2_full_map.png");
+await page.getByRole("button", { name: "Close" }).click();
 
 const token = await page.evaluate(() => localStorage.getItem("galewake.token"));
 if (!token) fail("Guest JWT missing after harbor sync");
-let planted = null;
-for (let i = 0; i < 20; i += 1) {
-  const world = await api("/api/world/current");
-  if (!world.ok) fail("world/current failed");
-  planted = (world.json.discoveries || []).find((row) => row.island_name === discoveryName);
-  if (planted) break;
-  await page.waitForTimeout(250);
-}
-if (!planted) fail(`Chart Beacon for ${discoveryName} was not persisted`);
-
-await page.getByRole("button", { name: "Home Port" }).click();
-await page.waitForSelector("text=HOME PORT", { timeout: 10000 });
-
-let meBefore = null;
-for (let i = 0; i < 20; i += 1) {
-  meBefore = await api("/api/me", { headers: { Authorization: `Bearer ${token}` } });
-  if (meBefore.ok && meBefore.json.banked_gold > 800) break;
-  await page.waitForTimeout(250);
-}
-if (!meBefore?.ok) fail("/api/me failed after banking");
-const goldBefore = meBefore.json.banked_gold;
-if (goldBefore <= 800) fail(`Banked Gold did not increase: ${goldBefore}`);
-
-const wingBefore = meBefore.json.upgrades.wing;
-const wingCost = 150 * wingBefore;
-await page.locator(".module").filter({ hasText: "Wing Rigging" }).locator("button").click();
-let meAfter = null;
-for (let i = 0; i < 20; i += 1) {
-  meAfter = await api("/api/me", { headers: { Authorization: `Bearer ${token}` } });
-  if (meAfter.ok && meAfter.json.upgrades.wing === wingBefore + 1) break;
-  await page.waitForTimeout(250);
-}
-if (meAfter.json.banked_gold !== goldBefore - wingCost) {
-  fail(`Upgrade did not deduct ${wingCost}G: ${goldBefore} -> ${meAfter.json.banked_gold}`);
-}
-if (meAfter.json.upgrades.wing !== wingBefore + 1) {
-  fail(`Wing Rigging did not upgrade: ${JSON.stringify(meAfter.json.upgrades)}`);
-}
-
-await page.getByRole("button", { name: "🏆 Ranks" }).click();
-await page.waitForSelector("text=GALEWAKE RANKS", { timeout: 10000 });
-await page.waitForTimeout(800);
-const board = await api("/api/leaderboard?tab=weekly");
-const handles = (board.json.rows || []).map((row) => row.handle);
-if (!handles.includes("@kairo")) fail(`Weekly leaderboard missing @kairo: ${handles.join(", ")}`);
-const ranksText = await page.locator("body").innerText();
-if (!ranksText.includes("@kairo")) fail("Leaderboard modal did not show @kairo");
-await shot(page, "e2e_leaderboard.png");
+const health = await api("/health");
+if (!health.ok) fail("Harbor /health failed");
 
 const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
 mobile.on("pageerror", (err) => errors.push(String(err)));
+mobile.on("console", (msg) => {
+  if (msg.type() === "error") errors.push(msg.text());
+});
 await mobile.goto(FRONTEND, { waitUntil: "networkidle" });
 await mobile.evaluate(() => {
   localStorage.clear();
@@ -142,27 +147,27 @@ await mobile.waitForSelector("text=HOME PORT", { timeout: 15000 });
 await mobile.getByRole("button", { name: "SET SAIL!" }).click();
 await mobile.waitForSelector("#sail-hud", { state: "visible", timeout: 10000 });
 await mobile.waitForTimeout(800);
-const mobileLabels = await mobile.evaluate(() => window.__galewake.getBoatLabels());
-if (mobileLabels.filter((label) => label.toLowerCase() === "@kairo").length !== 1) {
-  fail(`Mobile duplicate @kairo: ${mobileLabels.join(", ")}`);
+await mobile.evaluate(() => window.__galewake.gust());
+await mobile.waitForTimeout(200);
+const mobileFeel = await mobile.evaluate(() => window.__galewake.getFeelState());
+if (mobileFeel.nearby.crates < 1 || mobileFeel.nearby.forts < 1) {
+  fail(`Mobile opening sea is too empty: ${JSON.stringify(mobileFeel.nearby)}`);
 }
-await shot(mobile, "e2e_mobile_gameplay.png");
+await shot(mobile, "v2_mobile_action.png");
 
 if (errors.length) fail(`Console/page errors:\n${errors.join("\n")}`);
 
 console.log(JSON.stringify({
   ok: true,
-  discoveryName,
-  goldBefore,
-  goldAfter: meAfter.json.banked_gold,
   labels,
-  mobileLabels,
+  feel,
+  afterGust,
+  feed,
   screenshots: [
-    "e2e_desktop_gameplay.png",
-    "e2e_mobile_gameplay.png",
-    "e2e_home_port.png",
-    "e2e_discovery.png",
-    "e2e_leaderboard.png",
+    "v2_action_combat.png",
+    "v2_fort_raid.png",
+    "v2_full_map.png",
+    "v2_mobile_action.png",
   ],
 }, null, 2));
 

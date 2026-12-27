@@ -159,7 +159,7 @@ export function drawOceanWaves(
   view: Phaser.Geom.Rectangle,
   time: number,
 ): void {
-  gfx.lineStyle(2, 0xe8fbff, 0.18);
+  gfx.lineStyle(2.4, 0xffffff, 0.34);
   const t = time / 900;
   for (let row = 0; row < 11; row += 1) {
     const y0 = view.y + ((row + 0.5) / 11) * view.height;
