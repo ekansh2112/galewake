@@ -1,562 +1,486 @@
-import { beaconCount, passiveBeaconIncome } from "../core/beacons";
-import { MODULE_META, type CaptainProfile, type ModuleId } from "../core/types";
-import { formatCountdown, seasonFromDate } from "../core/season";
-import { type RankTab } from "../core/leaderboard";
-import { ranksForTab } from "../net/harbor";
-import { platingStats, sunVaneStats, upgradeCost, wingStats } from "../core/upgrades";
-import { CARGO_CAPACITY } from "../core/constants";
-import { WORLD_RADIUS } from "../core/constants";
-import { bus, type DiscoveryPayload, type HudSnapshot, type ScreenName } from "../game/eventBus";
+import { audio } from "../audio/audio";
+import { boatPower, upgradeCost, upgradePreview } from "../core/upgrades";
+import { MODULE_META, UPGRADE_ORDER, type CaptainProfile, type ModuleId, type ScreenId } from "../core/types";
+import type { Game, HudState } from "../engine/Game";
 
 export class Overlay {
   root: HTMLElement;
   profile: CaptainProfile;
-  screen: ScreenName = "welcome";
-  hud: HudSnapshot | null = null;
-  discovery: DiscoveryPayload | null = null;
-  rankTab: RankTab = "weekly";
-  toastTimer = 0;
-  weeklyGold = 0;
+  game: Game | null = null;
+  screen: ScreenId = "title";
+  live = 142;
 
   constructor(root: HTMLElement, profile: CaptainProfile | null) {
     this.root = root;
     this.profile = profile ?? {
       handle: "",
       authProvider: "guest",
-      bankedGold: 0,
+      bankedGold: 800,
       upgrades: { wing: 1, vane: 1, astrolabe: 1, plating: 1 },
       beacons: {},
       lifetimeBanked: 0,
       voyagesCompleted: 0,
     };
-    this.bind();
     this.render();
   }
 
   setProfile(profile: CaptainProfile): void {
     this.profile = profile;
-    this.render();
+    if (this.screen === "harbor" || this.screen === "title") this.render();
   }
 
-  bind(): void {
-    bus.on("hud", (hud) => {
-      this.hud = hud;
-      this.paintHud();
-      this.paintAtlas();
-    });
-    bus.on("screen", (screen) => {
+  setLive(live: number): void {
+    this.live = live > 0 ? live : 142;
+    const pill = this.root.querySelector("#live-pill");
+    if (pill) pill.textContent = `●  ${this.live} ${this.live === 1 ? "Sailor" : "Sailors"} Live`;
+  }
+
+  attach(game: Game): void {
+    this.game = game;
+    game.onHud = (hud) => this.paintHud(hud);
+    game.onScreen = (screen) => {
       this.screen = screen;
       this.render();
-    });
-    bus.on("discovery", (payload) => {
-      this.discovery = payload;
-      this.render();
-    });
-    bus.on("toast", (message) => this.showToast(message));
-    bus.on("profile", (profile) => {
-      this.profile = profile;
-      if (this.screen === "port" || this.screen === "ranks") this.render();
-    });
+    };
+  }
+
+  showTitle(): void {
+    this.screen = "title";
+    this.render();
   }
 
   render(): void {
     this.root.innerHTML = "";
-    if (!this.profile.handle) {
-      this.root.append(this.welcome());
-      return;
-    }
-    if (this.screen === "port") this.root.append(this.port());
-    if (this.screen === "ranks") this.root.append(this.ranks());
-    if (this.screen === "sail" || this.screen === "sunk") this.root.append(this.sailHud());
-    if (this.discovery) this.root.append(this.discoveryModal(this.discovery));
+    if (this.screen === "title") this.root.append(this.title());
+    if (this.screen === "sail" || this.screen === "paused") this.root.append(this.sailHud());
+    if (this.screen === "harbor") this.root.append(this.harbor());
+    if (this.screen === "map") this.root.append(this.map());
     if (this.screen === "sunk") this.root.append(this.sunk());
-    const toast = document.createElement("div");
-    toast.className = "toast hidden";
-    toast.id = "toast";
-    this.root.append(toast);
+    if (this.game) this.paintHud(this.game.getHud());
   }
 
-  welcome(): HTMLElement {
-    const wrap = el("div", "overlay-screen welcome");
-    const card = el("div", "modal");
-    card.innerHTML = `
-      <div class="ribbon">AHOY, CAPTAIN</div>
-      <h2>Galewake</h2>
-      <p class="sub">Pick a captain handle and set sail. No account needed.</p>
+  paintHud(hud: HudState): void {
+    const hearts = this.root.querySelector("#hearts");
+    if (hearts) {
+      hearts.innerHTML = Array.from({ length: hud.maxHull }, (_, i) =>
+        `<span class="${i < hud.hull ? "heart on" : "heart"}">♥</span>`,
+      ).join("");
+    }
+    const shield = this.root.querySelector("#shield-pill");
+    if (shield) {
+      const secs = Math.ceil(hud.shieldMs / 1000);
+      shield.classList.toggle("hidden", hud.shieldMs <= 0);
+      shield.textContent = `${secs}s SHIELD`;
+    }
+    const banked = this.root.querySelector("#banked-gold");
+    if (banked) banked.textContent = hud.banked.toLocaleString();
+    const unbanked = this.root.querySelector("#unbanked-gold");
+    if (unbanked) unbanked.textContent = `+${hud.unbanked}`;
+    const objective = this.root.querySelector("#objective");
+    if (objective) objective.textContent = hud.objective;
+    const dock = this.root.querySelector("#dock-btn");
+    if (dock) dock.classList.toggle("hidden", !hud.dockReady || hud.screen !== "sail");
+    const dash = this.root.querySelector("#dash-btn") as HTMLElement | null;
+    if (dash) dash.style.setProperty("--ready", String(hud.dashRatio));
+    const mute = this.root.querySelector("#mute-btn");
+    if (mute) mute.textContent = hud.muted ? "🔇" : "🔊";
+    const feed = this.root.querySelector("#combat-feed");
+    if (feed) {
+      feed.textContent = hud.damageText;
+      feed.classList.toggle("hidden", !hud.damageText);
+    }
+    this.drawRadar(hud);
+  }
+
+  private title(): HTMLElement {
+    const wrap = el("div", "screen title-screen");
+    wrap.id = "title-screen";
+    wrap.innerHTML = `
+      <div class="title-sky">
+        <div class="sun"></div>
+        <div class="cloud c1"></div>
+        <div class="cloud c2"></div>
+      </div>
+      <div class="title-sea"></div>
+      <div class="emblem">✦</div>
+      <h1>GALEWAKE</h1>
+      <div class="subtitle">OPEN-WORLD SEA RAIDS · MULTIPLAYER</div>
+      <div class="live-pill" id="live-pill">●  ${this.live} ${this.live === 1 ? "Sailor" : "Sailors"} Live</div>
+      <button class="play-now" id="play-now">PLAY NOW  ▶</button>
+      <div class="auth-row">
+        <button class="google-btn" id="google-btn"><span>G</span> Continue with Google</button>
+        <button class="guest-btn" id="guest-btn">Play as Guest</button>
+      </div>
+      <div class="howto">
+        <div class="howto-title">HOW TO PLAY · 3 SECONDS</div>
+        <div class="howto-row">
+          <div class="howto-card"><div class="howto-icon">🕹️</div><b>Steer</b><span>Drag thumbstick</span></div>
+          <div class="howto-arrow">›</div>
+          <div class="howto-card gold"><div class="howto-icon">💣</div><b>Broadside</b><span>Tap FIRE</span></div>
+          <div class="howto-arrow">›</div>
+          <div class="howto-card"><div class="howto-icon">⚓</div><b>Bank Gold</b><span>Dock at harbor</span></div>
+        </div>
+      </div>
     `;
-    const input = document.createElement("input");
-    input.id = "handle-input";
-    input.maxLength = 16;
-    input.placeholder = "Your captain name";
-    input.value = "ekansh";
-    const guest = btn("btn btn-coral", "SET SAIL AS GUEST");
-    guest.onclick = () => bus.emit("ui:guest", input.value);
-    const google = btn("btn google-btn", "Sign in with Google");
-    google.onclick = () => bus.emit("ui:google", undefined);
-    card.append(input, guest, google);
-    wrap.append(card);
+    wrap.querySelector("#play-now")?.addEventListener("click", () => this.emitPlay("guest"));
+    wrap.querySelector("#guest-btn")?.addEventListener("click", () => this.emitPlay("guest"));
+    wrap.querySelector("#google-btn")?.addEventListener("click", () => this.emitPlay("google"));
     return wrap;
   }
 
-  port(): HTMLElement {
-    const wrap = el("div", "overlay-screen port-desktop");
-    const hero = el("div", "port-hero");
-    const wing = wingStats(this.profile.upgrades.wing);
-    const vane = sunVaneStats(this.profile.upgrades.vane);
-    const hull = platingStats(this.profile.upgrades.plating);
-    hero.innerHTML = `
-      <h1>HOME PORT</h1>
-      <p>Safe Harbor · Banked Gold never lost</p>
-      <div class="pill port-gold"><span class="gold-coin"></span> ${fmt(this.profile.bankedGold)} G</div>
-      <div class="harbor-stage">
-        <div class="harbor-sky"></div>
-        <div class="harbor-cloud c1"></div>
-        <div class="harbor-cloud c2"></div>
-        <div class="harbor-lighthouse">
-          <div class="lamp"></div>
-          <div class="tower"></div>
-          <div class="stripe"></div>
-        </div>
-        <div class="harbor-palm p1"></div>
-        <div class="harbor-palm p2"></div>
-        <div class="harbor-dock"></div>
-        <div class="harbor-water"></div>
-        <div class="harbor-ring"></div>
-        <img class="harbor-boat" src="./assets/albatross.svg" alt="The Albatross" />
-        <div class="pill boat-caption">The Albatross · ${beaconCount(this.profile)} Beacons (+${passiveBeaconIncome(this.profile)}G)</div>
-      </div>
-      <div class="boat-stats-card">
-        <h2>BOAT STATS</h2>
-        <div class="boat-stats">
-          <div><span>Top Speed</span><strong>${wing.cruiseSpeed}</strong></div>
-          <div><span>Sun-Vane Sight</span><strong>${vane.mistRadius}</strong></div>
-          <div><span>Hull Hearts</span><strong>${hull.maxHull}</strong></div>
-          <div><span>Cargo Capacity</span><strong>${CARGO_CAPACITY}</strong></div>
-        </div>
-      </div>
-    `;
-    const sheet = el("div", "sheet");
-    const linked = this.profile.authProvider === "google" ? "Google Linked ✓" : "Guest Captain";
-    sheet.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h2>SHIPYARD MODULES</h2><div class="pill">${linked}</div></div>`;
-    (Object.keys(MODULE_META) as ModuleId[]).forEach((id) => {
-      sheet.append(this.moduleCard(id));
-    });
-    const actions = el("div", "port-actions");
-    const ranks = btn("btn btn-cream", "🏆 Ranks");
-    ranks.onclick = () => bus.emit("ui:openRanks", undefined);
-    const sail = btn("btn btn-coral sail", "⛵ SET SAIL!");
-    sail.onclick = () => bus.emit("ui:setSail", undefined);
-    const google = btn("btn btn-cream", this.profile.authProvider === "google" ? "Google Linked" : "Link Google");
-    google.onclick = () => bus.emit("ui:google", undefined);
-    actions.append(ranks, google, sail);
-    wrap.append(hero, sheet, actions);
-    return wrap;
-  }
-
-  moduleCard(id: ModuleId): HTMLElement {
-    const meta = MODULE_META[id];
-    const level = this.profile.upgrades[id];
-    const cost = upgradeCost(id, level);
-    const card = el("div", "module");
-    const icons: Record<ModuleId, string> = {
-      wing: "⛵",
-      vane: "☀",
-      astrolabe: "◎",
-      plating: "▣",
-    };
-    card.innerHTML = `
-      <div class="icon">${icons[id]}</div>
-      <div>
-        <h3>${meta.title} <span class="lv">Lv ${level}</span></h3>
-        <p>${meta.blurb}</p>
-        <div class="pips">${[1, 2, 3, 4, 5].map((n) => `<span class="pip ${n <= level ? "on" : ""}"></span>`).join("")}</div>
-      </div>
-    `;
-    const buy = btn("btn btn-amber", cost === null ? "MAX" : `◉ ${cost}`);
-    buy.disabled = cost === null || this.profile.bankedGold < cost;
-    buy.onclick = () => bus.emit("ui:upgrade", id);
-    card.append(buy);
-    return card;
-  }
-
-  sailHud(): HTMLElement {
-    const wrap = el("div", "sail-layer");
+  private sailHud(): HTMLElement {
+    const wrap = el("div", "hud");
     wrap.id = "sail-hud";
     wrap.innerHTML = `
       <div class="hud-top">
-        <div class="hud-left">
-          <div class="pill" id="zone-pill"><span class="live-dot"></span> Sunlit Atolls · 28 live</div>
-          <div class="hud-row">
-            <div class="pill" id="hearts"></div>
-            <div class="pill" id="gold-pill"><span class="gold-coin"></span> <span id="gold-val">0 G</span></div>
-            <div class="pill" id="cargo-pill">▣ Cargo 0/5</div>
-          </div>
-          <div class="pill gust-meter" id="gust-meter"><span>Gust Dash · SPACE</span><span class="gust-track"><span id="gust-fill"></span></span></div>
-          <button class="btn btn-cream mute-btn interactive" id="mute-btn">🔊</button>
+        <div class="pill hearts" id="hearts"></div>
+        <div class="pill shield hidden" id="shield-pill">3s SHIELD</div>
+        <div class="pill objective" id="objective">⚔️ Redwake Fort</div>
+        <div class="hud-tools">
+          <button class="icon-btn" id="mute-btn">🔊</button>
+          <button class="icon-btn" id="pause-btn">❚❚</button>
         </div>
-        <div class="atlas-mini interactive" id="atlas-mini">
-          <canvas id="atlas-canvas" width="220" height="220"></canvas>
-          <div class="cap" id="atlas-cap">SEA MAP · tap for full chart</div>
-        </div>
+        <canvas id="radar" width="92" height="92"></canvas>
       </div>
-      <div class="compass-arrow hidden" id="compass-arrow">⚔️ Fort · 180m</div>
-      <div class="damage-vignette hidden" id="damage-vignette"></div>
+      <div class="gold-row">
+        <div class="pill gold"><span>🪙 BANKED</span> <b id="banked-gold">0</b></div>
+        <div class="pill gold dim"><span>🪙 UNBANKED</span> <b id="unbanked-gold">+0</b></div>
+      </div>
+      <div class="pill harbor-pill">⚓ SAFE HARBOR</div>
       <div class="combat-feed hidden" id="combat-feed"></div>
-      <div class="outpost-prompt hidden interactive" id="outpost-prompt">
-        <button class="btn btn-amber" id="bank-dock">Bank Gold</button>
-        <button class="btn btn-emerald" id="repair-dock">Repair 1 ♥ · 50 G</button>
+      <div class="stick-zone" id="stick-zone"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
+      <div class="actions">
+        <button class="map-btn" id="map-btn">MAP</button>
+        <button class="dash-btn" id="dash-btn">DASH</button>
+        <button class="fire-btn" id="fire-btn">FIRE</button>
       </div>
-      <div class="island-hint hidden" id="island-hint"></div>
-      <div class="banner hidden" id="draft-banner"></div>
-      <div class="hud-bottom">
-        <div class="joystick" id="joystick"><div class="knob" id="knob"></div></div>
-        <div class="action-col">
-          <div class="action-row">
-            <button class="btn btn-cream" id="emote-btn">Ahoy!</button>
-            <button class="btn btn-emerald" id="gust-btn">GUST DASH</button>
-          </div>
-          <button class="btn btn-coral claim-btn" id="claim-btn">GRAB LOOT!</button>
-        </div>
-      </div>
-      <div class="desktop-hints">WASD 360° Sail · SPACE Gust Dash · F / Click Broadside · E Claim · M Full Map</div>
-      <div class="desktop-actions">
-        <button class="btn btn-cream" id="port-btn">Home Port</button>
-        <button class="btn btn-emerald" id="gust-desk">GUST DASH</button>
-        <button class="btn btn-coral" id="broadside-btn">BROADSIDE</button>
-      </div>
+      <button class="dock-btn hidden" id="dock-btn">⚓ DOCK AT PORT <small>TAP</small></button>
     `;
-    wrap.querySelector("#atlas-mini")?.addEventListener("click", () => bus.emit("ui:toggleMap", undefined));
-    wrap.querySelector("#emote-btn")?.addEventListener("click", () => bus.emit("ui:emote", "Ahoy!"));
-    wrap.querySelector("#gust-btn")?.addEventListener("click", () => bus.emit("ui:gust", undefined));
-    wrap.querySelector("#gust-desk")?.addEventListener("click", () => bus.emit("ui:gust", undefined));
-    wrap.querySelector("#claim-btn")?.addEventListener("click", () => bus.emit("ui:claim", undefined));
-    wrap.querySelector("#broadside-btn")?.addEventListener("click", () => bus.emit("ui:broadside", undefined));
-    wrap.querySelector("#port-btn")?.addEventListener("click", () => bus.emit("ui:homePort", undefined));
-    wrap.querySelector("#mute-btn")?.addEventListener("click", () => bus.emit("ui:mute", undefined));
-    wrap.querySelector("#bank-dock")?.addEventListener("click", () => bus.emit("ui:bankDock", undefined));
-    wrap.querySelector("#repair-dock")?.addEventListener("click", () => bus.emit("ui:repairDock", undefined));
-    this.bindJoystick(wrap);
-    if (this.hud?.mapOpen) wrap.append(this.fullMap());
+    wrap.querySelector("#mute-btn")?.addEventListener("click", () => {
+      audio.play("click");
+      audio.toggleMute();
+    });
+    wrap.querySelector("#pause-btn")?.addEventListener("click", () => this.game?.togglePause());
+    wrap.querySelector("#map-btn")?.addEventListener("click", () => this.game?.toggleMap());
+    wrap.querySelector("#dash-btn")?.addEventListener("click", () => this.game?.dash());
+    wrap.querySelector("#fire-btn")?.addEventListener("click", () => this.game?.fire());
+    wrap.querySelector("#dock-btn")?.addEventListener("click", () => this.game?.dock());
+    this.bindStick(wrap);
     return wrap;
   }
 
-  bindJoystick(wrap: HTMLElement): void {
-    const stick = wrap.querySelector("#joystick") as HTMLElement | null;
+  private harbor(): HTMLElement {
+    const wrap = el("div", "screen harbor-screen");
+    wrap.id = "harbor-sheet";
+    const power = boatPower(this.profile.upgrades);
+    wrap.innerHTML = `
+      <div class="harbor-hero">
+        <div class="safe-badge">● SAFE HARBOR · INVULNERABLE</div>
+        <div class="pill gold harbor-gold">🪙 ${this.profile.bankedGold.toLocaleString()} g</div>
+        <div class="ship-card">
+          <b>SLOOP MK II · POWER ${power}</b>
+          <span>Isolated dock · Leaving grants 3s shield</span>
+        </div>
+      </div>
+      <div class="cargo-banner">
+        <div>
+          <small>CARGO HOLD · AT RISK AT SEA</small>
+          <b>+${this.game?.run.unbankedGold ?? 0} Unbanked Gold</b>
+        </div>
+        <button id="bank-all">BANK ALL</button>
+      </div>
+      <div class="yard-head"><span>SHIPYARD UPGRADES</span><em>Before → After</em></div>
+      <div class="upgrade-grid" id="upgrade-grid"></div>
+      <button class="sail-out" id="sail-out">⚓ SAIL OUT TO OPEN SEA<br><small>Starts with 3s Spawn Shield · Controls auto-ready</small></button>
+    `;
+    const grid = wrap.querySelector("#upgrade-grid")!;
+    for (const module of UPGRADE_ORDER) {
+      grid.append(this.upgradeCard(module));
+    }
+    wrap.querySelector("#bank-all")?.addEventListener("click", () => {
+      audio.play("click");
+      this.game?.bankAll();
+      this.profile = this.game?.profile ?? this.profile;
+      this.render();
+    });
+    wrap.querySelector("#sail-out")?.addEventListener("click", () => {
+      audio.play("click");
+      this.game?.sailOut();
+    });
+    return wrap;
+  }
+
+  private upgradeCard(module: ModuleId): HTMLElement {
+    const level = this.profile.upgrades[module];
+    const cost = upgradeCost(module, level);
+    const preview = upgradePreview(module, level);
+    const meta = MODULE_META[module];
+    const locked = cost !== null && this.profile.bankedGold < cost;
+    const maxed = cost === null;
+    const card = el("div", "upgrade-card");
+    const next = Math.min(5, level + 1);
+    card.innerHTML = `
+      <div class="upgrade-title">${meta.icon} ${meta.title} <span>LV ${level}→${next}</span></div>
+      <div class="upgrade-stats">${preview.fromLabel} → <b>${preview.toLabel}</b></div>
+      <div class="stat-bar"><i style="width:${Math.min(100, (preview.fromValue / Math.max(preview.toValue, 1)) * 100)}%"></i><em style="width:${Math.min(100, (preview.toValue / (preview.toValue + 8)) * 100)}%"></em></div>
+      <button class="${locked || maxed ? "locked" : ""}">${maxed ? "MAXED" : locked ? `LOCKED · ${cost} g` : `UPGRADE · ${cost} g`}</button>
+    `;
+    card.querySelector("button")?.addEventListener("click", () => {
+      if (maxed || locked) return;
+      audio.play("click");
+      window.dispatchEvent(new CustomEvent("galewake:upgrade", { detail: module }));
+    });
+    return card;
+  }
+
+  private map(): HTMLElement {
+    const wrap = el("div", "screen map-screen");
+    wrap.id = "sea-chart";
+    const hud = this.game?.getHud();
+    wrap.innerHTML = `
+      <div class="map-head">
+        <div>
+          <h2>INFINITE SEA CHART</h2>
+          <p>Procedural Open World · No Hard Walls</p>
+        </div>
+        <button class="icon-btn" id="map-close">✕</button>
+      </div>
+      <div class="chart" id="chart">
+        <div class="chart-edge">↑ ENDLESS NORTH SEAS</div>
+        <canvas id="chart-canvas"></canvas>
+        <div class="chart-sector">SECTOR (${Math.round((hud?.x ?? 0) / 148)}, ${Math.round((hud?.y ?? 0) / 148)}) · ZOOM 1.2×</div>
+      </div>
+      <div class="map-legend">
+        <span><i class="you"></i> You</span>
+        <span><i class="harbor"></i> Safe Harbor</span>
+        <span><i class="fort"></i> Raid Fort</span>
+        <span><i class="rival"></i> Rivals</span>
+      </div>
+      <div class="waypoint-card" id="waypoint-card"></div>
+    `;
+    wrap.querySelector("#map-close")?.addEventListener("click", () => this.game?.toggleMap());
+    requestAnimationFrame(() => this.drawChart());
+    return wrap;
+  }
+
+  private sunk(): HTMLElement {
+    const wrap = el("div", "screen sunk-screen");
+    wrap.id = "sunk-sheet";
+    const hud = this.game?.getHud();
+    const lost = hud?.sunkLost ?? 0;
+    const elapsed = hud?.runMs ?? 0;
+    const mins = Math.floor(elapsed / 60000);
+    const secs = Math.floor((elapsed % 60000) / 1000);
+    wrap.innerHTML = `
+      <div class="sunk-hero"></div>
+      <div class="sunk-card">
+        <div class="sunk-icon">⛵</div>
+        <h2>SHIP SUNK</h2>
+        <p>BACK AT SAFE HARBOR</p>
+        <div class="shield-ready">3s SPAWN SHIELD READY</div>
+        <div class="sunk-split">
+          <div class="safe"><b>BANKED GOLD SAFE</b><strong>🪙 ${this.profile.bankedGold.toLocaleString()} g</strong><span>Always protected</span></div>
+          <div class="lost"><b>UNBANKED LOST</b><strong>🪙 -${lost} g</strong><span>Only cargo on board</span></div>
+        </div>
+        <div class="sunk-stats">
+          <span>⚔ ${hud?.fortsRaided ?? 0} Forts Raided</span>
+          <span>☠ ${hud?.rivalsSunk ?? 0} Rival Sunk</span>
+          <span>⏱ ${mins}m ${String(secs).padStart(2, "0")}s</span>
+        </div>
+        <button class="sail-again" id="sail-again">⚓ SAIL AGAIN</button>
+        <button class="visit-yard" id="visit-yard">VISIT SHIPYARD</button>
+      </div>
+    `;
+    wrap.querySelector("#sail-again")?.addEventListener("click", () => this.game?.sailAgain());
+    wrap.querySelector("#visit-yard")?.addEventListener("click", () => this.game?.visitShipyard());
+    return wrap;
+  }
+
+  private bindStick(wrap: HTMLElement): void {
+    const zone = wrap.querySelector("#stick-zone") as HTMLElement | null;
     const knob = wrap.querySelector("#knob") as HTMLElement | null;
-    if (!stick || !knob) return;
-    const setFrom = (clientX: number, clientY: number) => {
-      const rect = stick.getBoundingClientRect();
+    if (!zone || !knob) return;
+    const set = (event: PointerEvent, active: boolean) => {
+      const rect = zone.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
-      let dx = clientX - cx;
-      let dy = clientY - cy;
-      const max = 36;
+      let dx = event.clientX - cx;
+      let dy = event.clientY - cy;
+      const max = 46;
       const mag = Math.hypot(dx, dy) || 1;
       if (mag > max) {
         dx = (dx / mag) * max;
         dy = (dy / mag) * max;
       }
-      knob.style.left = `${29 + dx}px`;
-      knob.style.top = `${29 + dy}px`;
-      bus.emit("ui:joystick", { x: dx / max, y: dy / max });
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      this.game?.setStick(dx / max, dy / max, active);
     };
-    const reset = () => {
-      knob.style.left = "29px";
-      knob.style.top = "29px";
-      bus.emit("ui:joystick", { x: 0, y: 0 });
+    zone.addEventListener("pointerdown", (event) => {
+      zone.setPointerCapture(event.pointerId);
+      set(event, true);
+    });
+    zone.addEventListener("pointermove", (event) => {
+      if (event.buttons || event.pressure > 0) set(event, true);
+    });
+    const end = () => {
+      knob.style.transform = "translate(0,0)";
+      this.game?.setStick(0, 0, false);
     };
-    stick.addEventListener("pointerdown", (e) => {
-      stick.setPointerCapture(e.pointerId);
-      setFrom(e.clientX, e.clientY);
-    });
-    stick.addEventListener("pointermove", (e) => {
-      if (stick.hasPointerCapture(e.pointerId)) setFrom(e.clientX, e.clientY);
-    });
-    stick.addEventListener("pointerup", reset);
-    stick.addEventListener("pointercancel", reset);
+    zone.addEventListener("pointerup", end);
+    zone.addEventListener("pointercancel", end);
   }
 
-  paintHud(): void {
-    if (!this.hud || (this.screen !== "sail" && this.screen !== "sunk")) return;
-    const zone = document.getElementById("zone-pill");
-    const hearts = document.getElementById("hearts");
-    const gold = document.getElementById("gold-val");
-    const cargo = document.getElementById("cargo-pill");
-    const banner = document.getElementById("draft-banner");
-    const cap = document.getElementById("atlas-cap");
-    const claim = document.getElementById("claim-btn");
-    const hint = document.getElementById("island-hint");
-    const gustFill = document.getElementById("gust-fill");
-    const mute = document.getElementById("mute-btn");
-    const compass = document.getElementById("compass-arrow");
-    const feed = document.getElementById("combat-feed");
-    const vignette = document.getElementById("damage-vignette");
-    const outpost = document.getElementById("outpost-prompt");
-    if (zone) {
-      const label = this.hud.pvp
-        ? `GALEWAKE · Zone 4: ${this.hud.zoneName} (PvP) · ${this.hud.liveSailors} live`
-        : `${this.hud.zoneName} · ${this.hud.liveSailors} live`;
-      zone.innerHTML = `<span class="live-dot"></span> ${label}`;
+  private drawRadar(hud: HudState): void {
+    const canvas = this.root.querySelector("#radar") as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 92, 92);
+    ctx.fillStyle = "rgba(15,23,42,0.72)";
+    ctx.beginPath();
+    ctx.arc(46, 46, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(148,163,184,0.5)";
+    ctx.stroke();
+    for (const blip of hud.radar) {
+      const dx = (blip.x - hud.x) * 0.18;
+      const dy = (blip.y - hud.y) * 0.18;
+      if (Math.hypot(dx, dy) > 38) continue;
+      ctx.fillStyle = blip.kind === "harbor" ? "#34d399" : blip.kind === "fort" ? "#f5b73b" : "#fb7185";
+      ctx.beginPath();
+      ctx.arc(46 + dx, 46 + dy, blip.kind === "fort" ? 4 : 3, 0, Math.PI * 2);
+      ctx.fill();
     }
-    if (hearts) {
-      hearts.innerHTML = Array.from({ length: this.hud.maxHearts }, (_, i) =>
-        `<span class="heart ${i < this.hud!.hearts ? "" : "empty"}">♥</span>`,
-      ).join("");
-    }
-    if (gold) {
-      gold.textContent = this.hud.pvp
-        ? `${fmt(this.hud.unbankedGold)} G (Unbanked)`
-        : `${fmt(this.hud.unbankedGold)} G`;
-    }
-    if (cargo) cargo.textContent = `▣ Cargo ${this.hud.cargo}/${this.hud.cargoCap}`;
-    if (hint) {
-      hint.textContent = this.hud.islandHint;
-      hint.classList.toggle("hidden", !this.hud.islandHint);
-    }
-    if (gustFill) gustFill.style.width = `${Math.max(8, Math.min(100, this.hud.gust))}%`;
-    if (mute) mute.textContent = this.hud.muted ? "🔇" : "🔊";
-    if (compass) {
-      compass.textContent = this.hud.compass;
-      compass.classList.toggle("hidden", !this.hud.compass);
-    }
-    if (feed) {
-      feed.textContent = this.hud.combatFeed;
-      feed.classList.toggle("hidden", !this.hud.combatFeed);
-    }
-    if (vignette) vignette.classList.toggle("hidden", !this.hud.damageFlash);
-    if (outpost) outpost.classList.toggle("hidden", !this.hud.outpostPrompt);
-    if (banner) {
-      banner.textContent = this.hud.draftLabel;
-      banner.classList.toggle("hidden", !this.hud.draftLabel);
-    }
-    if (cap) cap.textContent = "SEA MAP · tap for full chart";
-    if (claim) claim.textContent = this.hud.nearIsland ? "GRAB LOOT!" : this.hud.towing ? "TOWING SALVAGE" : "GRAB LOOT!";
-    const existing = document.querySelector(".fullmap");
-    if (this.hud.mapOpen && !existing) this.root.append(this.fullMap());
-    if (!this.hud.mapOpen && existing) existing.remove();
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(46, 40);
+    ctx.lineTo(50, 50);
+    ctx.lineTo(42, 50);
+    ctx.fill();
   }
 
-  paintAtlas(): void {
-    const canvas = document.getElementById("atlas-canvas") as HTMLCanvasElement | null;
-    const full = document.getElementById("fullmap-canvas") as HTMLCanvasElement | null;
-    const data = (window as unknown as { __galewake?: { scene: { game: { registry: { get: (k: string) => unknown } } } } }).__galewake;
-    const atlas = data?.scene.game.registry.get("atlas") as AtlasData | undefined;
-    if (canvas && atlas) drawAtlas(canvas, atlas, false);
-    if (full && atlas) drawAtlas(full, atlas, true);
-  }
-
-  fullMap(): HTMLElement {
-    const wrap = el("div", "fullmap");
-    wrap.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><strong>Sea Map</strong><button class="btn btn-cream" id="close-map">Close</button></div><canvas id="fullmap-canvas" width="900" height="700"></canvas><div class="map-legend">⚓ Home Port · ⚔️ Pirate Fort · 💰 Outpost Dock · ☠️ Raider · 🟢 Live Player</div>`;
-    wrap.querySelector("#close-map")?.addEventListener("click", () => bus.emit("ui:toggleMap", undefined));
-    return wrap;
-  }
-
-  discoveryModal(d: DiscoveryPayload): HTMLElement {
-    const wrap = el("div", "modal-wrap");
-    const card = el("div", "modal");
-    card.innerHTML = `
-      <div class="ribbon">${d.firstCharted ? "★ FIRST CHARTED BY YOU! ★" : "CHART BEACON"}</div>
-      <h2>${d.name}</h2>
-      <div class="sub">${d.zoneName} · Landmark #${String(d.landmarkIndex).padStart(2, "0")} of ${d.landmarkCount}</div>
-      <div class="lore">“${d.lore}”</div>
-      <div class="reward-row">
-        <div class="reward"><div class="k">CHEST HAUL</div><div class="v">+${d.chestGold} G</div></div>
-        <div class="reward bonus"><div class="k">BEACON BONUS</div><div class="v">+${d.waypointBonus} G / pass</div></div>
-      </div>
-      <div class="pill plaque">${d.plaque}</div>
-    `;
-    const claim = btn("btn btn-coral", "PLANT BEACON & CLAIM");
-    claim.onclick = () => bus.emit("ui:claim", undefined);
-    const keep = btn("btn btn-cream", "Keep Sailing");
-    keep.onclick = () => bus.emit("ui:keepSailing", undefined);
-    card.append(claim, keep);
-    wrap.append(card);
-    return wrap;
-  }
-
-  ranks(): HTMLElement {
-    const season = seasonFromDate();
-    const wrap = el("div", "overlay-screen ranks-screen");
-    wrap.innerHTML = `
-      <div class="port-hero">
-        <h1>GALEWAKE RANKS</h1>
-        <p>Voyage #${season.voyageNumber}: ${season.name} · ${formatCountdown(season.endsAt)}</p>
-        <div class="pill port-gold">${this.profile.handle}</div>
-      </div>
-    `;
-    const tabs = el("div", "tabs");
-    ([["weekly", "Weekly Voyage"], ["charted", "First Charted"], ["alltime", "All-Time"]] as const).forEach(([id, label]) => {
-      const b = document.createElement("button");
-      b.textContent = label;
-      b.className = this.rankTab === id ? "on" : "";
-      b.onclick = () => {
-        this.rankTab = id;
-        this.render();
-      };
-      tabs.append(b);
-    });
-    wrap.append(tabs);
-    const rows = ranksForTab(this.rankTab, this.profile, this.weeklyGold || this.profile.lifetimeBanked);
-    const podium = el("div", "podium");
-    const order = [rows[1], rows[0], rows[2]];
-    order.forEach((row, idx) => {
-      if (!row) return;
-      const card = el("div", `card ${idx === 1 ? "first" : ""}`);
-      const place = idx === 1 ? "#1 CAPTAIN" : idx === 0 ? "#2" : "#3";
-      card.innerHTML = `<div>${place}</div><strong>${row.handle}</strong><div>${fmt(row.gold)} ${this.rankTab === "charted" ? "" : "G"}</div>`;
-      podium.append(card);
-    });
-    wrap.append(podium);
-    rows.slice(3, 9).forEach((row, i) => {
-      const line = el("div", `card rank-row ${row.you ? "you" : ""}`);
-      line.innerHTML = `<div><strong>#${i + 4} ${row.handle}</strong> ${row.you ? '<span class="you-tag">YOU</span>' : ""}<div class="sub" style="text-align:left">${row.note}</div></div><div><span class="gold-coin"></span> ${fmt(row.gold)}</div>`;
-      wrap.append(line);
-    });
-    const you = rows.find((r) => r.you);
-    if (you && rows.indexOf(you) >= 9) {
-      const line = el("div", "card rank-row you");
-      line.innerHTML = `<div><strong>#${rows.indexOf(you) + 1} ${you.handle}</strong> <span class="you-tag">YOU</span></div><div>${fmt(you.gold)}</div>`;
-      wrap.append(line);
+  private drawChart(): void {
+    const canvas = this.root.querySelector("#chart-canvas") as HTMLCanvasElement | null;
+    const hud = this.game?.getHud();
+    if (!canvas || !hud) return;
+    const parent = canvas.parentElement!;
+    canvas.width = parent.clientWidth;
+    canvas.height = parent.clientHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#0b3a4d";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "rgba(125,211,252,0.18)";
+    for (let x = 0; x < canvas.width; x += 36) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+      ctx.stroke();
     }
-    const actions = el("div", "port-actions");
-    const port = btn("btn btn-cream", "Port");
-    port.onclick = () => bus.emit("ui:homePort", undefined);
-    const sail = btn("btn btn-coral sail", "⛵ SET SAIL!");
-    sail.onclick = () => bus.emit("ui:setSail", undefined);
-    actions.append(port, sail);
-    wrap.append(actions);
-    return wrap;
-  }
-
-  sunk(): HTMLElement {
-    const wrap = el("div", "modal-wrap");
-    const card = el("div", "modal sunk-card");
-    card.innerHTML = `<h2>Cutter Down!</h2><p class="sub">Only unbanked Gold from this run was lost. Your banked Gold, fittings, and Chart Beacons are safe in Home Port.</p>`;
-    wrap.append(card);
-    return wrap;
-  }
-
-  showToast(message: string): void {
-    const toast = document.getElementById("toast");
-    if (!toast) return;
-    toast.textContent = message;
-    toast.classList.remove("hidden");
-    window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => toast.classList.add("hidden"), 2400);
-  }
-}
-
-interface AtlasData {
-  world: {
-    islands: { id: string; x: number; y: number; biome: string; zone: number; radius?: number }[];
-  };
-  player: { x: number; y: number; heading: number };
-  forts: { x: number; y: number; captured: boolean; name: string }[];
-  docks: { x: number; y: number; name: string }[];
-  raiders: { x: number; y: number }[];
-  live: { x: number; y: number; handle: string }[];
-}
-
-function drawAtlas(canvas: HTMLCanvasElement, data: AtlasData, full: boolean): void {
-  const g = canvas.getContext("2d");
-  if (!g) return;
-  const w = canvas.width;
-  const h = canvas.height;
-  g.clearRect(0, 0, w, h);
-  g.fillStyle = "#1ec4d4";
-  g.beginPath();
-  g.arc(w / 2, h / 2, Math.min(w, h) / 2 - 4, 0, Math.PI * 2);
-  g.fill();
-  const scale = (Math.min(w, h) / 2 - 10) / WORLD_RADIUS;
-  const tx = (x: number) => w / 2 + x * scale;
-  const ty = (y: number) => h / 2 + y * scale;
-  g.strokeStyle = "rgba(255,246,227,0.35)";
-  [1200, 2300, 3500, 5200].forEach((r) => {
-    g.beginPath();
-    g.arc(w / 2, h / 2, r * scale, 0, Math.PI * 2);
-    g.stroke();
-  });
-  for (const island of data.world.islands) {
-    g.fillStyle = island.biome === "glacier_spire" ? "#d7f4fa" : island.biome === "obsidian_caldera" ? "#3a3330" : "#f3e2b8";
-    g.beginPath();
-    g.ellipse(tx(island.x), ty(island.y), full ? 8 : 5, full ? 6 : 4, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-  g.fillStyle = "#f2b705";
-  g.beginPath();
-  g.arc(tx(0), ty(0), full ? 9 : 6, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = "#183244";
-  g.font = full ? "bold 16px sans-serif" : "bold 11px sans-serif";
-  g.fillText("⚓", tx(0) - 8, ty(0) - 10);
-  if (full) g.fillText("Home Port", tx(0) + 12, ty(0) - 12);
-  for (const fort of data.forts ?? []) {
-    g.fillStyle = fort.captured ? "#1fa97c" : "#d63b3b";
-    g.beginPath();
-    g.arc(tx(fort.x), ty(fort.y), full ? 8 : 5, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#183244";
-    g.font = full ? "bold 15px sans-serif" : "bold 10px sans-serif";
-    g.fillText(fort.captured ? "⚑" : "⚔️", tx(fort.x) - 8, ty(fort.y) - 8);
-    if (full) g.fillText(fort.name, tx(fort.x) + 10, ty(fort.y) + 14);
-  }
-  for (const dock of data.docks ?? []) {
-    g.fillStyle = "#f2b705";
-    g.fillRect(tx(dock.x) - 5, ty(dock.y) - 5, 10, 10);
-    g.fillStyle = "#183244";
-    g.font = full ? "bold 15px sans-serif" : "bold 10px sans-serif";
-    g.fillText("💰", tx(dock.x) - 8, ty(dock.y) - 8);
-    if (full) g.fillText(dock.name, tx(dock.x) + 10, ty(dock.y) - 10);
-  }
-  for (const raider of data.raiders ?? []) {
-    g.fillStyle = "#8b1e2d";
-    g.beginPath();
-    g.arc(tx(raider.x), ty(raider.y), full ? 6 : 3.5, 0, Math.PI * 2);
-    g.fill();
-    if (full) {
-      g.fillStyle = "#183244";
-      g.font = "bold 13px sans-serif";
-      g.fillText("☠️", tx(raider.x) - 8, ty(raider.y) - 8);
+    for (let y = 0; y < canvas.height; y += 36) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+    }
+    const scale = Math.min(canvas.width, canvas.height) / 520;
+    const ox = canvas.width / 2 - hud.x * scale;
+    const oy = canvas.height / 2 - hud.y * scale;
+    const plot = (x: number, y: number) => ({ x: ox + x * scale, y: oy + y * scale });
+    const placed: { x: number; y: number; w: number; h: number }[] = [];
+    const label = (text: string, x: number, y: number, color: string) => {
+      ctx.font = "12px Outfit, sans-serif";
+      const w = ctx.measureText(text).width;
+      const spots = [
+        [x + 12, y - 8],
+        [x + 12, y + 16],
+        [x - w - 12, y - 8],
+        [x - w / 2, y + 22],
+        [x - w / 2, y - 16],
+      ];
+      for (const spot of spots) {
+        const lx = spot[0] ?? 0;
+        const ly = spot[1] ?? 0;
+        const rect = { x: lx, y: ly - 12, w, h: 14 };
+        if (rect.x < 8 || rect.y < 28 || rect.x + w > canvas.width - 8 || rect.y + rect.h > canvas.height - 26) continue;
+        if (placed.some((other) => rect.x < other.x + other.w + 6 && rect.x + rect.w + 6 > other.x && rect.y < other.y + other.h + 4 && rect.y + rect.h + 4 > other.y)) continue;
+        placed.push(rect);
+        ctx.fillStyle = color;
+        ctx.fillText(text, lx, ly);
+        return;
+      }
+    };
+    const harbor = plot(0, 0);
+    ctx.fillStyle = "#34d399";
+    ctx.beginPath();
+    ctx.arc(harbor.x, harbor.y, 10, 0, Math.PI * 2);
+    ctx.fill();
+    label("Safe Harbor", harbor.x, harbor.y, "#d1fae5");
+    const you = plot(hud.x, hud.y);
+    label("YOU", you.x, you.y, "#e0f2fe");
+    let selected = hud.chart.forts[0];
+    const forts = [...hud.chart.forts].sort(
+      (a, b) => Math.hypot(a.x - hud.x, a.y - hud.y) - Math.hypot(b.x - hud.x, b.y - hud.y),
+    );
+    for (const fort of forts) {
+      const p = plot(fort.x, fort.y);
+      if (p.x < -20 || p.y < -20 || p.x > canvas.width + 20 || p.y > canvas.height + 20) continue;
+      ctx.fillStyle = "#f5b73b";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.fill();
+      label(`${fort.name} ${"★".repeat(fort.stars)}`, p.x, p.y, "#fde68a");
+      if (!selected || Math.hypot(fort.x - hud.x, fort.y - hud.y) < Math.hypot(selected.x - hud.x, selected.y - hud.y)) {
+        selected = fort;
+      }
+    }
+    for (const rival of hud.chart.rivals) {
+      const p = plot(rival.x, rival.y);
+      ctx.fillStyle = "#fb7185";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.moveTo(you.x, you.y - 8);
+    ctx.lineTo(you.x + 6, you.y + 6);
+    ctx.lineTo(you.x - 6, you.y + 6);
+    ctx.fill();
+    if (selected) {
+      ctx.strokeStyle = "#f5b73b";
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(you.x, you.y);
+      const dest = plot(selected.x, selected.y);
+      ctx.lineTo(dest.x, dest.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const card = this.root.querySelector("#waypoint-card");
+      const dist = Math.round(Math.hypot(selected.x - hud.x, selected.y - hud.y));
+      if (card) {
+        card.innerHTML = `
+          <div>
+            <b>${selected.name} ${"★".repeat(selected.stars)}</b>
+            <span>${dist}m · ${selected.stars} Cannon Towers · Live PvP Zone</span>
+          </div>
+          <em>~${selected.vaultGold} g</em>
+          <button id="set-waypoint">SET WAYPOINT</button>
+          <button id="recenter">RECENTER</button>
+        `;
+      }
     }
   }
-  for (const live of data.live ?? []) {
-    g.fillStyle = "#1fa97c";
-    g.beginPath();
-    g.arc(tx(live.x), ty(live.y), full ? 6 : 3.5, 0, Math.PI * 2);
-    g.fill();
-    if (full) {
-      g.fillStyle = "#183244";
-      g.font = "bold 12px sans-serif";
-      g.fillText(`🟢 ${live.handle}`, tx(live.x) + 8, ty(live.y) + 4);
-    }
+
+  private emitPlay(kind: "guest" | "google"): void {
+    audio.unlock();
+    audio.play("click");
+    window.dispatchEvent(new CustomEvent("galewake:play", { detail: kind }));
   }
-  g.save();
-  g.translate(tx(data.player.x), ty(data.player.y));
-  g.rotate(data.player.heading);
-  g.fillStyle = "#fff6e3";
-  g.beginPath();
-  g.moveTo(8, 0);
-  g.lineTo(-6, 5);
-  g.lineTo(-6, -5);
-  g.closePath();
-  g.fill();
-  g.restore();
 }
 
 function el(tag: string, className: string): HTMLElement {
   const node = document.createElement(tag);
   node.className = className;
   return node;
-}
-
-function btn(className: string, label: string): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.className = className;
-  b.textContent = label;
-  return b;
-}
-
-function fmt(n: number): string {
-  return Math.round(n).toLocaleString("en-US");
 }

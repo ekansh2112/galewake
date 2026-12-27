@@ -1,0 +1,317 @@
+:root {
+  --ocean: #1189a8;
+  --deep: #0e6f8e;
+  --slate: #0f172a;
+  --gold: #f5b73b;
+  --foam: #e0f7ff;
+  --heart: #fb7185;
+  --safe: #34d399;
+  font-family: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #game-root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1aa0b8;
+  color: #f8fafc;
+  touch-action: none;
+  user-select: none;
+}
+#app, #ui-root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: #f8fafc;
+  touch-action: none;
+  user-select: none;
+}
+#game-root, canvas#sea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+#ui-root { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+#game-root { z-index: 1; }
+#ui-root button, #ui-root .stick-zone, #ui-root .screen { pointer-events: auto; }
+
+.hidden { display: none !important; }
+
+.pill, .icon-btn, .upgrade-card, .sunk-card, .waypoint-card, .cargo-banner, .ship-card {
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(2, 8, 23, 0.28);
+}
+
+.hud { position: absolute; inset: 0; pointer-events: none; }
+.hud button, .hud .stick-zone { pointer-events: auto; }
+.hud-top {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.hearts { display: flex; gap: 3px; padding: 8px 10px; border-radius: 999px; }
+.heart { color: #475569; }
+.heart.on { color: var(--heart); }
+.shield { color: #67e8f9; padding: 8px 12px; border-radius: 999px; font-weight: 700; letter-spacing: 0.04em; }
+.objective { margin-left: auto; padding: 8px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
+.hud-tools { display: flex; gap: 6px; }
+.icon-btn {
+  width: 40px; height: 40px; border-radius: 50%; color: white; border: 0; font-size: 16px;
+}
+#radar { margin-left: 4px; }
+.gold-row { position: absolute; top: 62px; left: 12px; display: flex; gap: 8px; }
+.gold { padding: 7px 12px; border-radius: 999px; color: var(--gold); font-weight: 800; }
+.gold span { color: #94a3b8; font-size: 11px; margin-right: 6px; }
+.gold.dim { color: #86efac; }
+.harbor-pill { position: absolute; top: 108px; left: 12px; padding: 7px 12px; border-radius: 999px; color: #a7f3d0; font-weight: 700; }
+.combat-feed {
+  position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+  background: rgba(127, 29, 29, 0.86); padding: 8px 14px; border-radius: 999px; font-weight: 800;
+}
+.stick-zone {
+  position: absolute; left: 18px; bottom: max(18px, env(safe-area-inset-bottom));
+  width: 128px; height: 128px;
+}
+.stick {
+  width: 128px; height: 128px; border-radius: 50%;
+  background: rgba(15, 23, 42, 0.28); border: 2px solid rgba(226, 232, 240, 0.28);
+  display: grid; place-items: center;
+}
+.knob {
+  width: 54px; height: 54px; border-radius: 50%;
+  background: rgba(226, 232, 240, 0.55); border: 2px solid rgba(255,255,255,0.5);
+}
+.actions {
+  position: absolute; right: 16px; bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex; align-items: flex-end; gap: 10px;
+}
+.map-btn, .dash-btn, .fire-btn {
+  border: 0; color: white; font-weight: 800; letter-spacing: 0.04em;
+}
+.map-btn {
+  width: 58px; height: 58px; border-radius: 50%;
+  background: rgba(15,23,42,0.8);
+}
+.dash-btn {
+  width: 74px; height: 74px; border-radius: 50%;
+  background: conic-gradient(#22d3ee calc(var(--ready, 1) * 360deg), rgba(15,23,42,0.7) 0);
+  color: #ecfeff;
+}
+.fire-btn {
+  width: 96px; height: 96px; border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #f8d36a, var(--gold));
+  color: #3f2a05; border: 4px solid #f8e7b0; font-size: 18px;
+}
+.dock-btn {
+  position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  border: 0; border-radius: 999px; padding: 12px 18px;
+  background: rgba(15,23,42,0.86); color: white; font-weight: 800;
+}
+.dock-btn small { color: var(--gold); margin-left: 6px; }
+
+.screen { position: absolute; inset: 0; }
+.title-screen {
+  background: linear-gradient(180deg, rgba(185,231,245,0.88) 0%, rgba(127,208,228,0.42) 34%, rgba(17,137,168,0.08) 52%, rgba(14,111,142,0.04) 100%);
+  display: flex; flex-direction: column; align-items: center; padding: 48px 20px 20px;
+  overflow: auto;
+}
+.title-sky { position: absolute; inset: 0 0 58% 0; }
+.sun {
+  position: absolute; right: 28px; top: 28px; width: 72px; height: 72px; border-radius: 50%;
+  background: #fde68a; box-shadow: 0 0 40px #fde68a;
+}
+.cloud { position: absolute; background: white; border-radius: 20px; opacity: 0.9; }
+.c1 { width: 70px; height: 22px; left: 24px; top: 36px; }
+.c2 { width: 54px; height: 18px; left: 120px; top: 70px; }
+.emblem {
+  width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center;
+  background: #0f172a; color: var(--gold); font-size: 36px; border: 4px solid #d6b15a; z-index: 1;
+}
+.title-screen h1 {
+  margin: 14px 0 6px; font-size: clamp(40px, 10vw, 64px); letter-spacing: 0.12em; z-index: 1;
+  text-shadow: 0 4px 0 rgba(15,23,42,0.18);
+}
+.subtitle {
+  background: #0f172a; color: #fde68a; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; z-index: 1;
+}
+.live-pill {
+  margin-top: 86px; background: rgba(15,23,42,0.78); padding: 8px 14px; border-radius: 999px; z-index: 1;
+}
+.play-now {
+  margin-top: 14px; width: min(420px, 92vw); height: 64px; border: 0; border-radius: 18px;
+  background: linear-gradient(#f8d36a, var(--gold)); color: #3f2a05; font-size: 24px; font-weight: 800; z-index: 1;
+}
+.auth-row { display: flex; gap: 10px; margin-top: 12px; width: min(420px, 92vw); z-index: 1; }
+.google-btn, .guest-btn {
+  flex: 1; height: 48px; border: 0; border-radius: 14px; font-weight: 700;
+}
+.google-btn { background: white; color: #0f172a; }
+.guest-btn { background: #0f172a; color: white; }
+.howto {
+  margin-top: auto; width: min(460px, 94vw); background: rgba(15,23,42,0.88);
+  border-radius: 22px; padding: 14px; z-index: 1;
+}
+.howto-title { text-align: center; color: #67e8f9; font-weight: 800; font-size: 12px; letter-spacing: 0.08em; }
+.howto-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.howto-card { text-align: center; flex: 1; }
+.howto-card b { display: block; }
+.howto-card span { color: #94a3b8; font-size: 12px; }
+.howto-icon {
+  width: 48px; height: 48px; margin: 0 auto 6px; border-radius: 14px; display: grid; place-items: center;
+  background: #1e293b; color: #e2e8f0;
+}
+.howto-card.gold .howto-icon { background: var(--gold); color: #3f2a05; }
+.howto-arrow { color: #64748b; }
+
+.harbor-screen, .sunk-screen {
+  background: linear-gradient(180deg, rgba(17,137,168,0.02) 0%, rgba(14,111,142,0.06) 26%, rgba(7,21,33,0.72) 40%, #071521 54%);
+  overflow: auto;
+  padding: 16px 16px 24px;
+}
+.map-screen {
+  background: linear-gradient(#1189a8, #0b3a4d 38%, #071521);
+  overflow: auto;
+  padding: 16px 16px 24px;
+}
+.harbor-hero { position: relative; min-height: 196px; }
+.safe-badge {
+  display: inline-block; background: rgba(15,23,42,0.78); color: #86efac;
+  padding: 8px 12px; border-radius: 999px; font-weight: 800; font-size: 12px;
+}
+.harbor-gold { position: absolute; right: 0; top: 0; }
+.ship-card { margin-top: 124px; padding: 12px 14px; border-radius: 16px; }
+.ship-card span { display: block; color: #94a3b8; font-size: 13px; }
+.cargo-banner {
+  margin-top: 12px; border-radius: 18px; padding: 14px; display: flex; justify-content: space-between; align-items: center;
+  background: linear-gradient(#f8d36a, var(--gold)); color: #3f2a05;
+}
+.cargo-banner small { display: block; font-weight: 800; }
+.cargo-banner b { font-size: 22px; }
+.cargo-banner button {
+  border: 0; background: #0f172a; color: white; border-radius: 12px; padding: 10px 14px; font-weight: 800;
+}
+.yard-head { display: flex; justify-content: space-between; margin: 16px 2px 8px; color: #cbd5e1; font-weight: 800; }
+.yard-head em { color: #67e8f9; font-style: normal; }
+.upgrade-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.upgrade-card { border-radius: 18px; padding: 12px; }
+.upgrade-title { display: flex; justify-content: space-between; font-weight: 800; gap: 6px; }
+.upgrade-title span { color: #67e8f9; font-size: 12px; }
+.upgrade-stats { margin: 8px 0; color: #e2e8f0; }
+.upgrade-stats b { color: #86efac; }
+.stat-bar { height: 8px; background: #1e293b; border-radius: 99px; overflow: hidden; position: relative; margin-bottom: 10px; }
+.stat-bar i, .stat-bar em { position: absolute; inset: 0 auto 0 0; display: block; }
+.stat-bar i { background: #38bdf8; }
+.stat-bar em { background: #34d399; opacity: 0.7; }
+.upgrade-card button {
+  width: 100%; border: 0; border-radius: 12px; padding: 10px; font-weight: 800;
+  background: var(--gold); color: #3f2a05;
+}
+.upgrade-card button.locked { background: #334155; color: #cbd5e1; }
+.sail-out {
+  margin-top: 14px; width: 100%; border: 0; border-radius: 18px; padding: 16px;
+  background: linear-gradient(#38bdf8, #0284c7); color: white; font-weight: 800; font-size: 18px;
+}
+.sail-out small { font-weight: 600; opacity: 0.9; }
+
+.map-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.map-head h2 { margin: 0; }
+.map-head p { margin: 4px 0 0; color: #67e8f9; }
+.chart {
+  position: relative; margin-top: 12px; height: min(58vh, 460px); border-radius: 22px; overflow: hidden;
+  border: 1px solid rgba(148,163,184,0.2);
+}
+.chart-edge, .chart-sector {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  background: rgba(15,23,42,0.8); padding: 6px 10px; border-radius: 999px; font-size: 12px; z-index: 1;
+}
+.chart-edge { top: 10px; }
+.chart-sector { bottom: 10px; }
+#chart-canvas { width: 100%; height: 100%; display: block; }
+.map-legend { display: flex; gap: 12px; justify-content: center; margin: 10px 0; color: #cbd5e1; font-size: 13px; }
+.map-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.map-legend .you { background: #38bdf8; }
+.map-legend .harbor { background: #34d399; }
+.map-legend .fort { background: #f5b73b; }
+.map-legend .rival { background: #fb7185; }
+.waypoint-card {
+  border-radius: 18px; padding: 14px; display: grid; grid-template-columns: 1fr auto; gap: 8px;
+}
+.waypoint-card span { display: block; color: #94a3b8; font-size: 13px; }
+.waypoint-card em { color: var(--gold); font-style: normal; font-weight: 800; }
+.waypoint-card button { border: 0; border-radius: 12px; padding: 10px 12px; font-weight: 800; }
+#set-waypoint { background: var(--gold); color: #3f2a05; }
+#recenter { background: #1e293b; color: white; }
+
+.sunk-screen { display: flex; flex-direction: column; justify-content: flex-end; }
+.sunk-hero { flex: 1; }
+.sunk-card { background: rgba(15,23,42,0.92); border-radius: 28px 28px 0 0; padding: 22px 18px 28px; text-align: center; }
+.sunk-icon { width: 64px; height: 64px; margin: 0 auto 8px; border-radius: 18px; display: grid; place-items: center; background: #1e293b; }
+.sunk-card h2 { margin: 0; font-size: 34px; }
+.sunk-card p { color: #67e8f9; font-weight: 800; }
+.shield-ready { display: inline-block; color: #86efac; border: 1px solid #166534; border-radius: 999px; padding: 6px 12px; }
+.sunk-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+.sunk-split div { border-radius: 16px; padding: 12px; text-align: left; }
+.sunk-split .safe { background: rgba(6, 78, 59, 0.7); }
+.sunk-split .lost { background: rgba(127, 29, 29, 0.7); }
+.sunk-split strong { display: block; font-size: 22px; margin: 6px 0; }
+.sunk-stats { display: flex; justify-content: space-between; color: #cbd5e1; font-size: 13px; }
+.sail-again, .visit-yard {
+  width: 100%; border: 0; border-radius: 16px; padding: 14px; margin-top: 10px; font-weight: 800; font-size: 18px;
+}
+.sail-again { background: linear-gradient(#f8d36a, var(--gold)); color: #3f2a05; }
+.visit-yard { background: #1e293b; color: white; }
+
+@media (min-width: 900px) {
+  .title-screen { padding-top: 36px; }
+  .live-pill { margin-top: 28px; }
+  .upgrade-grid { max-width: 720px; }
+  .harbor-screen, .map-screen { padding-left: max(24px, calc(50% - 380px)); padding-right: max(24px, calc(50% - 380px)); }
+}
+@media (max-height: 430px) {
+  .gold-row { top: 54px; }
+  .harbor-pill { top: 92px; }
+  .fire-btn { width: 84px; height: 84px; }
+  .stick-zone, .stick { width: 108px; height: 108px; }
+  .title-screen { padding: 8px 16px 8px; }
+  .title-screen h1 { font-size: 30px; margin: 4px 0; }
+  .emblem { width: 44px; height: 44px; font-size: 20px; border-width: 3px; }
+  .live-pill { margin-top: 6px; padding: 5px 10px; }
+  .play-now { height: 42px; font-size: 18px; margin-top: 6px; }
+  .auth-row { margin-top: 6px; }
+  .google-btn, .guest-btn { height: 38px; }
+  .howto { margin-top: 6px; padding: 6px 8px; }
+  .howto-icon { width: 32px; height: 32px; }
+  .howto-card span { font-size: 11px; }
+  .chart { height: min(46vh, 220px); }
+  .harbor-screen, .sunk-screen { padding: 8px 12px 10px; }
+  .harbor-hero { min-height: 64px; }
+  .safe-badge { padding: 5px 10px; font-size: 11px; }
+  .ship-card { margin-top: 6px; padding: 6px 10px; }
+  .ship-card span { font-size: 11px; }
+  .cargo-banner { margin-top: 6px; padding: 6px 10px; }
+  .cargo-banner b { font-size: 15px; }
+  .cargo-banner button { padding: 6px 10px; }
+  .yard-head { margin: 4px 2px 3px; font-size: 11px; }
+  .upgrade-grid { gap: 6px; }
+  .upgrade-card { padding: 6px 8px; border-radius: 12px; }
+  .upgrade-title { font-size: 12px; }
+  .upgrade-stats { margin: 2px 0; font-size: 12px; }
+  .stat-bar { height: 6px; margin-bottom: 4px; }
+  .upgrade-card button { padding: 5px; font-size: 12px; }
+  .sail-out { margin-top: 6px; padding: 7px; font-size: 14px; border-radius: 12px; }
+  .sail-out small { display: none; }
+}

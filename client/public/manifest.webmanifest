@@ -1,0 +1,18 @@
+{
+  "name": "Galewake",
+  "short_name": "Galewake",
+  "description": "Sail. Raid. Bank Your Gold.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0E6F8E",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

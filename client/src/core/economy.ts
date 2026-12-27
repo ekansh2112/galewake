@@ -1,5 +1,5 @@
-import { CARGO_CAPACITY, STARTING_BANKED_GOLD } from "./constants";
-import { defaultUpgrades, platingStats } from "./upgrades";
+import { STARTING_BANKED_GOLD } from "./constants";
+import { defaultUpgrades, hullStats } from "./upgrades";
 import type { CaptainProfile, RunState, Upgrades } from "./types";
 
 export function createProfile(handle: string): CaptainProfile {
@@ -22,30 +22,19 @@ export function normalizeHandle(handle: string): string {
 }
 
 export function createRun(upgrades: Upgrades): RunState {
-  const maxHull = platingStats(upgrades.plating).maxHull;
+  const maxHull = hullStats(upgrades.plating).maxHull;
   return {
     unbankedGold: 0,
-    cargo: 0,
     hull: maxHull,
     maxHull,
-    gust: 18,
     startedAt: Date.now(),
-    islandsLooted: [],
+    fortsRaided: 0,
+    rivalsSunk: 0,
   };
 }
 
-export function cargoFull(run: RunState): boolean {
-  return run.cargo >= CARGO_CAPACITY;
-}
-
-export function addLoot(run: RunState, gold: number, islandId: string): RunState {
-  if (run.islandsLooted.includes(islandId) || cargoFull(run)) return run;
-  return {
-    ...run,
-    unbankedGold: run.unbankedGold + gold,
-    cargo: run.cargo + 1,
-    islandsLooted: [...run.islandsLooted, islandId],
-  };
+export function addGold(run: RunState, gold: number): RunState {
+  return { ...run, unbankedGold: run.unbankedGold + Math.max(0, gold) };
 }
 
 export function bankRun(
@@ -60,12 +49,12 @@ export function bankRun(
       lifetimeBanked: profile.lifetimeBanked + bankedNow,
       voyagesCompleted: profile.voyagesCompleted + (bankedNow > 0 ? 1 : 0),
     },
-    run: createRun(profile.upgrades),
+    run: { ...run, unbankedGold: 0 },
     bankedNow,
   };
 }
 
-/** Sinking loses only unbanked gold from the current run. */
+/** Sinking loses only unbanked gold from the current run. Banked gold stays safe. */
 export function sinkRun(
   profile: CaptainProfile,
   run: RunState,
@@ -87,19 +76,4 @@ export function applyHullDamage(run: RunState, amount: number): RunState {
 
 export function isSunk(run: RunState): boolean {
   return run.hull <= 0;
-}
-
-export function cargoTrim(cargo: number): { speed: number; turn: number } {
-  const load = Math.max(0, Math.min(CARGO_CAPACITY, cargo));
-  return {
-    speed: 1 - load * 0.035,
-    turn: 1 - load * 0.03,
-  };
-}
-
-export function bountyTier(unbankedGold: number): "none" | "small" | "medium" | "crowned" {
-  if (unbankedGold <= 0) return "none";
-  if (unbankedGold < 400) return "small";
-  if (unbankedGold < 900) return "medium";
-  return "crowned";
 }

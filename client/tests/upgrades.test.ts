@@ -1,27 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
   applyUpgrade,
-  astrolabeStats,
+  cannonStats,
   defaultUpgrades,
-  platingStats,
-  sunVaneStats,
+  hullStats,
+  magnetStats,
+  sailStats,
   upgradeCost,
-  wingStats,
+  upgradePreview,
 } from "../src/core/upgrades";
 
 describe("upgrade math", () => {
-  it("raises cruise speed, mist radius, atlas range, and hull hearts with level", () => {
-    expect(wingStats(5).cruiseSpeed).toBeGreaterThan(wingStats(1).cruiseSpeed);
-    expect(wingStats(5).draftRadius).toBeGreaterThan(wingStats(1).draftRadius);
-    expect(sunVaneStats(1).mistRadius).toBe(210);
-    expect(sunVaneStats(4).mistRadius).toBeGreaterThan(sunVaneStats(1).mistRadius);
-    expect(astrolabeStats(3).atlasRange).toBeGreaterThan(astrolabeStats(1).atlasRange);
-    expect(platingStats(1).maxHull).toBe(3);
-    expect(platingStats(5).maxHull).toBe(7);
-    expect(platingStats(5).shoalDamage).toBeLessThan(platingStats(1).shoalDamage);
+  it("matches the shipyard before and after bars", () => {
+    expect(hullStats(2).maxHull).toBe(5);
+    expect(hullStats(3).maxHull).toBe(6);
+    expect(cannonStats(2).damage).toBe(24);
+    expect(cannonStats(3).damage).toBe(32);
+    expect(sailStats(1).knots).toBe(14);
+    expect(sailStats(2).knots).toBe(17);
+    expect(magnetStats(1).range).toBe(60);
+    expect(magnetStats(2).range).toBe(95);
+    expect(upgradePreview("plating", 2).fromLabel).toBe("5 ♥");
+    expect(upgradePreview("plating", 2).toLabel).toBe("6 ♥");
   });
 
-  it("prices the next tier from the current level and refuses maxed modules", () => {
+  it("prices the next tier from the live harbor rules", () => {
     expect(upgradeCost("wing", 3)).toBe(450);
     expect(upgradeCost("vane", 2)).toBe(320);
     expect(upgradeCost("astrolabe", 2)).toBe(500);
@@ -29,10 +32,9 @@ describe("upgrade math", () => {
     expect(upgradeCost("wing", 5)).toBeNull();
   });
 
-  it("spends banked Gold only when the captain can afford the fitting", () => {
+  it("spends banked gold only when the captain can afford the fitting", () => {
     const upgrades = defaultUpgrades();
     const ok = applyUpgrade(upgrades, "wing", 800);
-    expect(ok).not.toBeNull();
     expect(ok?.upgrades.wing).toBe(2);
     expect(ok?.bankedGold).toBe(650);
     expect(applyUpgrade(upgrades, "astrolabe", 100)).toBeNull();
