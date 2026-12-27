@@ -153,6 +153,17 @@ window.addEventListener("galewake:play", (event) => {
   void startVoyage(kind);
 });
 
+window.addEventListener("galewake:ship", (event) => {
+  const id = (event as CustomEvent<import("./core/ships").ShipClassId>).detail;
+  if (!profile || !game) return;
+  const unlocked = profile.unlockedShips ?? ["sloop"];
+  if (unlocked.includes(id)) game.selectShipClass(id);
+  else game.unlockShipClass(id);
+  applyProfile(game.profile);
+  overlay.screen = "harbor";
+  overlay.render();
+});
+
 window.addEventListener("galewake:upgrade", (event) => {
   const module = (event as CustomEvent<ModuleId>).detail;
   if (!profile || !game) return;
@@ -231,6 +242,16 @@ function bindDebug(current: Game): void {
     aimAt: (x: number, y: number) => current.aimAt(x, y),
     teleport: (x: number, y: number) => current.teleport(x, y),
     clearShield: () => current.clearShield(),
+    galeBurst: () => current.galeBurst(),
+    pushDeeper: () => current.pushDeeper(),
+    sailToBank: () => current.sailToBank(),
+    unlockShipClass: (id: import("./core/ships").ShipClassId) => current.unlockShipClass(id),
+    selectShipClass: (id: import("./core/ships").ShipClassId) => current.selectShipClass(id),
+    grantBanked: (amount: number) => current.grantBanked(amount),
+    fillGale: () => current.fillGale(),
+    forceCombo: (streak: number) => current.forceCombo(streak),
+    completeActiveContract: () => current.completeActiveContract(),
+    visitShipyard: () => current.visitShipyard(),
   };
 }
 
@@ -257,6 +278,16 @@ declare global {
       aimAt: (x: number, y: number) => void;
       teleport: (x: number, y: number) => void;
       clearShield: () => void;
+      galeBurst: () => void;
+      pushDeeper: () => void;
+      sailToBank: () => void;
+      unlockShipClass: (id: import("./core/ships").ShipClassId) => boolean;
+      selectShipClass: (id: import("./core/ships").ShipClassId) => boolean;
+      grantBanked: (amount: number) => void;
+      fillGale: () => void;
+      forceCombo: (streak: number) => void;
+      completeActiveContract: () => void;
+      visitShipyard: () => void;
     };
     __galewakeHarbor?: typeof harbor;
   }

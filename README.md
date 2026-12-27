@@ -56,21 +56,26 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - Mouse — aim
 - Left-click or `Space` — broadside along the aim line
 - `Shift` — dash
+- `Q` or right-click — Gale Burst when the charge meter is full
 - `M` — Sea Chart
 - `E` — dock at Safe Harbor while inside the harbor ring
 
 **Mobile**
 
 - Floating left thumbstick to sail
-- **FIRE**, **DASH**, **MAP**
+- **FIRE**, **DASH**, **BURST**, **MAP**
 - **DOCK AT PORT** when inside the harbor ring
 
 ## How a voyage works
 
 1. Pick one of three harbor contracts and launch from Safe Harbor with a 3s spawn shield.
 2. Sail the bounded cursed archipelago, complete bounties, sieges, or relic salvages, and draft a run perk.
-3. Dock at Safe Harbor or an Extraction Buoy to bank carried gold and fit Hull Armor, Cannons, Wind Sails, and Loot Magnet.
-4. Sinking loses **only carried gold** from that voyage. Banked gold stays safe. Day turns to dusk and night with richer gold and tougher prowlers.
+3. Chain **Push Deeper** for a 1.5× then 2.0× gold contract, or **Sail to Bank** to lock the haul.
+4. Dock at Safe Harbor or an Extraction Buoy to bank carried gold, unlock Corsair Brig / Galewind Frigate, and fit Hull Armor, Cannons, Wind Sails, and Loot Magnet.
+5. Sinking loses **only carried gold** from that voyage. Banked gold stays safe. Day turns to dusk and night with richer gold and tougher prowlers.
+6. Build a voyage combo (×1.5 / ×2 / ×3 / ×4 FEVER) and fire **Gale Burst** when the charge meter is full.
+
+Live WebSocket snapshots read in-memory sea shards. Upstash Redis presence sync is throttled and runs off the event loop so Render stays responsive with real Redis latency.
 
 Upgrade module IDs stay `wing`, `vane`, `astrolabe`, and `plating` so the live harbor API remains compatible.
 

@@ -104,7 +104,7 @@ export function contractBriefing(contract: ContractDef): string {
 
 export function contractObjective(progress: ContractProgress | null, x: number, y: number): string {
   if (!progress) return "⚓ Choose a contract at Safe Harbor";
-  if (progress.complete) return `✅ ${progress.contract.title} complete · bank or chain another`;
+  if (progress.complete) return `✅ ${progress.contract.title} complete · Push Deeper or Sail to Bank`;
   const dist = Math.round(Math.hypot(progress.contract.x - x, progress.contract.y - y));
   if (progress.contract.kind === "salvage") {
     return `${progress.contract.icon} Salvage ${progress.progress}/${progress.contract.needed} · ${dist}m`;

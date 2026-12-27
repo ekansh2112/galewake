@@ -18,8 +18,8 @@ export function timeOfDay(elapsedMs: number): DayNightState {
       phase: "day",
       multiplier: 1,
       label: "Sunlit Day · 1.0× gold",
-      sky: "#1494B4",
-      shallow: "#1494B4",
+      sky: "#1496B8",
+      shallow: "#1496B8",
       deep: "#0E7696",
       light: 1.72,
     };

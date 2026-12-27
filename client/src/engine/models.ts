@@ -124,11 +124,12 @@ function mat(color: number, roughness = 0.78): THREE.MeshStandardMaterial {
 
 function foamRing(radius: number): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.RingGeometry(radius * 0.9, radius * 1.22, 22),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.RingGeometry(radius * 0.96, radius * 1.14, 36),
+    new THREE.MeshBasicMaterial({ color: 0xf4feff, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false }),
   );
   mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = 0.08;
+  mesh.position.y = 0.1;
+  mesh.name = "foam-ring";
   return mesh;
 }
 
@@ -439,36 +440,74 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uShallow: { value: new THREE.Color("#1494B4") },
+      uShallow: { value: new THREE.Color("#1496B8") },
       uDeep: { value: new THREE.Color("#0E7696") },
       uFoam: { value: new THREE.Color("#f4feff") },
       uChop: { value: 1 },
+      uWarmth: { value: 0 },
+      uSun: { value: new THREE.Vector3(0.46, 0.82, 0.28) },
     },
     vertexShader: `
       varying vec3 vWorld;
+      varying vec3 vNormalW;
       uniform float uTime;
       uniform float uChop;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
-        world.y += (sin(world.x * 0.05 + uTime * 0.9) * 0.16 + cos(world.z * 0.04 + uTime * 0.7) * 0.12) * uChop;
+        float w1 = sin(world.x * 0.072 + uTime * 0.95) * 0.22;
+        float w2 = cos(world.z * 0.061 - uTime * 0.72) * 0.16;
+        float w3 = sin((world.x * 0.9 + world.z * 1.1) * 0.11 + uTime * 1.18) * 0.09;
+        float w4 = cos((world.x * 1.3 - world.z * 0.7) * 0.17 - uTime * 0.84) * 0.05;
+        world.y += (w1 + w2 + w3 + w4) * uChop;
+        float dx = cos(world.x * 0.072 + uTime * 0.95) * 0.016 + cos((world.x * 0.9 + world.z * 1.1) * 0.11 + uTime * 1.18) * 0.01;
+        float dz = -sin(world.z * 0.061 - uTime * 0.72) * 0.01 + cos((world.x * 0.9 + world.z * 1.1) * 0.11 + uTime * 1.18) * 0.01;
+        vNormalW = normalize(vec3(-dx, 1.0, -dz));
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
     fragmentShader: `
       varying vec3 vWorld;
+      varying vec3 vNormalW;
       uniform float uTime;
       uniform float uChop;
+      uniform float uWarmth;
       uniform vec3 uShallow;
       uniform vec3 uDeep;
       uniform vec3 uFoam;
+      uniform vec3 uSun;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
       void main() {
-        float wave = sin(vWorld.x * 0.035 + uTime * 0.45) * 0.5 + cos(vWorld.z * 0.028 - uTime * 0.32) * 0.5;
-        float facet = sin(vWorld.x * 0.11) * cos(vWorld.z * 0.09 + uTime * 0.2);
-        vec3 col = mix(uDeep, uShallow, 0.62 + wave * 0.18 + facet * 0.05);
-        float arc = abs(sin(length(vWorld.xz) * 0.045 - uTime * 0.55));
-        float foam = smoothstep(0.94, 0.997, arc) * 0.08 * uChop;
-        col = mix(col, uFoam, foam);
+        float waveA = sin(vWorld.x * 0.048 + uTime * 0.42) * 0.5 + cos(vWorld.z * 0.041 - uTime * 0.33) * 0.5;
+        float waveB = sin((vWorld.x + vWorld.z) * 0.09 + uTime * 0.55);
+        float waveC = cos((vWorld.x * 1.4 - vWorld.z) * 0.13 - uTime * 0.28);
+        float facet = floor((waveA * 0.55 + waveB * 0.28 + waveC * 0.17) * 5.0) / 5.0;
+        float depthMix = 0.58 + facet * 0.22 + waveA * 0.08;
+        vec3 col = mix(uDeep, uShallow, clamp(depthMix, 0.0, 1.0));
+        vec3 n = normalize(vNormalW);
+        vec3 sun = normalize(uSun);
+        float spec = pow(max(dot(reflect(-sun, n), vec3(0.0, 1.0, 0.0)), 0.0), 48.0);
+        float sparkleSeed = hash(floor(vWorld.xz * 1.7) + floor(uTime * 7.0));
+        float sparkle = step(0.986, sparkleSeed) * (0.35 + spec * 1.4);
+        col += vec3(1.0, 0.96, 0.82) * (spec * 0.22 + sparkle * 0.55);
+        float cloud = noise(vWorld.xz * 0.012 + vec2(uTime * 0.018, uTime * 0.011));
+        cloud = smoothstep(0.52, 0.78, cloud);
+        col *= 1.0 - cloud * 0.16;
+        float crest = smoothstep(0.78, 0.96, waveA * 0.5 + 0.5) * 0.07 * uChop;
+        col = mix(col, uFoam, crest);
+        col += vec3(0.18, 0.07, 0.02) * uWarmth * (0.18 + facet * 0.12);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }
@@ -491,35 +530,114 @@ export function tintShip(root: THREE.Object3D, color: number): void {
 
 export function makeVolcano(): THREE.Group {
   const group = new THREE.Group();
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(28, 36, 7), mat(0x4b3a32, 0.88));
-  cone.position.y = 16;
+  const basalt = mat(0x3f342e, 0.9);
+  const ridge = mat(0x5a463c, 0.86);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(26, 34, 8), basalt);
+  cone.position.y = 15;
   cone.castShadow = true;
+  const shelfA = new THREE.Mesh(new THREE.ConeGeometry(18, 16, 7), ridge);
+  shelfA.position.set(-10, 10, 6);
+  shelfA.rotation.z = 0.18;
+  shelfA.castShadow = true;
+  const shelfB = new THREE.Mesh(new THREE.ConeGeometry(14, 18, 6), mat(0x2f2723, 0.92));
+  shelfB.position.set(11, 12, -5);
+  shelfB.rotation.z = -0.22;
+  shelfB.castShadow = true;
+  const shelfC = new THREE.Mesh(new THREE.DodecahedronGeometry(7, 0), ridge);
+  shelfC.position.set(-4, 8, -12);
   const crater = new THREE.Mesh(
-    new THREE.CylinderGeometry(7, 9, 3, 8),
-    new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.7 }),
+    new THREE.CylinderGeometry(6.4, 8.6, 3.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.95 }),
   );
-  crater.position.y = 33;
+  crater.position.y = 32.4;
+  const lavaA = new THREE.Mesh(
+    new THREE.BoxGeometry(1.4, 14, 0.7),
+    new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xf97316, emissiveIntensity: 1.1 }),
+  );
+  lavaA.position.set(3.2, 22, 8);
+  lavaA.rotation.z = 0.28;
+  lavaA.name = "lava-vein";
+  const lavaB = lavaA.clone();
+  lavaB.position.set(-6, 20, -4);
+  lavaB.rotation.z = -0.34;
   const smoke = new THREE.Mesh(
     new THREE.SphereGeometry(6, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.35 }),
+    new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.32 }),
   );
   smoke.position.y = 42;
-  group.add(cone, crater, smoke);
+  smoke.name = "volcano-smoke";
+  group.add(cone, shelfA, shelfB, shelfC, crater, lavaA, lavaB, smoke);
   return group;
 }
 
 export function makeWreckRibs(): THREE.Group {
   const group = new THREE.Group();
-  for (let i = 0; i < 6; i += 1) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(8 - i * 0.4, 0.45, 5, 10, Math.PI), mat(0x6b4a2b, 0.8));
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(28, 5.4, 9.2), mat(0x5b3a22, 0.84));
+  hull.position.set(0, 2.2, 0);
+  hull.rotation.z = 0.28;
+  hull.rotation.y = 0.18;
+  hull.castShadow = true;
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(26, 1.2, 2.2), mat(0x3f2a1c, 0.88));
+  keel.position.set(0.4, 0.6, 0);
+  keel.rotation.z = 0.28;
+  group.add(hull, keel);
+  for (let i = 0; i < 7; i += 1) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(6.4 - i * 0.28, 0.38, 5, 12, Math.PI), mat(0x6b4a2b, 0.8));
     rib.rotation.z = Math.PI;
-    rib.position.set(i * 4.2 - 10, 2.4, 0);
+    rib.rotation.y = 0.18;
+    rib.position.set(i * 3.6 - 11, 3.1, 0.4);
     group.add(rib);
   }
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 16, 6), mat(0x5b3a22, 0.8));
-  mast.position.set(2, 6, 1);
-  mast.rotation.z = 0.5;
-  group.add(mast);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 18, 6), mat(0x5b3a22, 0.8));
+  mast.position.set(2, 8, 1);
+  mast.rotation.z = 0.62;
+  const sail = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.4, 5.2),
+    new THREE.MeshStandardMaterial({ color: 0xd6d3c9, side: THREE.DoubleSide, transparent: true, opacity: 0.72, flatShading: true }),
+  );
+  sail.position.set(5.4, 10.4, 1.2);
+  sail.rotation.z = 0.5;
+  sail.name = "tattered-sail";
+  group.add(mast, sail);
+  for (const [x, z] of [
+    [-8, 4],
+    [9, -3.4],
+    [1, 5.2],
+  ] as const) {
+    const lantern = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf5b73b, emissiveIntensity: 0.95 }),
+    );
+    lantern.position.set(x, 3.4, z);
+    lantern.name = "wreck-lantern";
+    group.add(lantern);
+  }
+  return group;
+}
+
+export function makeWhirlpool(): THREE.Group {
+  const group = new THREE.Group();
+  const outer = new THREE.Mesh(
+    new THREE.RingGeometry(18, 34, 36),
+    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  outer.rotation.x = -Math.PI / 2;
+  outer.position.y = 0.16;
+  outer.name = "whirl-outer";
+  const inner = new THREE.Mesh(
+    new THREE.RingGeometry(6, 16, 28),
+    new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  inner.rotation.x = -Math.PI / 2;
+  inner.position.y = 0.2;
+  inner.name = "whirl-inner";
+  const eye = new THREE.Mesh(
+    new THREE.CircleGeometry(5.4, 20),
+    new THREE.MeshBasicMaterial({ color: 0x082f49, transparent: true, opacity: 0.72, depthWrite: false }),
+  );
+  eye.rotation.x = -Math.PI / 2;
+  eye.position.y = 0.12;
+  group.add(outer, inner, eye);
   return group;
 }
 
@@ -536,13 +654,109 @@ export function makeBuoy(): THREE.Group {
   return group;
 }
 
-export function makeKeg(): THREE.Mesh {
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.6, 2.6, 3.8, 10),
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xf97316, emissiveIntensity: 0.85 }),
+export function makeKeg(): THREE.Group {
+  const group = new THREE.Group();
+  const wood = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.35, 3.8, 12), mat(0x8a5a2b, 0.78));
+  wood.position.y = 1.9;
+  wood.castShadow = true;
+  const bandA = new THREE.Mesh(new THREE.TorusGeometry(2.28, 0.16, 6, 16), mat(0x7f1d1d, 0.45));
+  bandA.rotation.x = Math.PI / 2;
+  bandA.position.y = 1.05;
+  const bandB = bandA.clone();
+  bandB.position.y = 2.75;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 0.28, 12), mat(0xb91c1c, 0.5));
+  cap.position.y = 3.85;
+  const fuse = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.08, 1.1, 6),
+    new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf97316, emissiveIntensity: 0.7 }),
   );
-  mesh.position.y = 1.9;
+  fuse.position.set(0.2, 4.4, 0);
+  fuse.rotation.z = 0.4;
+  const danger = new THREE.Mesh(
+    new THREE.RingGeometry(3.4, 4.5, 24),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  danger.rotation.x = -Math.PI / 2;
+  danger.position.y = 0.18;
+  danger.name = "keg-danger";
+  group.add(wood, bandA, bandB, cap, fuse, danger);
+  return group;
+}
+
+export function makeMuzzleFlash(): THREE.Mesh {
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(1.6, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfff4c2, transparent: true, opacity: 0.9, depthWrite: false }),
+  );
+}
+
+export function makeSplinter(): THREE.Mesh {
+  return new THREE.Mesh(
+    new THREE.BoxGeometry(0.7, 0.18, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.8, flatShading: true }),
+  );
+}
+
+export function makeGoldSpark(): THREE.Mesh {
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0xf5b73b, transparent: true, opacity: 0.95, depthWrite: false }),
+  );
+}
+
+export function makeGaleRing(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(4, 10, 32),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.32;
   return mesh;
+}
+
+export function dressShipClass(root: THREE.Object3D, shipClass: "sloop" | "brig" | "frigate"): void {
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material) || !("color" in mesh.material)) return;
+    const cloned = (mesh.material as THREE.MeshStandardMaterial).clone();
+    const hsl = { h: 0, s: 0, l: 0 };
+    cloned.color.getHSL(hsl);
+    if (hsl.l > 0.45) {
+      if (shipClass === "brig") cloned.color.set("#fecaca");
+      else if (shipClass === "frigate") cloned.color.set("#134e4a");
+      else cloned.color.set("#f8fbff");
+    } else if (shipClass === "frigate") {
+      cloned.color.lerp(new THREE.Color("#f5b73b"), 0.18);
+    } else if (shipClass === "brig") {
+      cloned.color.lerp(new THREE.Color("#7f1d1d"), 0.16);
+    }
+    mesh.material = cloned;
+  });
+  const existing = root.getObjectByName("class-trim");
+  if (existing) root.remove(existing);
+  if (shipClass === "sloop") return;
+  const trim = new THREE.Mesh(
+    new THREE.BoxGeometry(shipClass === "frigate" ? 11.2 : 10.2, 0.28, 3.6),
+    new THREE.MeshStandardMaterial({
+      color: shipClass === "frigate" ? 0xf5b73b : 0xb91c1c,
+      roughness: 0.4,
+      metalness: 0.2,
+      flatShading: true,
+    }),
+  );
+  trim.position.y = 2.15;
+  trim.name = "class-trim";
+  root.add(trim);
+  if (shipClass === "frigate") {
+    const prow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.7, 2.4, 6),
+      new THREE.MeshStandardMaterial({ color: 0xf5b73b, roughness: 0.35, metalness: 0.35, flatShading: true }),
+    );
+    prow.rotation.z = -Math.PI / 2;
+    prow.position.set(5.6, 1.6, 0);
+    prow.name = "gold-prow";
+    root.add(prow);
+  }
 }
 
 export function makeMortarTarget(): THREE.Mesh {

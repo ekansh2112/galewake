@@ -14,6 +14,7 @@ os.environ.pop("UPSTASH_REDIS_REST_URL", None)
 from app import db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.redis_store import REDIS, MemoryRedis  # noqa: E402
+from app.presence import reset_presence_state  # noqa: E402
 from app.shards import HUB  # noqa: E402
 
 
@@ -29,6 +30,7 @@ def client():
         REDIS.sets.clear()
         REDIS.hashes.clear()
     HUB.shards.clear()
+    reset_presence_state()
     with TestClient(app) as test_client:
         yield test_client
 

@@ -3,6 +3,7 @@ import { CONTROLS_PILL_MS } from "../core/constants";
 import { onlineLabel, titleLiveLabel } from "../core/presence";
 import { inviteUrl, normalizeRoom, randomRoomCode } from "../core/rooms";
 import { boatPower, upgradeCost, upgradePreview } from "../core/upgrades";
+import { SHIP_CLASSES, SHIP_ORDER, shipClassById, type ShipClassId } from "../core/ships";
 import { MODULE_META, UPGRADE_ORDER, type CaptainProfile, type ModuleId, type ScreenId } from "../core/types";
 import type { Game, HudState } from "../engine/Game";
 import { harbor, seaLink } from "../net/harbor";
@@ -36,6 +37,8 @@ export class Overlay {
       beacons: {},
       lifetimeBanked: 0,
       voyagesCompleted: 0,
+      shipClass: "sloop",
+      unlockedShips: ["sloop"],
     };
     this.render();
   }
@@ -80,9 +83,12 @@ export class Overlay {
     this.root.innerHTML = "";
     if (this.screen === "title") this.root.append(this.title());
     if (this.screen === "board") this.root.append(this.contractBoard());
-    if (this.screen === "sail" || this.screen === "paused" || this.screen === "perks") this.root.append(this.sailHud());
+    if (this.screen === "sail" || this.screen === "paused" || this.screen === "perks" || this.screen === "chain") {
+      this.root.append(this.sailHud());
+    }
     if (this.screen === "paused") this.root.append(this.pauseOverlay());
     if (this.screen === "perks") this.root.append(this.perkOverlay());
+    if (this.screen === "chain") this.root.append(this.chainOverlay());
     if (this.screen === "harbor") this.root.append(this.harbor());
     if (this.screen === "map") this.root.append(this.map());
     if (this.screen === "sunk") this.root.append(this.sunk());
@@ -141,7 +147,9 @@ export class Overlay {
       if (hud.beacon) {
         beacon.style.left = `${hud.beacon.sx}px`;
         beacon.style.top = `${hud.beacon.sy}px`;
-        beacon.style.transform = `translate(-50%, -50%) rotate(${hud.beacon.angle}rad)`;
+        beacon.style.transform = "translate(-50%, -50%)";
+        const arrow = beacon.querySelector("i") as HTMLElement | null;
+        if (arrow) arrow.style.transform = `rotate(${hud.beacon.angle}rad)`;
         const label = beacon.querySelector("span");
         if (label) label.textContent = `${hud.beacon.icon} ${hud.beacon.dist}m`;
       }
@@ -168,11 +176,41 @@ export class Overlay {
     }
     const perks = this.root.querySelector("#perk-row");
     if (perks) perks.textContent = hud.perks.length ? hud.perks.join(" · ") : "";
+    const touch = hud.touchUi;
     const stick = this.root.querySelector("#stick-zone");
-    if (stick) {
-      const coarse = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900;
-      stick.classList.toggle("hidden", !coarse && !hud.usingTouch);
+    if (stick) stick.classList.toggle("hidden", !touch);
+    const actions = this.root.querySelector("#touch-actions");
+    if (actions) actions.classList.toggle("hidden", !touch);
+    const hotbar = this.root.querySelector("#pc-hotbar");
+    if (hotbar) hotbar.classList.toggle("hidden", touch);
+    const mobileMap = this.root.querySelector("#touch-actions .map-btn") as HTMLElement | null;
+    const hotMap = this.root.querySelector("#pc-hotbar .hot-key:last-child") as HTMLElement | null;
+    if (mobileMap && hotMap) {
+      if (touch) {
+        mobileMap.id = "map-btn";
+        hotMap.id = "hotbar-map";
+      } else {
+        mobileMap.id = "map-btn-touch";
+        hotMap.id = "map-btn";
+      }
     }
+    const combo = this.root.querySelector("#combo-badge");
+    if (combo) {
+      combo.classList.toggle("hidden", hud.streak < 2 || hud.screen !== "sail");
+      combo.textContent = hud.comboLabel || "";
+      combo.classList.toggle("fever", hud.streakMult >= 4);
+    }
+    const gale = this.root.querySelector("#gale-meter") as HTMLElement | null;
+    if (gale) {
+      gale.style.setProperty("--charge", String(Math.max(0, Math.min(1, hud.galeCharge / 100))));
+      gale.classList.toggle("ready", hud.galeReady);
+    }
+    const dashHot = this.root.querySelector("#hotbar-dash") as HTMLElement | null;
+    if (dashHot) dashHot.style.setProperty("--ready", String(hud.dashRatio));
+    const burstHot = this.root.querySelector("#hotbar-burst") as HTMLElement | null;
+    if (burstHot) burstHot.style.setProperty("--charge", String(Math.max(0, Math.min(1, hud.galeCharge / 100))));
+    const burstBtn = this.root.querySelector("#burst-btn") as HTMLElement | null;
+    if (burstBtn) burstBtn.style.setProperty("--charge", String(Math.max(0, Math.min(1, hud.galeCharge / 100))));
     const region = this.root.querySelector("#region-toast");
     if (region) {
       region.textContent = hud.regionToast;
@@ -233,14 +271,14 @@ export class Overlay {
           <div class="howto-arrow">›</div>
           <div class="howto-card gold"><div class="howto-icon">🎯</div><b>Aim & Fire</b><span>Mouse + Click / Space</span></div>
           <div class="howto-arrow">›</div>
-          <div class="howto-card"><div class="howto-icon">💨</div><b>Dash / Dock</b><span>Shift Dash · E Dock · M Map</span></div>
+          <div class="howto-card"><div class="howto-icon">💨</div><b>Dash / Burst</b><span>Shift Dash · Q Gale Burst · E Dock</span></div>
         </div>
         <div class="howto-row mobile-howto ${mobile ? "" : "hidden"}">
           <div class="howto-card"><div class="howto-icon">🕹️</div><b>Steer</b><span>Left Thumbstick</span></div>
           <div class="howto-arrow">›</div>
           <div class="howto-card gold"><div class="howto-icon">💣</div><b>Aim & Fire</b><span>FIRE</span></div>
           <div class="howto-arrow">›</div>
-          <div class="howto-card"><div class="howto-icon">💨</div><b>Dash / Dock</b><span>DASH · DOCK</span></div>
+          <div class="howto-card"><div class="howto-icon">💨</div><b>Dash / Burst</b><span>DASH · BURST · DOCK</span></div>
         </div>
       </div>
     `;
@@ -301,6 +339,7 @@ export class Overlay {
           <button class="mp-pill" id="mp-pill">● ${onlineLabel(this.live)}</button>
           <button class="icon-btn" id="mute-btn">🔊</button>
           <button class="icon-btn" id="pause-btn">❚❚</button>
+          <button class="fs-btn" id="fs-btn" title="Enter Fullscreen">⛶</button>
         </div>
         <canvas id="radar" width="92" height="92"></canvas>
       </div>
@@ -313,6 +352,8 @@ export class Overlay {
         <div class="pill forts-pill" id="forts-pill">🏴 Forts Conquered  0</div>
         <div class="pill time-pill" id="time-pill">Sunlit Day · 1.0× gold</div>
         <div class="perk-row" id="perk-row"></div>
+        <div class="pill combo-badge hidden" id="combo-badge">×1</div>
+        <div class="gale-meter" id="gale-meter"><i></i><span>GALE</span></div>
       </div>
       <div class="combat-feed hidden" id="combat-feed"></div>
       <div class="region-toast hidden" id="region-toast"></div>
@@ -322,17 +363,24 @@ export class Overlay {
       <div class="pill salvage-pill hidden" id="salvage-pill">Relics 0/3</div>
       <div class="contract-beacon hidden" id="contract-beacon"><i>➤</i><span>0m</span></div>
       <div class="floaters" id="floaters"></div>
-      <button class="fs-btn" id="fs-btn">Enter Fullscreen</button>
       <div class="orient-prompt hidden" id="orient-prompt">Rotate to landscape for full controls</div>
       <div class="controls-pill hidden" id="controls-pill">
         <span>Steer · Aim & Fire · Dash / Dock</span>
         <button id="controls-dismiss">✕</button>
       </div>
       <div class="stick-zone floating" id="stick-zone"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
-      <div class="actions">
+      <div class="actions" id="touch-actions">
         <button class="map-btn" id="map-btn">MAP</button>
+        <button class="burst-btn" id="burst-btn">BURST</button>
         <button class="dash-btn" id="dash-btn">DASH</button>
         <button class="fire-btn" id="fire-btn">FIRE</button>
+      </div>
+      <div class="pc-hotbar hidden" id="pc-hotbar">
+        <button class="hot-key" id="hotbar-fire"><kbd>LMB/Space</kbd> Broadside</button>
+        <button class="hot-key dash-sweep" id="hotbar-dash"><kbd>Shift</kbd> Dash</button>
+        <button class="hot-key gale-sweep" id="hotbar-burst"><kbd>Q</kbd> Gale Burst</button>
+        <button class="hot-key" id="hotbar-dock"><kbd>E</kbd> Dock</button>
+        <button class="hot-key" id="hotbar-map"><kbd>M</kbd> Sea Chart</button>
       </div>
       <button class="dock-btn hidden" id="dock-btn">⚓ DOCK / EXTRACT <small>TAP</small></button>
     `;
@@ -344,7 +392,13 @@ export class Overlay {
     this.bindAction(wrap.querySelector("#dash-btn"), () => this.game?.dash());
     this.bindAction(wrap.querySelector("#fire-btn"), () => this.game?.fire());
     this.bindAction(wrap.querySelector("#map-btn"), () => this.game?.toggleMap());
+    this.bindAction(wrap.querySelector("#burst-btn"), () => this.game?.galeBurst());
     this.bindAction(wrap.querySelector("#dock-btn"), () => this.game?.dock());
+    wrap.querySelector("#hotbar-fire")?.addEventListener("click", () => this.game?.fire());
+    wrap.querySelector("#hotbar-dash")?.addEventListener("click", () => this.game?.dash());
+    wrap.querySelector("#hotbar-burst")?.addEventListener("click", () => this.game?.galeBurst());
+    wrap.querySelector("#hotbar-dock")?.addEventListener("click", () => this.game?.dock());
+    wrap.querySelector("#hotbar-map")?.addEventListener("click", () => this.game?.toggleMap());
     wrap.querySelector("#fs-btn")?.addEventListener("click", () => this.toggleFullscreen());
     wrap.querySelector("#controls-btn")?.addEventListener("click", () => {
       this.controlsOpen = !this.controlsOpen;
@@ -380,6 +434,24 @@ export class Overlay {
     return wrap;
   }
 
+  private chainOverlay(): HTMLElement {
+    const wrap = el("div", "modal-layer");
+    wrap.id = "chain-choice";
+    const hud = this.game?.getHud();
+    const nextMult = (hud?.chainIndex ?? 0) >= 1 ? "2.0" : "1.5";
+    wrap.innerHTML = `
+      <div class="chain-card">
+        <h2>Contract complete</h2>
+        <p>Keep your perks, combo, and multiplier — or lock gold in safely.</p>
+        <button class="push-deeper" id="push-deeper">🔥 PUSH DEEPER (${nextMult}× Gold — Next Contract)</button>
+        <button class="sail-bank" id="sail-bank">⚓ SAIL TO BANK (Safe Route)</button>
+      </div>
+    `;
+    wrap.querySelector("#push-deeper")?.addEventListener("click", () => this.game?.pushDeeper());
+    wrap.querySelector("#sail-bank")?.addEventListener("click", () => this.game?.sailToBank());
+    return wrap;
+  }
+
   private perkOverlay(): HTMLElement {
     const wrap = el("div", "modal-layer");
     wrap.id = "perk-draft";
@@ -405,11 +477,13 @@ export class Overlay {
         <div class="safe-badge">● SAFE HARBOR · INVULNERABLE</div>
         <div class="pill gold harbor-gold">🪙 ${this.profile.bankedGold.toLocaleString()} g</div>
         <div class="ship-card">
-          <b>SLOOP MK II · POWER ${power}</b>
+          <b>${shipClassById(this.profile.shipClass).name.toUpperCase()} · POWER ${power}</b>
           <span>Dock or extract at a buoy · Leaving grants 3s shield</span>
           ${this.harborError ? `<span class="gold-help">${this.harborError}</span>` : ""}
         </div>
       </div>
+      <div class="yard-head"><span>SHIP CLASSES</span><em>Unlock with banked gold</em></div>
+      <div class="ship-class-grid" id="ship-class-grid"></div>
       <div class="cargo-banner">
         <div>
           <small>CARGO HOLD · AT RISK AT SEA</small>
@@ -422,6 +496,8 @@ export class Overlay {
       <div class="contract-grid compact" id="harbor-contracts"></div>
       <button class="sail-out" id="sail-out">⚓ SAIL OUT<br><small>World progress stays · 3s Spawn Shield</small></button>
     `;
+    const classGrid = wrap.querySelector("#ship-class-grid")!;
+    for (const id of SHIP_ORDER) classGrid.append(this.shipClassCard(id));
     const grid = wrap.querySelector("#upgrade-grid")!;
     for (const module of UPGRADE_ORDER) grid.append(this.upgradeCard(module));
     const board = wrap.querySelector("#harbor-contracts")!;
@@ -445,6 +521,28 @@ export class Overlay {
       this.game?.sailOut();
     });
     return wrap;
+  }
+
+  private shipClassCard(id: ShipClassId): HTMLElement {
+    const ship = SHIP_CLASSES[id];
+    const unlocked = (this.profile.unlockedShips ?? ["sloop"]).includes(id);
+    const selected = (this.profile.shipClass ?? "sloop") === id;
+    const locked = !unlocked && this.profile.bankedGold < ship.cost;
+    const card = el("div", `ship-class-card ${selected ? "selected" : ""}`);
+    card.dataset.ship = id;
+    card.innerHTML = `
+      <div class="upgrade-title">${ship.name} <span>${selected ? "SAILING" : unlocked ? "OWNED" : `${ship.cost} g`}</span></div>
+      <div class="upgrade-stats">${ship.blurb}</div>
+      <button class="${locked ? "locked" : ""}">${
+        selected ? "SELECTED" : unlocked ? "SAIL THIS SHIP" : locked ? `LOCKED · ${ship.cost} g` : `UNLOCK · ${ship.cost} g`
+      }</button>
+    `;
+    card.querySelector("button")?.addEventListener("click", () => {
+      if (selected || locked) return;
+      audio.play("click");
+      window.dispatchEvent(new CustomEvent("galewake:ship", { detail: id }));
+    });
+    return card;
   }
 
   private upgradeCard(module: ModuleId): HTMLElement {

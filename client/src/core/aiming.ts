@@ -35,13 +35,13 @@ export interface VolleyShot {
 }
 
 /** Symmetric volley: every ball travels along the same aim line. */
-export function symmetricVolley(ship: Vec2, aim: number, speed: number, count = 3): VolleyShot[] {
+export function symmetricVolley(ship: Vec2, aim: number, speed: number, count = 3, spread = 2.1): VolleyShot[] {
   const shots: VolleyShot[] = [];
   const px = Math.cos(aim + Math.PI / 2);
   const py = Math.sin(aim + Math.PI / 2);
   const mid = (count - 1) / 2;
   for (let i = 0; i < count; i += 1) {
-    const offset = (i - mid) * 2.1;
+    const offset = (i - mid) * spread;
     shots.push({
       x: ship.x + px * offset,
       y: ship.y + py * offset,

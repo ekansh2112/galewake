@@ -45,8 +45,4 @@ export function fortLabel(name: string, meters: number): string {
   return `⚔️ ${name}  ${Math.round(meters)}m`;
 }
 
-export function streakMultiplier(streak: number): number {
-  if (streak >= 3) return 3;
-  if (streak >= 2) return 2;
-  return 1;
-}
+export { comboMultiplier as streakMultiplier } from "./combo";

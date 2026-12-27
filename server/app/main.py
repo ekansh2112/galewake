@@ -23,7 +23,7 @@ from .auth import (
     verify_google_token,
 )
 from .db import Discovery, Player, Run, Season, get_session, init_db
-from .presence import drop_presence, global_online_count, room_online_count, store_sailor, touch_presence
+from .presence import global_online_count, room_online_count, sync_presence_off_loop
 from .redis_store import REDIS
 from .rules import MODULE_COLUMNS, WAYPOINT_BONUS, plausible_haul, upgrade_cost
 from .season import current_season
@@ -433,9 +433,10 @@ def leaderboard(
 
 async def live_snapshot(shard) -> dict[str, Any]:
     snap = await shard.snapshot()
-    live = max(snap["live"], room_online_count(shard.shard_id), len(shard.clients))
+    live = max(int(snap.get("live") or 0), len(shard.clients), len(shard.sailors))
     snap["live"] = live
-    snap["global_live"] = max(global_online_count(), live)
+    snap["online_count"] = live
+    snap["global_live"] = live
     return snap
 
 
@@ -462,45 +463,54 @@ async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
             await websocket.send_json({"type": "error", "message": "This sea shard is full."})
             await websocket.close()
             return
-        touch_presence(shard.shard_id, session_id)
-        store_sailor(shard.shard_id, session_id, shard.sailors[session_id])
+        await sync_presence_off_loop(shard.shard_id, session_id, shard.sailors.get(session_id), force=True)
         snap = await live_snapshot(shard)
         await shard.broadcast(snap)
         while True:
             try:
                 message = await asyncio.wait_for(websocket.receive_json(), timeout=1.0)
             except asyncio.TimeoutError:
-                touch_presence(shard.shard_id, session_id)
-                if session_id in shard.sailors:
-                    store_sailor(shard.shard_id, session_id, shard.sailors[session_id])
+                asyncio.create_task(
+                    sync_presence_off_loop(shard.shard_id, session_id, shard.sailors.get(session_id))
+                )
                 await websocket.send_json(await live_snapshot(shard))
                 continue
             kind = message.get("type")
             if kind == "state":
-                await shard.update_state(session_id, message)
+                sailor = await shard.update_state(session_id, message)
             elif kind == "emote":
+                sailor = shard.sailors.get(session_id)
                 await shard.emote(session_id, str(message.get("text") or "Ahoy!"))
                 await shard.broadcast({"type": "emote", "id": session_id, "text": message.get("text")}, skip=session_id)
             elif kind == "beacon":
+                sailor = shard.sailors.get(session_id)
                 await shard.broadcast({"type": "beacon", "id": session_id, **message}, skip=session_id)
             elif kind == "broadside":
+                sailor = shard.sailors.get(session_id)
                 await shard.broadcast({"type": "broadside", "id": session_id, **message}, skip=session_id)
             elif kind == "tow":
+                sailor = shard.sailors.get(session_id)
                 await shard.broadcast({"type": "tow", "id": session_id, **message}, skip=session_id)
-            touch_presence(shard.shard_id, session_id)
+            else:
+                sailor = shard.sailors.get(session_id)
+            asyncio.create_task(sync_presence_off_loop(shard.shard_id, session_id, sailor))
             snap = await live_snapshot(shard)
             if kind == "state":
                 await shard.broadcast(snap)
             else:
                 await websocket.send_json(snap)
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
         pass
     except HTTPException:
-        await websocket.close()
+        try:
+            await websocket.close()
+        except Exception:
+            pass
     finally:
         if session_id:
+            sailor = shard.sailors.get(session_id)
             await shard.leave(session_id)
-            drop_presence(shard.shard_id, session_id)
+            await sync_presence_off_loop(shard.shard_id, session_id, sailor, force=True, drop=True)
             try:
                 await shard.broadcast(await live_snapshot(shard))
             except Exception:
