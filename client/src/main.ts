@@ -1,94 +1,112 @@
-import Phaser from "phaser";
-import "./styles/atlas.css";
-import { applyUpgrade } from "./core/upgrades";
+import "./styles/game.css";
+import { unlockAudio } from "./audio/audio";
 import { createProfile } from "./core/economy";
 import { loadProfile, saveProfile } from "./core/storage";
 import type { CaptainProfile, ModuleId } from "./core/types";
-import { BootScene } from "./game/BootScene";
-import { OceanScene } from "./game/OceanScene";
-import { bus } from "./game/eventBus";
+import { applyUpgrade } from "./core/upgrades";
+import { Game } from "./engine/Game";
+import { applyHarborPlayer } from "./net/api";
 import {
   harbor,
+  harborBank,
+  harborSink,
   harborUpgrade,
-  refreshRanks,
   refreshWorld,
   seaLink,
   startHarborWatch,
   syncGoogle,
   syncGuest,
 } from "./net/harbor";
-import { applyHarborPlayer } from "./net/api";
 import { Overlay } from "./ui/overlay";
-import { unlockAudio } from "./game/audio";
 
 const uiRoot = document.getElementById("ui-root");
-if (!uiRoot) throw new Error("UI root missing");
+const gameRoot = document.getElementById("game-root");
+if (!uiRoot || !gameRoot) throw new Error("Missing roots");
+
+const canvas = document.createElement("canvas");
+canvas.id = "sea";
+gameRoot.append(canvas);
 
 let profile = loadProfile();
 const overlay = new Overlay(uiRoot, profile);
-let game: Phaser.Game | null = null;
-
-function ocean(): OceanScene | undefined {
-  return game?.scene.getScene("ocean") as OceanScene | undefined;
-}
+let game: Game | null = null;
 
 function applyProfile(next: CaptainProfile): void {
   profile = next;
   saveProfile(next);
   overlay.setProfile(next);
-  const scene = ocean();
-  if (scene) scene.profile = next;
-  bus.emit("profile", next);
+  game?.setProfile(next);
 }
 
-function deviceRatio(): number {
-  return Math.min(window.devicePixelRatio || 1, 2.5);
-}
-
-function crispCanvas(target: Phaser.Game): void {
-  const dpr = deviceRatio();
-  const width = Math.max(2, Math.round(window.innerWidth * dpr));
-  const height = Math.max(2, Math.round(window.innerHeight * dpr));
-  target.scale.resize(width, height);
-  target.scale.setZoom(1 / dpr);
-  target.canvas.style.width = `${window.innerWidth}px`;
-  target.canvas.style.height = `${window.innerHeight}px`;
-}
-
-function startGame(next: CaptainProfile): void {
+async function ensureGame(next: CaptainProfile): Promise<Game> {
   applyProfile(next);
-  if (game) {
-    game.destroy(true);
-    game = null;
+  if (!game) {
+    game = new Game(canvas, next);
+    overlay.attach(game);
+    game.onBank = (amount, nextProfile) => {
+      applyProfile(nextProfile);
+      if (amount <= 0) return;
+      void harborBank(nextProfile, {
+        banked_gold: amount,
+        islands_charted: 0,
+        pvp_salvaged: game?.run.rivalsSunk ?? 0,
+        discoveries: [],
+        waypoint_passes: [],
+      }).then((synced) => applyProfile({ ...synced, bankedGold: Math.max(synced.bankedGold, nextProfile.bankedGold) }));
+    };
+    game.onSink = (lost, nextProfile) => {
+      applyProfile(nextProfile);
+      void harborSink(nextProfile, {
+        lost_gold: lost,
+        islands_charted: 0,
+        pvp_salvaged: 0,
+      }).then((synced) => applyProfile({ ...synced, bankedGold: nextProfile.bankedGold }));
+    };
+    await game.start();
+    bindDebug(game);
+  } else {
+    game.setProfile(next);
   }
-  const dpr = deviceRatio();
-  game = new Phaser.Game({
-    type: Phaser.AUTO,
-    parent: "game-root",
-    backgroundColor: "#28c7d4",
-    width: Math.round(window.innerWidth * dpr),
-    height: Math.round(window.innerHeight * dpr),
-    scale: {
-      mode: Phaser.Scale.NONE,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
-      zoom: 1 / dpr,
-    },
-    render: {
-      antialias: true,
-      pixelArt: false,
-      roundPixels: false,
-      preserveDrawingBuffer: true,
-    },
-    scene: [BootScene, OceanScene],
-    callbacks: {
-      preBoot: (booting) => {
-        booting.registry.set("profile", next);
+  return game;
+}
+
+async function startVoyage(kind: "guest" | "google"): Promise<void> {
+  unlockAudio();
+  if (kind === "google") await tryGoogle();
+  const handle = profile?.handle || "@sailor";
+  const next = profile?.handle ? profile : createProfile(handle);
+  const current = await ensureGame(next);
+  current.play();
+  void syncCaptain(next.handle, next);
+}
+
+async function tryGoogle(): Promise<void> {
+  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+  if (!clientId) return;
+  const google = (window as unknown as {
+    google?: {
+      accounts: {
+        id: {
+          initialize: (opts: { client_id: string; callback: (res: { credential: string }) => void }) => void;
+          prompt: () => void;
+        };
+      };
+    };
+  }).google;
+  if (!google) return;
+  await new Promise<void>((resolve) => {
+    google.accounts.id.initialize({
+      client_id: clientId,
+      callback: (res) => {
+        const current = profile ?? createProfile("captain");
+        void syncGoogle(res.credential, current).then((next) => {
+          applyProfile(next);
+          resolve();
+        });
       },
-    },
-  });
-  crispCanvas(game);
-  window.addEventListener("resize", () => {
-    if (game) crispCanvas(game);
+    });
+    google.accounts.id.prompt();
+    window.setTimeout(() => resolve(), 1200);
   });
 }
 
@@ -96,101 +114,49 @@ async function syncCaptain(handle: string, current: CaptainProfile): Promise<voi
   let next = await syncGuest(handle, current);
   next = await refreshWorld(next);
   applyProfile(next);
-  await refreshRanks(next, next.lifetimeBanked);
-  overlay.render();
+  overlay.setLive(harbor.world?.live_sailors ?? seaLink.live ?? 142);
   if (harbor.awake) seaLink.connect(next.handle);
 }
 
-window.addEventListener("pointerdown", () => unlockAudio(), { once: false });
-window.addEventListener("keydown", () => unlockAudio(), { once: false });
+window.addEventListener("pointerdown", () => unlockAudio());
+window.addEventListener("keydown", () => unlockAudio());
 
-bus.on("ui:guest", (handle) => {
-  unlockAudio();
-  const next = profile?.handle ? { ...profile, handle: createProfile(handle).handle } : createProfile(handle);
-  startGame(next);
-  bus.emit("screen", "port");
-  void syncCaptain(handle, next);
+window.addEventListener("galewake:play", (event) => {
+  const kind = (event as CustomEvent<"guest" | "google">).detail;
+  void startVoyage(kind);
 });
 
-bus.on("ui:google", () => {
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
-  if (!clientId) {
-    bus.emit("toast", "Google berth needs VITE_GOOGLE_CLIENT_ID. Guest sailing is ready now.");
-    return;
-  }
-  const google = (window as unknown as { google?: { accounts: { id: {
-    initialize: (opts: { client_id: string; callback: (res: { credential: string }) => void }) => void;
-    prompt: () => void;
-  } } } }).google;
-  if (!google) {
-    bus.emit("toast", "Google sign-in is still loading. Try again in a moment.");
-    return;
-  }
-  google.accounts.id.initialize({
-    client_id: clientId,
-    callback: (res) => {
-      const current = profile ?? createProfile("captain");
-      void syncGoogle(res.credential, current).then((next) => {
-        startGame(next);
-        bus.emit("screen", "port");
-        bus.emit("toast", "Google captain linked. Banked Gold and fittings stayed aboard.");
-      });
-    },
-  });
-  google.accounts.id.prompt();
-});
-
-bus.on("ui:upgrade", (module: ModuleId) => {
-  if (!profile) return;
+window.addEventListener("galewake:upgrade", (event) => {
+  const module = (event as CustomEvent<ModuleId>).detail;
+  if (!profile || !game) return;
   void (async () => {
     const remote = await harborUpgrade(module);
     if (remote) {
       applyProfile(applyHarborPlayer(profile!, remote));
-      bus.emit("toast", "Shipyard fitted a new module on The Albatross.");
+      overlay.screen = "harbor";
+      overlay.render();
       return;
     }
     const result = applyUpgrade(profile!.upgrades, module, profile!.bankedGold);
-    if (!result) {
-      bus.emit("toast", "Not enough banked Gold for that fitting.");
-      return;
-    }
+    if (!result) return;
     applyProfile({ ...profile!, upgrades: result.upgrades, bankedGold: result.bankedGold });
-    bus.emit("toast", "Shipyard fitted a new module on The Albatross.");
+    overlay.screen = "harbor";
+    overlay.render();
   })();
 });
 
-bus.on("ui:openRanks", () => {
-  overlay.screen = "ranks";
-  if (profile) {
-    void refreshRanks(profile, profile.lifetimeBanked).then(() => overlay.render());
-  } else {
-    overlay.render();
-  }
+void refreshWorld(createProfile("sailor")).then(() => {
+  overlay.setLive(harbor.world?.live_sailors || 142);
 });
-
-bus.on("ui:homePort", () => {
-  if (overlay.screen === "ranks") {
-    overlay.screen = "port";
-    overlay.render();
-  }
-});
-
-bus.on("ui:setSail", () => {
-  overlay.screen = "sail";
-});
-
-bus.on("profile", (next) => {
-  profile = next;
-});
-
-if (profile?.handle) {
-  startGame(profile);
-  void syncCaptain(profile.handle, profile);
-}
 
 startHarborWatch(() => {
-  bus.emit("harbor", { awake: true });
+  overlay.setLive(harbor.world?.live_sailors || 142);
   if (profile?.handle) void syncCaptain(profile.handle, profile);
+  else {
+    void refreshWorld(createProfile("sailor")).then(() => {
+      overlay.setLive(harbor.world?.live_sailors || 142);
+    });
+  }
 });
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
@@ -201,10 +167,34 @@ if (googleClientId) {
   document.head.append(script);
 }
 
+function bindDebug(current: Game): void {
+  window.__galewake = {
+    getState: () => current.debug(),
+    fire: () => current.fire(),
+    dash: () => current.dash(),
+    dock: () => current.dock(),
+    toggleMap: () => current.toggleMap(),
+    teleport: (x: number, y: number) => current.teleport(x, y),
+    play: () => current.play(),
+    sailOut: () => current.sailOut(),
+  };
+}
+
 declare global {
   interface Window {
     __galewakeReady?: boolean;
+    __galewake?: {
+      getState: () => ReturnType<Game["debug"]>;
+      fire: () => void;
+      dash: () => void;
+      dock: () => boolean;
+      toggleMap: () => void;
+      teleport: (x: number, y: number) => void;
+      play: () => void;
+      sailOut: () => void;
+    };
+    __galewakeHarbor?: typeof harbor;
   }
 }
 
-window.__galewakeReady = true;
+window.__galewakeReady = false;

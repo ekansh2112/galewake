@@ -1,6 +1,5 @@
+import { MAX_MODULE_LEVEL } from "./constants";
 import type { ModuleId, Upgrades } from "./types";
-
-export const MAX_MODULE_LEVEL = 5;
 
 export function clampLevel(level: number): number {
   return Math.max(1, Math.min(MAX_MODULE_LEVEL, Math.floor(level)));
@@ -10,41 +9,28 @@ export function defaultUpgrades(): Upgrades {
   return { wing: 1, vane: 1, astrolabe: 1, plating: 1 };
 }
 
-export function wingStats(level: number) {
+/** Hull Armor: LV 2 shows 5 hearts, LV 3 shows 6. */
+export function hullStats(level: number) {
   const lv = clampLevel(level);
-  return {
-    cruiseSpeed: 148 + (lv - 1) * 16,
-    turnRate: 3.2 + (lv - 1) * 0.18,
-    draftRadius: 50 + (lv - 1) * 10,
-    ribbonBoost: 1.16 + (lv - 1) * 0.035,
-  };
+  return { maxHull: 3 + lv };
 }
 
-export function sunVaneStats(level: number) {
+/** Cannons: LV 2 = 24 DMG, LV 3 = 32 DMG. */
+export function cannonStats(level: number) {
   const lv = clampLevel(level);
-  return {
-    mistRadius: 210 + (lv - 1) * 34,
-    ribbonSight: 260 + (lv - 1) * 48,
-  };
+  return { damage: 8 * (lv + 1) };
 }
 
-export function astrolabeStats(level: number) {
+/** Wind Sails: LV 1 = 14 kt, LV 2 = 17 kt. */
+export function sailStats(level: number) {
   const lv = clampLevel(level);
-  return {
-    atlasRange: 480 + (lv - 1) * 170,
-    revealUnflagged: lv >= 2,
-    revealBounties: lv >= 3,
-    revealVaults: lv >= 2,
-  };
+  return { knots: 11 + 3 * lv };
 }
 
-export function platingStats(level: number) {
+/** Loot Magnet: LV 1 = 60 m, LV 2 = 95 m. */
+export function magnetStats(level: number) {
   const lv = clampLevel(level);
-  return {
-    maxHull: 2 + lv,
-    shoalDamage: Math.max(0.4, 1 - (lv - 1) * 0.14),
-    towFactor: Math.max(0.58, 0.84 - (lv - 1) * 0.05),
-  };
+  return { range: 25 + 35 * lv };
 }
 
 const COST_BASE: Record<ModuleId, number> = {
@@ -54,7 +40,7 @@ const COST_BASE: Record<ModuleId, number> = {
   plating: 170,
 };
 
-/** Cost to raise a module from `currentLevel` to the next tier. Null at max. */
+/** Cost to raise a module from `currentLevel` to the next tier. Null at max. Matches the live harbor API. */
 export function upgradeCost(module: ModuleId, currentLevel: number): number | null {
   const lv = clampLevel(currentLevel);
   if (lv >= MAX_MODULE_LEVEL) return null;
@@ -78,4 +64,49 @@ export function applyUpgrade(
 
 export function boatPower(upgrades: Upgrades): number {
   return upgrades.wing + upgrades.vane + upgrades.astrolabe + upgrades.plating;
+}
+
+export function upgradePreview(module: ModuleId, level: number): {
+  fromLabel: string;
+  toLabel: string;
+  fromValue: number;
+  toValue: number;
+  unit: string;
+} {
+  const lv = clampLevel(level);
+  const next = Math.min(MAX_MODULE_LEVEL, lv + 1);
+  if (module === "plating") {
+    return {
+      fromLabel: `${hullStats(lv).maxHull} ♥`,
+      toLabel: `${hullStats(next).maxHull} ♥`,
+      fromValue: hullStats(lv).maxHull,
+      toValue: hullStats(next).maxHull,
+      unit: "♥",
+    };
+  }
+  if (module === "vane") {
+    return {
+      fromLabel: `${cannonStats(lv).damage} DMG`,
+      toLabel: `${cannonStats(next).damage} DMG`,
+      fromValue: cannonStats(lv).damage,
+      toValue: cannonStats(next).damage,
+      unit: "DMG",
+    };
+  }
+  if (module === "wing") {
+    return {
+      fromLabel: `${sailStats(lv).knots} kt`,
+      toLabel: `${sailStats(next).knots} kt`,
+      fromValue: sailStats(lv).knots,
+      toValue: sailStats(next).knots,
+      unit: "kt",
+    };
+  }
+  return {
+    fromLabel: `${magnetStats(lv).range}m`,
+    toLabel: `${magnetStats(next).range}m`,
+    fromValue: magnetStats(lv).range,
+    toValue: magnetStats(next).range,
+    unit: "m",
+  };
 }

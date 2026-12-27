@@ -1,18 +1,23 @@
-export const WORLD_RADIUS = 5200;
-export const HOME_PORT_RADIUS = 170;
-export const ZONE_BOUNDS = {
-  1: 1200,
-  2: 2300,
-  3: 3500,
-  4: WORLD_RADIUS,
-} as const;
-
-export const CARGO_CAPACITY = 5;
-export const GUST_READY = 55;
-export const GUST_MAX = 100;
-export const WAYPOINT_BONUS = 15;
+export const CHUNK_SIZE = 148;
+export const STREAM_RADIUS = 3;
+export const HARBOR_RADIUS = 72;
+export const HARBOR_DOCK_RADIUS = 86;
+export const SPAWN_SHIELD_MS = 3000;
+export const COLLISION_IFRAMES_MS = 1500;
+export const DASH_COOLDOWN_MS = 2400;
+export const DASH_DURATION_MS = 380;
+export const DASH_MULT = 2.15;
+export const FIRE_COOLDOWN_MS = 480;
+export const SHOT_SPEED = 96;
+export const SHOT_LIFE = 1.25;
+export const FIRE_RANGE = 124;
+export const FORT_FIRE_RANGE = 118;
+export const RAIDER_FIRE_RANGE = 92;
+export const PLAYER_RADIUS = 7.4;
 export const STARTING_BANKED_GOLD = 800;
-export const FOG_CELL = 72;
-export const PLAYER_BASE_TURN = 3.4;
-export const SINK_RESPAWN_MS = 1600;
-
+export const WAYPOINT_BONUS = 15;
+export const MAX_MODULE_LEVEL = 5;
+export const TURN_RATE = 8.2;
+export const KNOT_TO_SPEED = 1.18;
+export const SPAWN_OFFSET = 98;
+export const DENSITY_LOOKAHEAD_SEC = 5;

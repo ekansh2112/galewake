@@ -1,6 +1,6 @@
 import { beaconCount } from "../core/beacons";
 import { ranksFor, type RankTab } from "../core/leaderboard";
-import type { CaptainProfile, RankRow } from "../core/types";
+import type { CaptainProfile, ModuleId, RankRow } from "../core/types";
 import {
   applyHarborPlayer,
   bankVoyage,
@@ -177,7 +177,7 @@ export async function harborPlant(islandId: string, islandName: string): Promise
   }
 }
 
-export async function harborUpgrade(module: import("../core/types").ModuleId): Promise<HarborPlayer | null> {
+export async function harborUpgrade(module: ModuleId): Promise<HarborPlayer | null> {
   if (!harbor.awake || !loadToken()) return null;
   try {
     return await upgradeModule(module);
