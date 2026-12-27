@@ -26,6 +26,8 @@ def client():
         REDIS.kv.clear()
         REDIS.expiry.clear()
         REDIS.zsets.clear()
+        REDIS.sets.clear()
+        REDIS.hashes.clear()
     HUB.shards.clear()
     with TestClient(app) as test_client:
         yield test_client

@@ -1,6 +1,6 @@
 import type { FortProp } from "./types";
 
-export const CONQUER_GOLD = 400;
+export const CONQUER_GOLD = 180;
 
 export interface ConqueredFort extends FortProp {
   captured: boolean;
@@ -20,4 +20,8 @@ export function fortStopsFiring(fort: { captured: boolean }): boolean {
 
 export function conquerToast(gold = CONQUER_GOLD): string {
   return `⚔ FORT CONQUERED! +${gold} g`;
+}
+
+export function fortReward(fort: { vaultGold: number }): number {
+  return fort.vaultGold;
 }

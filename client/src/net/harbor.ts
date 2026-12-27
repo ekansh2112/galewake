@@ -54,7 +54,7 @@ export function startHarborWatch(onAwake: () => void): void {
 export async function syncGuest(handle: string, profile: CaptainProfile): Promise<CaptainProfile> {
   if (!(await wakeHarbor())) return profile;
   try {
-    const player = loadToken() ? await fetchMe().catch(() => guestSignIn(handle)) : await guestSignIn(handle);
+    const player = loadToken() ? await fetchMe().catch(() => guestSignIn(handle)) : await guestSignIn();
     harbor.synced = true;
     publish();
     return applyHarborPlayer(profile, player);
@@ -140,16 +140,20 @@ export async function harborBank(
     banked_gold: number;
     islands_charted: number;
     pvp_salvaged: number;
+    contracts_completed?: number;
+    forts_conquered?: number;
+    relics_collected?: number;
+    night_multiplier?: number;
     discoveries: { island_id: string; island_name: string }[];
     waypoint_passes: string[];
   },
-): Promise<CaptainProfile> {
-  if (!harbor.awake || !loadToken()) return profile;
+): Promise<{ profile: CaptainProfile; error: string | null }> {
+  if (!harbor.awake || !loadToken()) return { profile, error: harbor.awake ? "Sign in to bank this voyage." : "Harbor is offline. Gold is saved on this device only." };
   try {
     const player = await bankVoyage(payload);
-    return applyHarborPlayer(profile, player);
-  } catch {
-    return profile;
+    return { profile: applyHarborPlayer(profile, player), error: null };
+  } catch (err) {
+    return { profile, error: err instanceof Error ? err.message : "Banking failed." };
   }
 }
 
@@ -177,12 +181,17 @@ export async function harborPlant(islandId: string, islandName: string): Promise
   }
 }
 
-export async function harborUpgrade(module: ModuleId): Promise<HarborPlayer | null> {
-  if (!harbor.awake || !loadToken()) return null;
+export type UpgradeResult =
+  | { status: "offline" }
+  | { status: "ok"; player: HarborPlayer }
+  | { status: "rejected"; error: string };
+
+export async function harborUpgrade(module: ModuleId): Promise<UpgradeResult> {
+  if (!harbor.awake || !loadToken()) return { status: "offline" };
   try {
-    return await upgradeModule(module);
-  } catch {
-    return null;
+    return { status: "ok", player: await upgradeModule(module) };
+  } catch (err) {
+    return { status: "rejected", error: err instanceof Error ? err.message : "Upgrade rejected." };
   }
 }
 

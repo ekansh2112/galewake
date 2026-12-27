@@ -1,4 +1,4 @@
-export const TELEGRAPH_MS = 650;
+export const TELEGRAPH_MS = 900;
 export const RELOAD_MIN_MS = 2400;
 export const RELOAD_MAX_MS = 3200;
 export const ENEMY_SHOT_SPEED = 44;

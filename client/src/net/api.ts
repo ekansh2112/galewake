@@ -42,6 +42,10 @@ export function loadToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
 
+export function loadPlayerId(): string | null {
+  return localStorage.getItem(PLAYER_KEY);
+}
+
 export function saveSession(token: string, playerId: string): void {
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(PLAYER_KEY, playerId);
@@ -71,10 +75,10 @@ export async function pingHealth(): Promise<boolean> {
   }
 }
 
-export async function guestSignIn(handle: string): Promise<HarborPlayer> {
+export async function guestSignIn(handle?: string): Promise<HarborPlayer> {
   const data = await request<{ token: string; player: HarborPlayer }>("/api/auth/guest", {
     method: "POST",
-    body: JSON.stringify({ handle }),
+    body: JSON.stringify({ handle, token: loadToken() }),
   });
   saveSession(data.token, data.player.id);
   return data.player;
@@ -101,6 +105,10 @@ export async function bankVoyage(payload: {
   banked_gold: number;
   islands_charted: number;
   pvp_salvaged: number;
+  contracts_completed?: number;
+  forts_conquered?: number;
+  relics_collected?: number;
+  night_multiplier?: number;
   discoveries: { island_id: string; island_name: string }[];
   waypoint_passes: string[];
 }): Promise<HarborPlayer> {
@@ -139,8 +147,15 @@ export async function upgradeModule(module: ModuleId): Promise<HarborPlayer> {
 }
 
 export async function fetchLeaderboard(tab: "weekly" | "all_time" | "beacons"): Promise<RankRow[]> {
-  const data = await request<{ rows: { handle: string; gold: number }[] }>(`/api/leaderboard?tab=${tab}`);
+  const data = await request<{ rows: { handle: string; gold: number }[]; voyages?: { handle: string; gold: number }[] }>(
+    `/api/leaderboard?tab=${tab}`,
+  );
   return data.rows.map((row) => ({ handle: row.handle, gold: row.gold, note: "Harbor ranking" }));
+}
+
+export async function fetchVoyageBoard(): Promise<{ handle: string; gold: number }[]> {
+  const data = await request<{ voyages?: { handle: string; gold: number }[] }>(`/api/leaderboard?tab=weekly`);
+  return data.voyages ?? [];
 }
 
 export function applyHarborPlayer(profile: CaptainProfile, player: HarborPlayer): CaptainProfile {

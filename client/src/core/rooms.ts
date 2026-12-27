@@ -30,6 +30,6 @@ export function randomRoomCode(rng: () => number = Math.random): string {
   return out;
 }
 
-export function sailorLabel(handle: string, bot: boolean): string {
-  return bot ? `${handle} [BOT]` : handle;
+export function sailorLabel(handle: string): string {
+  return handle;
 }

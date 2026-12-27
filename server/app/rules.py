@@ -12,6 +12,8 @@ MODULE_COLUMNS = {
 }
 WAYPOINT_BONUS = 15
 MAX_PLAUSIBLE_HAUL = 12000
+# A full bounty voyage can bank contracts, forts, relics, and night multipliers well above 200g.
+MIN_VOYAGE_CEILING = 4800
 
 
 def upgrade_cost(module: str, current_level: int) -> int | None:
@@ -25,10 +27,29 @@ def upgrade_cost(module: str, current_level: int) -> int | None:
     return COST_BASE[module] * level
 
 
-def plausible_haul(banked_gold: int, islands_charted: int, pvp_salvaged: int) -> bool:
+def plausible_haul(
+    banked_gold: int,
+    islands_charted: int,
+    pvp_salvaged: int,
+    contracts_completed: int = 0,
+    forts_conquered: int = 0,
+    relics_collected: int = 0,
+    night_multiplier: float = 1.0,
+) -> bool:
     if banked_gold < 0 or islands_charted < 0 or pvp_salvaged < 0:
         return False
-    if islands_charted > 40:
+    if contracts_completed < 0 or forts_conquered < 0 or relics_collected < 0:
         return False
-    ceiling = islands_charted * 700 + pvp_salvaged + 200
-    return banked_gold <= min(MAX_PLAUSIBLE_HAUL, max(ceiling, pvp_salvaged))
+    if islands_charted > 40 or contracts_completed > 12 or forts_conquered > 12:
+        return False
+    mult = max(1.0, min(2.0, float(night_multiplier or 1.0)))
+    ceiling = (
+        islands_charted * 700
+        + pvp_salvaged * 90
+        + contracts_completed * 900
+        + forts_conquered * 950
+        + relics_collected * 140
+        + MIN_VOYAGE_CEILING
+    )
+    ceiling = int(ceiling * mult)
+    return banked_gold <= min(MAX_PLAUSIBLE_HAUL, ceiling)

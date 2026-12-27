@@ -30,6 +30,8 @@ export function createRun(upgrades: Upgrades): RunState {
     startedAt: Date.now(),
     fortsRaided: 0,
     rivalsSunk: 0,
+    contractsCompleted: 0,
+    relicsCollected: 0,
   };
 }
 

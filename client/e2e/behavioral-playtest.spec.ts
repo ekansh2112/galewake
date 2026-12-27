@@ -21,12 +21,6 @@ async function boot(page: Page): Promise<void> {
   await page.waitForFunction(() => window.__galewakeReady, null, { timeout: 25000 });
 }
 
-async function enterSea(page: Page): Promise<void> {
-  await page.click("#play-now");
-  await page.waitForSelector("#sail-hud", { timeout: 20000 });
-  await page.waitForFunction(() => window.__galewake, null, { timeout: 20000 });
-}
-
 async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(async () => {
     const canvas = document.querySelector("#sea") as HTMLCanvasElement | null;
@@ -47,13 +41,133 @@ async function shot(page: Page, name: string): Promise<void> {
   });
   await page.waitForTimeout(40);
   await page.screenshot({ path: path.join(ARTIFACTS, name), fullPage: true });
+  await page.evaluate(() => document.getElementById("webgl-snap")?.remove());
 }
 
-async function sampleOcean(page: Page): Promise<{
-  avg: { r: number; g: number; b: number; l: number };
-  navyShare: number;
-  diagStripe: number;
-}> {
+async function releaseSteer(page: Page, mobile: boolean): Promise<void> {
+  if (!mobile) {
+    for (const key of ["w", "a", "s", "d"]) await page.keyboard.up(key);
+    return;
+  }
+  await page.mouse.up().catch(() => undefined);
+}
+
+async function dodgeThreats(page: Page, mobile: boolean): Promise<boolean> {
+  const state = await page.evaluate(() => window.__galewake!.getState());
+  if (state.screen !== "sail") return false;
+  if (!(state.telegraphing || state.enemyShots > 0)) return false;
+  if (mobile) {
+    await page.click("#dash-btn", { timeout: 800, force: true }).catch(() => undefined);
+    return true;
+  }
+  await page.keyboard.press("Shift");
+  return false;
+}
+
+async function sailToward(page: Page, mobile: boolean, tx: number, ty: number, timeoutMs: number, close = 32): Promise<boolean> {
+  const start = Date.now();
+  let lastDash = 0;
+  let lastFire = 0;
+  let stickHeld = false;
+  let lastX = 0;
+  let lastY = 0;
+  let stuckSince = 0;
+  while (Date.now() - start < timeoutMs) {
+    const state = await page.evaluate(() => window.__galewake!.getState());
+    if (state.screen === "sunk" || state.screen === "harbor" || state.screen === "sunk") {
+      await releaseSteer(page, mobile);
+      return false;
+    }
+    if (state.screen === "perks") {
+      await page.locator(".perk-card").first().click().catch(() => undefined);
+      await page.waitForTimeout(200);
+      continue;
+    }
+    if (state.screen !== "sail") {
+      await releaseSteer(page, mobile);
+      return false;
+    }
+    const dashed = await dodgeThreats(page, mobile);
+    if (dashed) stickHeld = false;
+    const threat = await page.evaluate(() => window.__galewake!.nearestRaiderPos());
+    if (threat && Math.hypot(threat.x - state.x, threat.y - state.y) < 110 && Date.now() - lastFire > 450) {
+      if (mobile) await releaseSteer(page, mobile);
+      stickHeld = false;
+      await fireAt(page, mobile, threat.x, threat.y);
+      lastFire = Date.now();
+    }
+    if (Math.hypot(state.x - lastX, state.y - lastY) < 1.2) {
+      if (!stuckSince) stuckSince = Date.now();
+    } else {
+      stuckSince = 0;
+      lastX = state.x;
+      lastY = state.y;
+    }
+    const dx = tx - state.x + (stuckSince && Date.now() - stuckSince > 900 ? 40 : 0);
+    const dy = ty - state.y + (stuckSince && Date.now() - stuckSince > 900 ? -40 : 0);
+    const dist = Math.hypot(tx - state.x, ty - state.y);
+    if (dist < close) {
+      await releaseSteer(page, mobile);
+      return true;
+    }
+    if (!mobile) {
+      const want = {
+        d: dx > 10,
+        a: dx < -10,
+        s: dy > 10,
+        w: dy < -10,
+      };
+      for (const [key, on] of Object.entries(want)) {
+        if (on) await page.keyboard.down(key);
+        else await page.keyboard.up(key);
+      }
+      if (dist > 90 && Date.now() - lastDash > 3600) {
+        await page.keyboard.press("Shift");
+        lastDash = Date.now();
+      }
+      await page.waitForTimeout(160);
+    } else {
+      const zone = page.locator("#stick-zone");
+      const box = await zone.boundingBox({ timeout: 1000 }).catch(() => null);
+      if (!box) {
+        await releaseSteer(page, mobile);
+        return false;
+      }
+      const cx = box.x + box.width * 0.38;
+      const cy = box.y + box.height * 0.68;
+      const mag = Math.hypot(dx, dy) || 1;
+      if (!stickHeld) {
+        await page.mouse.move(cx, cy);
+        await page.mouse.down();
+        stickHeld = true;
+      }
+      await page.mouse.move(cx + (dx / mag) * 42, cy + (dy / mag) * 42, { steps: 2 });
+      if (dist > 90 && Date.now() - lastDash > 3600) {
+        await page.mouse.up().catch(() => undefined);
+        stickHeld = false;
+        await page.click("#dash-btn", { timeout: 800, force: true }).catch(() => undefined);
+        lastDash = Date.now();
+      }
+      await page.waitForTimeout(160);
+    }
+  }
+  await releaseSteer(page, mobile);
+  const end = await page.evaluate(() => window.__galewake!.getState());
+  return end.screen !== "sunk" && Math.hypot(tx - end.x, ty - end.y) < close + 16;
+}
+
+async function fireAt(page: Page, mobile: boolean, x: number, y: number): Promise<void> {
+  await page.evaluate(({ x, y }) => window.__galewake!.aimAt(x, y), { x, y });
+  if (!mobile) {
+    const screen = await page.evaluate(({ x, y }) => window.__galewake!.worldToScreen(x, y), { x, y });
+    await page.mouse.move(screen.sx, screen.sy);
+    await page.keyboard.press(" ");
+    return;
+  }
+  await page.click("#fire-btn", { timeout: 1500, force: true });
+}
+
+async function sampleOcean(page: Page): Promise<{ r: number; g: number; b: number }> {
   return page.evaluate(() => {
     const src = document.querySelector("#sea") as HTMLCanvasElement;
     const copy = document.createElement("canvas");
@@ -66,82 +180,24 @@ async function sampleOcean(page: Page): Promise<{
     let g = 0;
     let b = 0;
     let n = 0;
-    let navy = 0;
-    const lum = (i: number) => 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!;
-    for (let y = Math.floor(height * 0.35); y < Math.floor(height * 0.8); y += 6) {
-      for (let x = Math.floor(width * 0.2); x < Math.floor(width * 0.8); x += 6) {
+    for (let y = Math.floor(height * 0.4); y < Math.floor(height * 0.75); y += 8) {
+      for (let x = Math.floor(width * 0.25); x < Math.floor(width * 0.75); x += 8) {
         const i = (y * width + x) * 4;
         r += data[i]!;
         g += data[i + 1]!;
         b += data[i + 2]!;
         n += 1;
-        if (data[i]! < 18 && data[i + 1]! < 90 && data[i + 2]! < 130) navy += 1;
       }
     }
-    let diag = 0;
-    let axis = 0;
-    let samples = 0;
-    for (let y = Math.floor(height * 0.4); y < Math.floor(height * 0.7); y += 8) {
-      for (let x = Math.floor(width * 0.25); x < Math.floor(width * 0.7); x += 8) {
-        const i = (y * width + x) * 4;
-        const d = ((y + 10) * width + (x + 10)) * 4;
-        const h = (y * width + (x + 10)) * 4;
-        diag += Math.abs(lum(i) - lum(d));
-        axis += Math.abs(lum(i) - lum(h));
-        samples += 1;
-      }
-    }
-    return {
-      avg: { r: r / n, g: g / n, b: b / n, l: (0.2126 * r + 0.7152 * g + 0.0722 * b) / n },
-      navyShare: navy / n,
-      diagStripe: samples ? diag / samples - axis / samples : 0,
-    };
+    return { r: r / n, g: g / n, b: b / n };
   });
 }
 
-function contrastRatio(a: { r: number; g: number; b: number }, b: { r: number; g: number; b: number }): number {
-  const lin = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  const L = (c: { r: number; g: number; b: number }) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
-  const l1 = L(a);
-  const l2 = L(b);
-  const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-async function holdSteer(page: Page, mobile: boolean, dir: "forward" | "left" | "right" | "back", ms: number): Promise<void> {
-  if (!mobile) {
-    const key = dir === "forward" ? "w" : dir === "back" ? "s" : dir === "left" ? "a" : "d";
-    await page.keyboard.down(key);
-    await page.waitForTimeout(ms);
-    await page.keyboard.up(key);
-    return;
-  }
-  const stick = page.locator("#stick-zone");
-  const box = await stick.boundingBox();
-  if (!box) throw new Error("thumbstick missing");
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-  const dx = dir === "left" ? -42 : dir === "right" ? 42 : 0;
-  const dy = dir === "forward" ? -42 : dir === "back" ? 42 : 0;
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  await page.mouse.move(cx + dx, cy + dy, { steps: 6 });
-  await page.waitForTimeout(ms);
-  await page.mouse.up();
-}
-
-async function triggerDash(page: Page, mobile: boolean): Promise<void> {
-  if (mobile) await page.click("#dash-btn");
-  else await page.keyboard.press("Shift");
-}
-
-function headingDelta(a: number, b: number): number {
-  let d = Math.abs(b - a) % (Math.PI * 2);
-  if (d > Math.PI) d = Math.PI * 2 - d;
-  return d;
+async function pickPerkIfOpen(page: Page): Promise<boolean> {
+  if ((await page.locator("#perk-draft").count()) === 0) return false;
+  await page.locator(".perk-card").first().click();
+  await page.waitForSelector("#sail-hud", { timeout: 5000 });
+  return true;
 }
 
 async function runViewport(page: Page, tag: string, mobile: boolean): Promise<void> {
@@ -153,305 +209,246 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
 
   await boot(page);
   const title = await page.locator("#title-screen").innerText();
-  const desktopCopy = /WASD|Arrows/.test(title) && /Mouse/.test(title);
-  const mobileCopy = /Thumbstick/.test(title) && /FIRE/.test(title);
+  const liveText = await page.locator("#live-pill").innerText();
   record(tag, {
-    id: "ftue-title",
-    title: "Title controls match device",
-    pass: title.includes("HOW TO PLAY") && title.includes("MULTIPLAYER") && (mobile ? mobileCopy && !desktopCopy : desktopCopy && !mobileCopy),
-    detail: title.slice(0, 280),
+    id: "honest-online",
+    title: "Title shows honest online count",
+    pass: title.includes("GALEWAKE") && !title.includes("142") && !liveText.includes("142") && /1 online|Sailors Live/.test(liveText),
+    detail: `${liveText} | ${title.slice(0, 180)}`,
   });
-  if (tag === "desktop") await shot(page, "v6_title_desktop.png");
+  if (tag === "desktop") await shot(page, "01_title_honest_online.png");
+  if (tag === "mobile") await shot(page, "06_mobile_title.png");
 
   await page.click("#mp-open");
   await page.waitForSelector("#mp-modal");
-  const titleMp = await page.locator("#mp-modal").innerText();
+  const mp = await page.locator("#mp-modal").innerText();
   record(tag, {
-    id: "mp-title",
-    title: "Title Multiplayer panel",
-    pass:
-      titleMp.includes("Room") &&
-      titleMp.includes("Copy Invite Link") &&
-      titleMp.includes("Online Sailors") &&
-      (titleMp.includes("Connected") || titleMp.includes("Offline") || titleMp.includes("Reconnecting")),
-    detail: titleMp.slice(0, 280),
+    id: "no-bots",
+    title: "Online Sailors lists zero bots",
+    pass: mp.includes("Online Sailors") && !mp.includes("[BOT]") && mp.includes("Only you in this sea"),
+    detail: mp.slice(0, 280),
   });
   await page.click("#mp-close");
 
-  await enterSea(page);
-  const pillVisible = await page.locator("#controls-pill").isVisible();
+  await page.click("#play-now");
+  await page.waitForSelector("#contract-board", { timeout: 20000 });
+  const board = await page.locator("#contract-board").innerText();
   record(tag, {
-    id: "ftue-pill",
-    title: "First-play controls banner",
-    pass: pillVisible,
-    detail: pillVisible ? "banner visible" : "banner missing",
+    id: "contracts",
+    title: "Harbor board offers 3 contracts",
+    pass: board.includes("Bounty Hunt") && board.includes("Fort Siege") && board.includes("Relic Salvage"),
+    detail: board.slice(0, 240),
   });
-  await page.click("#controls-btn");
-  await page.waitForSelector("#controls-overlay");
-  const guideOpen = await page.locator("#controls-overlay").innerText();
-  await page.click("#controls-close");
-  const guideClosed = (await page.locator("#controls-overlay").count()) === 0;
-  record(tag, {
-    id: "ftue-help",
-    title: "HUD ? Controls opens and closes",
-    pass: guideOpen.includes("Steer") && guideClosed,
-    detail: guideOpen.slice(0, 180),
-  });
+  if (tag === "desktop") await shot(page, "02_harbor_contract_board.png");
 
-  await page.waitForTimeout(250);
-  const ocean = await sampleOcean(page);
+  await page.click("#contract-bounty");
+  await page.waitForSelector("#sail-hud", { timeout: 15000 });
+  await page.waitForTimeout(500);
+  const harborBox = await page.locator("#harbor-pill").boundingBox();
+  const fortsBox = await page.locator("#forts-pill").boundingBox();
+  const overlap =
+    harborBox && fortsBox
+      ? !(
+          harborBox.x + harborBox.width < fortsBox.x ||
+          fortsBox.x + fortsBox.width < harborBox.x ||
+          harborBox.y + harborBox.height < fortsBox.y ||
+          fortsBox.y + fortsBox.height < harborBox.y
+        )
+      : false;
+  const shallows = await page.evaluate(() => window.__galewake!.getState());
   record(tag, {
-    id: "ocean",
-    title: "Sunlit Variant A turquoise ocean",
-    pass: ocean.avg.b > 130 && ocean.avg.g > 115 && ocean.avg.r < 80 && ocean.avg.l > 95 && ocean.navyShare < 0.12 && ocean.diagStripe < 18,
-    detail: JSON.stringify(ocean),
+    id: "hud-shallows",
+    title: "Sunlit Shallows HUD has no overlap",
+    pass: shallows.region === "sunlit_shallows" && !overlap,
+    detail: JSON.stringify({ region: shallows.region, overlap, harborBox, fortsBox }),
   });
-  if (tag === "desktop") await shot(page, "v6_gameplay_sunlit.png");
-
-  const before = await page.evaluate(() => window.__galewake!.getState());
-  if (mobile) {
-    const stick = page.locator("#stick-zone");
-    const box = await stick.boundingBox();
-    if (!box) throw new Error("thumbstick missing");
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 28, { steps: 6 });
-    await page.waitForTimeout(520);
-    await page.mouse.up();
-  } else {
-    await page.keyboard.down("d");
-    await page.keyboard.down("w");
-    await page.waitForTimeout(520);
-    await page.keyboard.up("w");
-    await page.keyboard.up("d");
-  }
-  const cruising = await page.evaluate(() => window.__galewake!.getState());
-  const cruiseDist = Math.hypot(cruising.x - before.x, cruising.y - before.y);
-  if (!mobile) {
-    await page.keyboard.down("w");
-  }
-  await triggerDash(page, mobile);
-  await page.waitForTimeout(160);
-  const dashed = await page.evaluate(() => window.__galewake!.getState());
-  const dashReadyCss = await page.locator("#dash-btn").evaluate((el) => getComputedStyle(el).getPropertyValue("--ready"));
-  if (!mobile) await page.keyboard.up("w");
-  record(tag, {
-    id: "pace",
-    title: "Snappy sail + dash surge",
-    pass: cruiseDist > 6 && cruising.speed > 12 && dashed.dashReady === false && dashed.speed > 28 && Number(dashReadyCss || "1") < 0.98,
-    detail: JSON.stringify({ cruiseDist, cruiseSpeed: cruising.speed, dashSpeed: dashed.speed, dashReady: dashed.dashReady, dashReadyCss }),
-  });
-
-  const loot = await page.evaluate(() => window.__galewake!.nearestLoot());
-  if (!loot) throw new Error("no loot");
-  await page.evaluate(({ x, y }) => window.__galewake!.teleport(x + 13.5, y), loot);
-  await page.waitForTimeout(400);
-  const far = await page.evaluate((id) => window.__galewake!.lootById(id), loot.id);
-  const farMoved = far ? Math.hypot(far.x - loot.x, far.y - loot.y) : 99;
-  const goldBefore = (await page.evaluate(() => window.__galewake!.getState())).unbanked;
-  await page.evaluate(({ x, y }) => window.__galewake!.teleport(x + 3.2, y), loot);
-  await page.waitForTimeout(280);
-  const goldAfter = await page.evaluate(() => window.__galewake!.getState());
-  const collected = await page.evaluate((id) => window.__galewake!.lootById(id), loot.id);
-  record(tag, {
-    id: "magnet",
-    title: "No cross-screen magnet; close pickup works",
-    pass:
-      farMoved < 0.6 &&
-      collected?.taken === true &&
-      goldAfter.unbanked > goldBefore &&
-      goldAfter.floaters.some((text) => text.includes("g")),
-    detail: JSON.stringify({ farMoved, goldBefore, goldAfter: goldAfter.unbanked, pickup: goldAfter.pickupRange, floaters: goldAfter.floaters }),
-  });
-
-  const headingA = (await page.evaluate(() => window.__galewake!.getState())).heading;
-  const radarA = await page.locator("#radar").getAttribute("data-rotation");
-  await holdSteer(page, mobile, "left", 780);
-  const headingB = (await page.evaluate(() => window.__galewake!.getState())).heading;
-  const radarB = await page.locator("#radar").getAttribute("data-rotation");
-  const turn = headingDelta(headingA, headingB);
-  record(tag, {
-    id: "radar",
-    title: "Minimap arrow follows heading",
-    pass: turn >= Math.PI / 2 - 0.15 && radarA !== radarB,
-    detail: JSON.stringify({ headingA, headingB, radarA, radarB, turn }),
-  });
-
-  await page.evaluate(() => window.__galewake!.clearShield());
-  const fort = await page.evaluate(() => window.__galewake!.nearestFortPos());
-  if (!fort) throw new Error("no fort streamed");
-  await page.evaluate(({ x, y }) => window.__galewake!.teleport(x + 68, y + 6), fort);
-  const hullBefore = (await page.evaluate(() => window.__galewake!.getState())).hull;
-  await page.waitForFunction(() => window.__galewake!.getState().telegraphing, null, { timeout: 8000 });
-  const telegraphSeen = await page.evaluate(() => window.__galewake!.getState().telegraphing);
-  await page.waitForFunction(() => window.__galewake!.getState().enemyShots > 0, null, { timeout: 4000 });
-  const combat = await page.evaluate(() => window.__galewake!.getState());
-  const oceanRgb = { r: ocean.avg.r, g: ocean.avg.g, b: ocean.avg.b };
-  const sampledBullet = await page.evaluate(() => {
-    const src = document.querySelector("#sea") as HTMLCanvasElement;
-    const copy = document.createElement("canvas");
-    copy.width = src.width;
-    copy.height = src.height;
-    const ctx = copy.getContext("2d")!;
-    ctx.drawImage(src, 0, 0);
-    const { data, width, height } = ctx.getImageData(0, 0, copy.width, copy.height);
-    let best = { r: 255, g: 244, b: 194, score: 0 };
-    let crimson = 0;
-    for (let y = 0; y < height; y += 3) {
-      for (let x = 0; x < width; x += 3) {
-        const i = (y * width + x) * 4;
-        const r = data[i]!;
-        const g = data[i + 1]!;
-        const b = data[i + 2]!;
-        if (r > 170 && g < 120 && b < 110) crimson += 1;
-        const warm = r > 200 && g > 160 && b < 210;
-        const score = r + g - b;
-        if (warm && score > best.score) best = { r, g, b, score };
-      }
+  if (tag === "desktop") await shot(page, "03_gameplay_sunlit_shallows.png");
+  if (tag === "mobile") {
+    const zone = page.locator("#stick-zone");
+    const box = await zone.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.7);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.55, { steps: 4 });
+      await page.waitForTimeout(200);
+      await page.mouse.up();
+      await shot(page, "06_mobile_gameplay.png");
+    } else {
+      await shot(page, "06_mobile_gameplay.png");
     }
-    return { best, crimson };
-  });
-  const bulletContrast = Math.max(
-    contrastRatio({ r: 255, g: 59, b: 48 }, oceanRgb),
-    contrastRatio({ r: 255, g: 224, b: 102 }, oceanRgb),
-    contrastRatio({ r: 255, g: 244, b: 194 }, oceanRgb),
-    contrastRatio(sampledBullet.best, oceanRgb),
-  );
-  await holdSteer(page, mobile, "forward", 80);
-  await triggerDash(page, mobile);
-  await page.waitForTimeout(900);
-  const afterDodge = await page.evaluate(() => window.__galewake!.getState());
-  await page.waitForTimeout(2100);
-  const recovered = await page.evaluate(() => window.__galewake!.getState());
+  }
+
+  const oceanA = await sampleOcean(page);
+
+  await sailToward(page, mobile, 80, 250, 25000);
+  await sailToward(page, mobile, 210, 300, 30000);
+  const fort = await page.evaluate(() => window.__galewake!.getState().forts.find((item) => item.id === "fort:shoal"));
+  if (!fort) throw new Error("no fort");
+  const afterApproach = await page.evaluate(() => window.__galewake!.getState());
+  if (afterApproach.screen === "sunk") throw new Error(`${tag}: ship sank approaching Lantern Watch`);
+  if (afterApproach.screen !== "sail" && afterApproach.screen !== "perks") {
+    throw new Error(`${tag}: unexpected screen ${afterApproach.screen} before combat`);
+  }
+  let sawTelegraph = false;
+  const hpBefore = (await page.evaluate(() => window.__galewake!.getState().forts.find((item) => item.id === "fort:shoal")))?.hp ?? 0;
+  for (let i = 0; i < 10; i += 1) {
+    const live = await page.evaluate(() => window.__galewake!.getState());
+    if (live.screen === "sunk") throw new Error(`${tag}: ship sank during fort combat`);
+    if (live.telegraphing) {
+      sawTelegraph = true;
+      if (mobile) await page.click("#dash-btn", { timeout: 800, force: true }).catch(() => undefined);
+      else await page.keyboard.press("Shift");
+    }
+    const target = await page.evaluate(() => window.__galewake!.getState().forts.find((item) => item.id === "fort:shoal"));
+    if (!target || target.captured) break;
+    await fireAt(page, mobile, target.x, target.y);
+    await dodgeThreats(page, mobile);
+    await page.waitForTimeout(450);
+  }
+  const hpAfter = (await page.evaluate(() => window.__galewake!.getState().forts.find((item) => item.id === "fort:shoal")))?.hp ?? 0;
+  const dmg = (await page.evaluate(() => window.__galewake!.getState())).cannonDamage;
   record(tag, {
-    id: "combat",
-    title: "Telegraph, contrast, recovery, dodge",
-    pass:
-      telegraphSeen &&
-      combat.lastTelegraphDuration >= 500 &&
-      bulletContrast >= 3 &&
-      sampledBullet.crimson > 0 &&
-      recovered.lastReloadMs >= 2000 &&
-      (recovered.lastVolleyGap === 0 || recovered.lastVolleyGap >= 2000) &&
-      afterDodge.hull >= hullBefore,
-    detail: JSON.stringify({
-      telegraphSeen,
-      lastTelegraphDuration: combat.lastTelegraphDuration,
-      bulletContrast,
-      sampledBullet,
-      lastReloadMs: recovered.lastReloadMs,
-      lastVolleyGap: recovered.lastVolleyGap,
-      hullBefore,
-      hullAfter: afterDodge.hull,
-    }),
+    id: "combat-lv1",
+    title: "Cannon fire removes real scaled HP",
+    pass: hpAfter < hpBefore && dmg >= 16,
+    detail: JSON.stringify({ hpBefore, hpAfter, dmg, sawTelegraph }),
   });
 
-  const fortNow = await page.evaluate(() => window.__galewake!.nearestFortPos());
-  if (!fortNow) throw new Error("fort missing for raid");
-  await page.evaluate(({ x, y }) => window.__galewake!.teleport(x + 34, y), fortNow);
-  for (let i = 0; i < 22; i += 1) {
-    const live = await page.evaluate(() => window.__galewake!.nearestFortPos());
+  for (let i = 0; i < 36; i += 1) {
+    const screen = await page.evaluate(() => window.__galewake!.getState().screen);
+    if (screen === "sunk") throw new Error(`${tag}: ship sank before perk draft`);
+    if (screen === "perks") break;
+    const live = await page.evaluate(() => window.__galewake!.getState().forts.find((item) => item.id === "fort:shoal"));
     if (!live || live.captured) break;
-    await page.evaluate(({ x, y }) => window.__galewake!.aimAt(x, y), live);
-    const screen = await page.evaluate(({ x, y }) => window.__galewake!.worldToScreen(x, y), live);
-    await page.mouse.move(screen.sx, screen.sy);
-    if (mobile) await page.click("#fire-btn");
-    else await page.keyboard.press(" ");
+    const state = await page.evaluate(() => window.__galewake!.getState());
+    if (state.telegraphing) {
+      if (mobile) await page.click("#dash-btn", { timeout: 800, force: true }).catch(() => undefined);
+      else await page.keyboard.press("Shift");
+    }
+    await fireAt(page, mobile, live.x, live.y);
+    await dodgeThreats(page, mobile);
     await page.waitForTimeout(430);
   }
-  const conquered = await page.evaluate(() => window.__galewake!.getState());
-  const hud = await page.evaluate(() => window.__galewake!.getHud());
-  const fortsHud = await page.locator("#forts-pill").innerText();
-  const standing = conquered.forts.find((item) => item.captured);
-  record(tag, {
-    id: "conquer",
-    title: "Fort stays standing and flips conquered",
-    pass:
-      Boolean(standing?.visible) &&
-      conquered.conqueredVisible &&
-      conquered.fortsConquered >= 1 &&
-      fortsHud.includes("Forts Conquered") &&
-      hud.chart.forts.some((f) => f.captured) &&
-      conquered.loot.length > 0,
-    detail: JSON.stringify({
-      conqueredVisible: conquered.conqueredVisible,
-      fortsConquered: conquered.fortsConquered,
-      fortsHud,
-      standing,
-      loot: conquered.loot.length,
-    }),
-  });
-  if (tag === "desktop") await shot(page, "v6_fort_conquered.png");
-
-  const sailed: { band: string; biome: string }[] = [];
-  for (const sample of [
-    { band: "0-280", x: 140, y: 20 },
-    { band: "280-650", x: 460, y: -40 },
-    { band: "650-1050", x: 860, y: 80 },
-    { band: "1050+", x: 1280, y: -120 },
-  ]) {
-    await page.evaluate(({ x, y }) => window.__galewake!.teleport(x, y), sample);
-    await page.waitForTimeout(180);
-    const state = await page.evaluate(() => window.__galewake!.getState());
-    sailed.push({ band: sample.band, biome: state.biomeName });
+  await page.waitForSelector("#perk-draft", { timeout: 8000 }).catch(() => undefined);
+  const perkVisible = (await page.locator("#perk-draft").count()) > 0;
+  if (tag === "desktop" && perkVisible) await shot(page, "04_perk_draft.png");
+  if (perkVisible) {
+    const patch = page.locator('.perk-card[data-perk="emergency_patch"]');
+    if (await patch.count()) await patch.click();
+    else await page.locator(".perk-card").first().click();
   }
-  const biomes = await page.evaluate(() => window.__galewake!.sampleBiomes());
-  const names = new Set(biomes.map((row) => row.biome));
-  const empty = biomes.reduce((sum, row) => sum + row.emptyBoats, 0) + conquered.emptyBoats;
+  await pickPerkIfOpen(page);
+  const afterPerk = await page.evaluate(() => window.__galewake!.getState());
   record(tag, {
-    id: "biomes",
-    title: "Four biomes and zero empty rowboats",
-    pass:
-      names.size === 4 &&
-      empty === 0 &&
-      biomes.every((row) => row.islands > 0) &&
-      sailed.map((row) => row.biome).join("|") ===
-        "Sunlit Shoals|Redwake Archipelago|Emerald Atolls|Iron Bastion Reach",
-    detail: JSON.stringify({ biomes, sailed, empty }),
+    id: "perks",
+    title: "Fort conquer opens 3-card perk draft",
+    pass: perkVisible && afterPerk.perks.length >= 1,
+    detail: JSON.stringify({ perkVisible, perks: afterPerk.perks, sawTelegraph }),
   });
 
-  await page.click("#mp-pill");
-  await page.waitForSelector("#mp-modal");
-  const hudMp = await page.locator("#mp-modal").innerText();
+  const conquered = await page.evaluate(() => window.__galewake!.getState().forts.find((fort) => fort.id === "fort:shoal"));
+  const crate = await page.evaluate(() => window.__galewake!.lootById("loot:conquer:fort:shoal"));
+  if (crate && !crate.taken) {
+    await sailToward(page, mobile, crate.x, crate.y, 20000, 5);
+    await page.waitForTimeout(500);
+  }
+  await sailToward(page, mobile, 70, 54, 20000, 5);
+  await page.waitForTimeout(300);
+  await sailToward(page, mobile, 78, 118, 16000, 5);
+  await page.waitForTimeout(300);
+  await sailToward(page, mobile, 80, 250, 35000);
+  await sailToward(page, mobile, 210, 300, 35000);
+  const afterPersistSail = await page.evaluate(() => window.__galewake!.getState());
+  if (afterPersistSail.screen === "sunk") throw new Error(`${tag}: ship sank while checking fort persistence`);
+  const persisted = await page.evaluate(() => window.__galewake!.getState().forts.find((fort) => fort.id === "fort:shoal"));
   record(tag, {
-    id: "mp-hud",
-    title: "HUD Multiplayer panel with BOT tags",
-    pass:
-      hudMp.includes("Copy Invite Link") &&
-      hudMp.includes("[BOT]") &&
-      (hudMp.includes("Connected") || hudMp.includes("Offline") || hudMp.includes("Reconnecting")),
-    detail: hudMp.slice(0, 320),
+    id: "persist",
+    title: "Conquered fort stays conquered after sailing away",
+    pass: Boolean(conquered?.captured) && Boolean(persisted?.captured),
+    detail: JSON.stringify({ conquered, persisted }),
   });
-  if (tag === "desktop") await shot(page, "v6_multiplayer_modal.png");
-  await page.click("#mp-close");
 
-  await page.evaluate(() => window.__galewake!.grantCarried(160));
-  const banked = (await page.evaluate(() => window.__galewake!.getState())).banked;
-  await page.evaluate(() => window.__galewake!.forceSink());
-  await page.waitForSelector("#sunk-sheet", { timeout: 4000 });
-  const sunk = await page.locator("#sunk-sheet").innerText();
-  if (tag === "desktop") await shot(page, "v6_respawn_sheet.png");
-  const t0 = Date.now();
-  await page.click("#sail-again");
-  await page.waitForSelector("#sail-hud", { timeout: 2000 });
-  const restored = await page.evaluate(() => window.__galewake!.getState());
-  const restoreMs = Date.now() - t0;
-  const beforeMove = restored;
-  await holdSteer(page, mobile, "right", 280);
-  const afterMove = await page.evaluate(() => window.__galewake!.getState());
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#pause-overlay", { timeout: 4000 });
+  const pauseText = await page.locator("#pause-overlay").innerText();
+  await page.click("#resume-btn");
+  await page.waitForSelector("#sail-hud");
+  await page.click("#map-btn");
+  await page.waitForSelector("#sea-chart");
+  await page.click("#recenter");
+  await page.click("#set-waypoint");
+  const waypoint = await page.evaluate(() => window.__galewake!.getState().waypoint);
+  await page.click("#map-close");
   record(tag, {
-    id: "sink",
-    title: "Sink sheet gold attribution and fast respawn",
+    id: "pause-map",
+    title: "Pause overlay and map waypoint/recenter work",
+    pass: pauseText.includes("Resume") && pauseText.includes("Return to Harbor") && Boolean(waypoint),
+    detail: JSON.stringify({ pauseText: pauseText.slice(0, 120), waypoint }),
+  });
+
+  const reachedEmber = await sailToward(page, mobile, 470, -400, 90000);
+  const ember = await page.evaluate(() => window.__galewake!.getState());
+  const oceanB = await sampleOcean(page);
+  if (tag === "desktop") await shot(page, "03_gameplay_ember_caldera.png");
+  await sailToward(page, mobile, 90, 20, 90000);
+  await sailToward(page, mobile, -220, -220, 90000);
+  const reachedWreck = await sailToward(page, mobile, -430, -400, 110000);
+  const wreck = await page.evaluate(() => window.__galewake!.getState());
+  if (wreck.screen === "sunk") throw new Error(`${tag}: ship sank before wreckers graveyard`);
+  record(tag, {
+    id: "regions",
+    title: "Sailing reaches distinct region palettes",
     pass:
-      sunk.includes("BANKED GOLD SAFE") &&
-      sunk.includes("CARRIED GOLD LOST") &&
-      sunk.includes("100% kept") &&
-      sunk.includes("dropped at sea") &&
-      restored.shieldMs > 0 &&
-      restoreMs < 2000 &&
-      restored.banked === banked &&
-      Math.hypot(afterMove.x - beforeMove.x, afterMove.y - beforeMove.y) > 1.2,
-    detail: JSON.stringify({ sunk: sunk.slice(0, 320), restoreMs, shieldMs: restored.shieldMs, banked }),
+      reachedEmber &&
+      reachedWreck &&
+      ember.region === "ember_caldera" &&
+      wreck.region === "wreckers_graveyard" &&
+      (Math.abs(oceanA.r - oceanB.r) > 6 || Math.abs(oceanA.g - oceanB.g) > 6 || Math.abs(oceanA.b - oceanB.b) > 6),
+    detail: JSON.stringify({ reachedEmber, reachedWreck, ember: ember.region, wreck: wreck.region, oceanA, oceanB }),
+  });
+  await sailToward(page, mobile, -480, -480, 40000, 18);
+  const beforeDock = await page.evaluate(() => window.__galewake!.getState());
+  if (beforeDock.screen === "sunk") throw new Error(`${tag}: ship sank before banking`);
+
+  const duskStart = Date.now();
+  while (Date.now() - duskStart < 170000) {
+    const live = await page.evaluate(() => window.__galewake!.getState());
+    if (live.screen === "sunk") throw new Error(`${tag}: ship sank while waiting for dusk`);
+    if (live.timeOfDay !== "day") break;
+    await dodgeThreats(page, mobile);
+    await page.waitForTimeout(1000);
+  }
+  if (tag === "desktop") await shot(page, "05_dusk_banking.png");
+
+  await sailToward(page, mobile, -480, -480, 15000, 18);
+  if (!mobile) await page.keyboard.press("e");
+  else await page.click("#dock-btn").catch(() => undefined);
+  await page.waitForSelector("#harbor-sheet", { timeout: 8000 }).catch(() => undefined);
+  const carried = (await page.evaluate(() => window.__galewake!.getState())).unbanked;
+  if ((await page.locator("#bank-all").count()) > 0) await page.click("#bank-all");
+  await page.waitForTimeout(400);
+  const afterBank = await page.evaluate(() => window.__galewake!.getState());
+  record(tag, {
+    id: "bank",
+    title: "Banking carried gold over 200 persists",
+    pass: carried > 200 && afterBank.unbanked === 0 && afterBank.banked >= 800 + carried,
+    detail: JSON.stringify({ carried, banked: afterBank.banked, unbanked: afterBank.unbanked }),
+  });
+
+  const lv1 = afterPerk.cannonDamage;
+  if ((await page.locator("#harbor-sheet").count()) > 0) {
+    const upgrade = page.locator(".upgrade-card").nth(1).locator("button");
+    if (await upgrade.count()) await upgrade.click();
+    await page.waitForTimeout(400);
+    await page.click("#sail-out");
+    await page.waitForSelector("#sail-hud", { timeout: 8000 });
+  }
+  const lv2 = (await page.evaluate(() => window.__galewake!.getState())).cannonDamage;
+  record(tag, {
+    id: "cannon-upgrade",
+    title: "Lv 2 cannons deal more damage than Lv 1",
+    pass: lv2 > lv1,
+    detail: JSON.stringify({ lv1, lv2 }),
   });
 
   record(tag, {

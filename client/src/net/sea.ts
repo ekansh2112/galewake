@@ -111,6 +111,18 @@ export class SeaLink {
     }
   }
 
+  sendBroadside(payload: { x: number; y: number; aim: number }): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: "broadside", ...payload }));
+    }
+  }
+
+  sendBeacon(islandId: string, islandName: string): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: "beacon", island_id: islandId, island_name: islandName }));
+    }
+  }
+
   close(clearRetry = true): void {
     if (clearRetry && this.retryTimer) {
       window.clearTimeout(this.retryTimer);

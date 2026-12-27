@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -23,6 +24,15 @@ def normalize_handle(handle: str) -> str:
     cleaned = "".join(ch for ch in handle.strip().lstrip("@") if ch.isalnum() or ch == "_")
     body = (cleaned[:16] or "captain").lower()
     return f"@{body}"
+
+
+def unique_guest_handle(session: Session) -> str:
+    for _ in range(48):
+        handle = f"@sailor_{secrets.token_hex(2)}"
+        existing = session.query(Player).filter(Player.handle == handle).one_or_none()
+        if existing is None:
+            return handle
+    return f"@sailor_{secrets.token_hex(4)}"
 
 
 def issue_token(player: Player) -> str:
@@ -79,13 +89,27 @@ def ensure_boat(session: Session, player: Player) -> Boat:
     return boat
 
 
-def create_guest(session: Session, handle: str) -> Player:
-    clean = normalize_handle(handle)
-    existing = session.query(Player).filter(Player.handle == clean).one_or_none()
-    if existing:
-        ensure_boat(session, existing)
-        return existing
-    player = Player(handle=clean, banked_gold=STARTING_GOLD)
+def player_from_token(session: Session, token: str | None) -> Player | None:
+    if not token:
+        return None
+    try:
+        payload = decode_token(token)
+    except HTTPException:
+        return None
+    player = session.get(Player, payload.get("sub"))
+    if player is None:
+        return None
+    ensure_boat(session, player)
+    return player
+
+
+def create_guest(session: Session, handle: str | None = None, token: str | None = None) -> Player:
+    """Resume a signed guest session, otherwise mint a unique sailor. Never bind by typed handle."""
+    resumed = player_from_token(session, token)
+    if resumed is not None:
+        return resumed
+    _ = handle  # ignored: typed handles must not claim an existing captain
+    player = Player(handle=unique_guest_handle(session), banked_gold=STARTING_GOLD)
     session.add(player)
     session.flush()
     ensure_boat(session, player)

@@ -442,13 +442,15 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
       uShallow: { value: new THREE.Color("#1494B4") },
       uDeep: { value: new THREE.Color("#0E7696") },
       uFoam: { value: new THREE.Color("#f4feff") },
+      uChop: { value: 1 },
     },
     vertexShader: `
       varying vec3 vWorld;
       uniform float uTime;
+      uniform float uChop;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
-        world.y += sin(world.x * 0.05 + uTime * 0.9) * 0.16 + cos(world.z * 0.04 + uTime * 0.7) * 0.12;
+        world.y += (sin(world.x * 0.05 + uTime * 0.9) * 0.16 + cos(world.z * 0.04 + uTime * 0.7) * 0.12) * uChop;
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
@@ -456,6 +458,7 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
     fragmentShader: `
       varying vec3 vWorld;
       uniform float uTime;
+      uniform float uChop;
       uniform vec3 uShallow;
       uniform vec3 uDeep;
       uniform vec3 uFoam;
@@ -464,7 +467,7 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
         float facet = sin(vWorld.x * 0.11) * cos(vWorld.z * 0.09 + uTime * 0.2);
         vec3 col = mix(uDeep, uShallow, 0.62 + wave * 0.18 + facet * 0.05);
         float arc = abs(sin(length(vWorld.xz) * 0.045 - uTime * 0.55));
-        float foam = smoothstep(0.94, 0.997, arc) * 0.08;
+        float foam = smoothstep(0.94, 0.997, arc) * 0.08 * uChop;
         col = mix(col, uFoam, foam);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
@@ -484,4 +487,80 @@ export function tintShip(root: THREE.Object3D, color: number): void {
     if (color === 0x7f1d1d && cloned.color) cloned.color.lerp(new THREE.Color(0x7f1d1d), 0.28);
     mesh.material = cloned;
   });
+}
+
+export function makeVolcano(): THREE.Group {
+  const group = new THREE.Group();
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(28, 36, 7), mat(0x4b3a32, 0.88));
+  cone.position.y = 16;
+  cone.castShadow = true;
+  const crater = new THREE.Mesh(
+    new THREE.CylinderGeometry(7, 9, 3, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.7 }),
+  );
+  crater.position.y = 33;
+  const smoke = new THREE.Mesh(
+    new THREE.SphereGeometry(6, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.35 }),
+  );
+  smoke.position.y = 42;
+  group.add(cone, crater, smoke);
+  return group;
+}
+
+export function makeWreckRibs(): THREE.Group {
+  const group = new THREE.Group();
+  for (let i = 0; i < 6; i += 1) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(8 - i * 0.4, 0.45, 5, 10, Math.PI), mat(0x6b4a2b, 0.8));
+    rib.rotation.z = Math.PI;
+    rib.position.set(i * 4.2 - 10, 2.4, 0);
+    group.add(rib);
+  }
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 16, 6), mat(0x5b3a22, 0.8));
+  mast.position.set(2, 6, 1);
+  mast.rotation.z = 0.5;
+  group.add(mast);
+  return group;
+}
+
+export function makeBuoy(): THREE.Group {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 3.4, 8), mat(0xf5b73b, 0.45));
+  body.position.y = 1.8;
+  const lamp = new THREE.Mesh(
+    new THREE.SphereGeometry(0.7, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf5b73b, emissiveIntensity: 0.9 }),
+  );
+  lamp.position.y = 4.1;
+  group.add(body, lamp);
+  return group;
+}
+
+export function makeKeg(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.5, 1.5, 2.4, 8),
+    new THREE.MeshStandardMaterial({ color: 0xb45309, emissive: 0xf59e0b, emissiveIntensity: 0.45 }),
+  );
+  mesh.position.y = 1.3;
+  return mesh;
+}
+
+export function makeMortarTarget(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(7, 10, 24),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.24;
+  return mesh;
+}
+
+export function makeCurrentRibbon(length: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(6, length),
+    new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.18;
+  return mesh;
 }

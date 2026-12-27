@@ -58,6 +58,8 @@ async function runViewport(browser, viewport, tag) {
   await shot(page, `${tag}_title.png`);
 
   await page.click("#play-now");
+  await page.waitForSelector("#contract-board", { timeout: 20000 });
+  await page.click("#contract-bounty");
   await page.waitForSelector("#sail-hud", { timeout: 20000 });
   await page.waitForFunction(() => window.__galewakeReady && window.__galewake, null, { timeout: 20000 });
   await page.waitForTimeout(400);
@@ -93,10 +95,13 @@ async function runViewport(browser, viewport, tag) {
   await page.click("#map-close");
   await page.waitForSelector("#sail-hud", { timeout: 5000 });
 
-  await page.evaluate(() => window.__galewake.teleport(8, 10));
-  await page.waitForTimeout(200);
+  await page.keyboard.down("a");
+  await page.keyboard.down("s");
+  await page.waitForTimeout(1800);
+  await page.keyboard.up("a");
+  await page.keyboard.up("s");
   const dockReady = await page.evaluate(() => window.__galewake.getState());
-  if (!dockReady.dockReady) fail(`${tag}: harbor ring not detected`);
+  if (!dockReady.dockReady && !dockReady.nearHarbor) fail(`${tag}: harbor ring not detected`);
   await page.keyboard.press("e");
   await page.waitForSelector("#harbor-sheet", { timeout: 5000 });
   await page.waitForTimeout(280);

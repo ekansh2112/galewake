@@ -72,19 +72,25 @@ html, body, #game-root {
   width: 40px; height: 40px; border-radius: 50%; color: white; border: 0; font-size: 16px;
 }
 #radar { margin-left: 4px; }
-.gold-row { position: absolute; top: 62px; left: 12px; display: flex; gap: 8px; }
+.hud-left-stack {
+  position: absolute; top: 62px; left: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+}
+.gold-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .gold { padding: 7px 12px; border-radius: 999px; color: var(--gold); font-weight: 800; }
 .gold span { color: #94a3b8; font-size: 11px; margin-right: 6px; }
 .gold.dim { color: #86efac; }
-.harbor-pill { position: absolute; top: 108px; left: 12px; padding: 7px 12px; border-radius: 999px; color: #a7f3d0; font-weight: 700; }
+.harbor-pill { padding: 7px 12px; border-radius: 999px; color: #a7f3d0; font-weight: 700; }
+.time-pill, .perk-row { padding: 7px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
+.perk-row { color: #a5f3fc; font-size: 12px; }
 .combat-feed {
   position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
   background: rgba(127, 29, 29, 0.86); padding: 8px 14px; border-radius: 999px; font-weight: 800;
 }
 .stick-zone {
-  position: absolute; left: 18px; bottom: max(18px, env(safe-area-inset-bottom));
-  width: 128px; height: 128px;
+  position: absolute; left: 0; bottom: 0;
+  width: 46%; height: 52%;
 }
+.stick-zone.floating .stick { position: absolute; left: 18px; bottom: max(18px, env(safe-area-inset-bottom)); }
 .stick {
   width: 128px; height: 128px; border-radius: 50%;
   background: rgba(15, 23, 42, 0.28); border: 2px solid rgba(226, 232, 240, 0.28);
@@ -288,8 +294,21 @@ html, body, #game-root {
   height: 40px; padding: 0 12px; border-radius: 999px;
   background: rgba(15,23,42,0.78); color: #86efac; font-size: 12px;
 }
-.forts-pill { position: absolute; top: 108px; left: 148px; padding: 7px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
-.streak-pill { position: absolute; top: 148px; left: 12px; padding: 7px 12px; border-radius: 999px; color: #f5b73b; font-weight: 800; }
+.forts-pill { padding: 7px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
+.streak-pill { padding: 7px 12px; border-radius: 999px; color: #f5b73b; font-weight: 800; }
+.contract-grid { display: grid; gap: 12px; margin-top: 18px; }
+.contract-card {
+  text-align: left; border: 0; border-radius: 18px; padding: 16px;
+  background: rgba(15,23,42,0.86); color: white; font: inherit;
+}
+.contract-card span, .contract-card em { display: block; margin-top: 6px; }
+.contract-card em { color: #f5b73b; font-style: normal; font-weight: 800; }
+.perk-draft-card { width: min(720px, 94vw); background: rgba(15,23,42,0.94); border-radius: 22px; padding: 18px; }
+.perk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.perk-card { border: 0; border-radius: 16px; padding: 14px; background: #1e293b; color: white; text-align: left; }
+.perk-card span { display: block; color: #cbd5e1; margin-top: 6px; }
+.google-btn.muted { opacity: 0.7; }
+@media (max-width: 720px) { .perk-grid { grid-template-columns: 1fr; } }
 .gold-help { display: block; margin-top: 6px; color: #a7f3d0; font-size: 12px; }
 .sunk-help { color: #cbd5e1; font-size: 13px; margin: 0 8px 8px; }
 .controls-pill {
@@ -342,18 +361,22 @@ html, body, #game-root {
   .harbor-screen, .map-screen { padding-left: max(24px, calc(50% - 380px)); padding-right: max(24px, calc(50% - 380px)); }
 }
 @media (max-height: 430px) {
-  .gold-row { top: 54px; }
-  .harbor-pill { top: 92px; }
+  .hud-left-stack { top: 54px; }
   .fire-btn { width: 84px; height: 84px; }
-  .stick-zone, .stick { width: 108px; height: 108px; }
-  .title-screen { padding: 8px 16px 8px; }
-  .title-screen h1 { font-size: 30px; margin: 4px 0; }
-  .emblem { width: 44px; height: 44px; font-size: 20px; border-width: 3px; }
-  .live-pill { margin-top: 6px; padding: 5px 10px; }
-  .play-now { height: 42px; font-size: 18px; margin-top: 6px; }
-  .auth-row { margin-top: 6px; }
-  .google-btn, .guest-btn { height: 38px; }
-  .howto { margin-top: 6px; padding: 6px 8px; }
+  .stick { width: 108px; height: 108px; }
+  .title-screen {
+    padding: 4px 16px 4px; gap: 6px; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .title-screen h1 { font-size: 26px; margin: 0; }
+  .emblem { width: 36px; height: 36px; font-size: 16px; border-width: 3px; }
+  .live-pill { margin-top: 2px; padding: 3px 10px; }
+  .play-now { height: 34px; font-size: 16px; margin: 2px 0 10px; width: min(340px, 68vw); position: relative; z-index: 3; }
+  .auth-row { margin-top: 8px; position: relative; width: min(420px, 92vw); z-index: 3; }
+  .google-btn, .guest-btn { height: 32px; }
+  .mp-btn { margin-top: 4px; }
+  .howto { margin-top: 2px; padding: 4px 8px; }
+  .howto-row { margin-top: 4px; }
   .howto-icon { width: 32px; height: 32px; }
   .howto-card span { font-size: 11px; }
   .chart { height: min(46vh, 220px); }
