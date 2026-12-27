@@ -15,6 +15,8 @@ class MemoryRedis:
         self.kv: dict[str, str] = {}
         self.expiry: dict[str, float] = {}
         self.zsets: dict[str, dict[str, float]] = defaultdict(dict)
+        self.sets: dict[str, set[str]] = defaultdict(set)
+        self.hashes: dict[str, dict[str, str]] = defaultdict(dict)
 
     def _purge(self, key: str) -> None:
         expires = self.expiry.get(key)
@@ -49,6 +51,42 @@ class MemoryRedis:
         items = sorted(self.zsets[key].items(), key=lambda item: item[1], reverse=True)
         stop = None if end < 0 else end + 1
         return items[start:stop]
+
+    def sadd(self, key: str, *members: str) -> int:
+        before = len(self.sets[key])
+        self.sets[key].update(str(member) for member in members)
+        return len(self.sets[key]) - before
+
+    def srem(self, key: str, *members: str) -> int:
+        removed = 0
+        for member in members:
+            if str(member) in self.sets[key]:
+                self.sets[key].remove(str(member))
+                removed += 1
+        return removed
+
+    def smembers(self, key: str) -> list[str]:
+        return sorted(self.sets[key])
+
+    def scard(self, key: str) -> int:
+        return len(self.sets[key])
+
+    def hset(self, key: str, field: str, value: str) -> None:
+        self.hashes[key][str(field)] = str(value)
+
+    def hdel(self, key: str, *fields: str) -> int:
+        removed = 0
+        for field in fields:
+            if str(field) in self.hashes[key]:
+                del self.hashes[key][str(field)]
+                removed += 1
+        return removed
+
+    def hgetall(self, key: str) -> dict[str, str]:
+        return dict(self.hashes[key])
+
+    def hlen(self, key: str) -> int:
+        return len(self.hashes[key])
 
 
 class UpstashRedis:
@@ -95,6 +133,37 @@ class UpstashRedis:
         for index in range(0, len(raw), 2):
             pairs.append((str(raw[index]), float(raw[index + 1])))
         return pairs
+
+    def sadd(self, key: str, *members: str) -> int:
+        return int(self._call("SADD", key, *members) or 0)
+
+    def srem(self, key: str, *members: str) -> int:
+        return int(self._call("SREM", key, *members) or 0)
+
+    def smembers(self, key: str) -> list[str]:
+        raw = self._call("SMEMBERS", key) or []
+        return [str(item) for item in raw]
+
+    def scard(self, key: str) -> int:
+        return int(self._call("SCARD", key) or 0)
+
+    def hset(self, key: str, field: str, value: str) -> None:
+        self._call("HSET", key, field, value)
+
+    def hdel(self, key: str, *fields: str) -> int:
+        return int(self._call("HDEL", key, *fields) or 0)
+
+    def hgetall(self, key: str) -> dict[str, str]:
+        raw = self._call("HGETALL", key) or []
+        if isinstance(raw, dict):
+            return {str(k): str(v) for k, v in raw.items()}
+        out: dict[str, str] = {}
+        for index in range(0, len(raw), 2):
+            out[str(raw[index])] = str(raw[index + 1])
+        return out
+
+    def hlen(self, key: str) -> int:
+        return int(self._call("HLEN", key) or 0)
 
 
 def build_redis() -> MemoryRedis | UpstashRedis:

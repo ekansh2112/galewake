@@ -39,6 +39,8 @@ export function applyHeartHit(hull: number, amount = 1): { hull: number; lostHea
   return { hull: next, lostHeart: next < hull, sunk: next <= 0 };
 }
 
+export { applyCannonHit } from "./damage";
+
 export function fortLabel(name: string, meters: number): string {
   return `⚔️ ${name}  ${Math.round(meters)}m`;
 }

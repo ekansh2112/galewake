@@ -1,11 +1,14 @@
 import { audio } from "../audio/audio";
 import { CONTROLS_PILL_MS } from "../core/constants";
-import { inviteUrl, normalizeRoom, randomRoomCode, sailorLabel } from "../core/rooms";
+import { onlineLabel, titleLiveLabel } from "../core/presence";
+import { inviteUrl, normalizeRoom, randomRoomCode } from "../core/rooms";
 import { boatPower, upgradeCost, upgradePreview } from "../core/upgrades";
 import { MODULE_META, UPGRADE_ORDER, type CaptainProfile, type ModuleId, type ScreenId } from "../core/types";
 import type { Game, HudState } from "../engine/Game";
-import { seaLink } from "../net/harbor";
+import { loadPlayerId } from "../net/api";
+import { harbor, seaLink } from "../net/harbor";
 import { radarBlipColor, radarHeadingRotation, radarOffset } from "../core/radar";
+import type { PerkId } from "../core/perks";
 
 const CONTROLS_KEY = "galewake.controlsSeen";
 
@@ -14,11 +17,15 @@ export class Overlay {
   profile: CaptainProfile;
   game: Game | null = null;
   screen: ScreenId = "title";
-  live = 142;
+  live = 1;
   multiplayerOpen = false;
   controlsOpen = false;
+  ranksOpen = false;
   controlsPillUntil = 0;
   roomDraft = seaLink.room;
+  googleReady = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+  harborError = "";
+  voyageRows: { handle: string; gold: number }[] = [];
 
   constructor(root: HTMLElement, profile: CaptainProfile | null) {
     this.root = root;
@@ -36,15 +43,20 @@ export class Overlay {
 
   setProfile(profile: CaptainProfile): void {
     this.profile = profile;
-    if (this.screen === "harbor" || this.screen === "title") this.render();
+    if (this.screen === "harbor" || this.screen === "title" || this.screen === "board") this.render();
   }
 
   setLive(live: number): void {
-    this.live = live > 0 ? live : 142;
+    this.live = Math.max(1, Math.floor(live || 1));
     const pill = this.root.querySelector("#live-pill");
-    if (pill) pill.textContent = `●  ${this.live} ${this.live === 1 ? "Sailor" : "Sailors"} Live`;
+    if (pill) pill.textContent = titleLiveLabel(this.live);
     const hudLive = this.root.querySelector("#mp-pill");
-    if (hudLive) hudLive.textContent = `● Live Sea · ${this.live} Online`;
+    if (hudLive) hudLive.textContent = `● ${onlineLabel(this.live)}`;
+  }
+
+  setError(message: string): void {
+    this.harborError = message;
+    this.showToast(message);
   }
 
   attach(game: Game): void {
@@ -68,10 +80,14 @@ export class Overlay {
   render(): void {
     this.root.innerHTML = "";
     if (this.screen === "title") this.root.append(this.title());
-    if (this.screen === "sail" || this.screen === "paused") this.root.append(this.sailHud());
+    if (this.screen === "board") this.root.append(this.contractBoard());
+    if (this.screen === "sail" || this.screen === "paused" || this.screen === "perks") this.root.append(this.sailHud());
+    if (this.screen === "paused") this.root.append(this.pauseOverlay());
+    if (this.screen === "perks") this.root.append(this.perkOverlay());
     if (this.screen === "harbor") this.root.append(this.harbor());
     if (this.screen === "map") this.root.append(this.map());
     if (this.screen === "sunk") this.root.append(this.sunk());
+    if (this.screen === "ranks" || this.ranksOpen) this.root.append(this.ranks());
     if (this.multiplayerOpen) this.root.append(this.multiplayerModal());
     if (this.controlsOpen) this.root.append(this.controlsOverlay());
     const toast = document.createElement("div");
@@ -113,10 +129,16 @@ export class Overlay {
     }
     const forts = this.root.querySelector("#forts-pill");
     if (forts) forts.textContent = `🏴 Forts Conquered  ${hud.fortsConquered}`;
-    const streak = this.root.querySelector("#streak-pill");
-    if (streak) {
-      streak.classList.toggle("hidden", hud.streakMult < 2);
-      streak.textContent = `${hud.streakMult}× STREAK`;
+    const harborPill = this.root.querySelector("#harbor-pill");
+    if (harborPill) harborPill.classList.toggle("hidden", !hud.nearHarbor);
+    const time = this.root.querySelector("#time-pill");
+    if (time) time.textContent = hud.timeLabel;
+    const perks = this.root.querySelector("#perk-row");
+    if (perks) perks.textContent = hud.perks.length ? hud.perks.join(" · ") : "";
+    const stick = this.root.querySelector("#stick-zone");
+    if (stick) {
+      const coarse = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900;
+      stick.classList.toggle("hidden", !coarse && !hud.usingTouch);
     }
     const region = this.root.querySelector("#region-toast");
     if (region) {
@@ -150,14 +172,17 @@ export class Overlay {
       <div class="title-sea"></div>
       <div class="emblem">✦</div>
       <h1>GALEWAKE</h1>
-      <div class="subtitle">OPEN-WORLD SEA RAIDS · MULTIPLAYER</div>
-      <div class="live-pill" id="live-pill">●  ${this.live} ${this.live === 1 ? "Sailor" : "Sailors"} Live</div>
+      <div class="subtitle">CURSED ARCHIPELAGO · BOUNTY RUNS</div>
+      <div class="live-pill" id="live-pill">${titleLiveLabel(this.live)}</div>
       <button class="play-now" id="play-now">PLAY NOW  ▶</button>
       <div class="auth-row">
-        <button class="google-btn" id="google-btn"><span>G</span> Continue with Google</button>
+        <button class="google-btn ${this.googleReady ? "" : "muted"}" id="google-btn"><span>G</span> ${
+          this.googleReady ? "Continue with Google" : "Google sign-in unavailable"
+        }</button>
         <button class="guest-btn" id="guest-btn">Play as Guest</button>
       </div>
       <button class="mp-btn" id="mp-open">🌐 MULTIPLAYER</button>
+      <button class="mp-btn" id="ranks-open">🏆 VOYAGE BOARD</button>
       <div class="howto">
         <div class="howto-title">HOW TO PLAY · 3 SECONDS</div>
         <div class="howto-row desktop-howto ${mobile ? "hidden" : ""}">
@@ -178,8 +203,41 @@ export class Overlay {
     `;
     wrap.querySelector("#play-now")?.addEventListener("click", () => this.emitPlay("guest"));
     wrap.querySelector("#guest-btn")?.addEventListener("click", () => this.emitPlay("guest"));
-    wrap.querySelector("#google-btn")?.addEventListener("click", () => this.emitPlay("google"));
+    wrap.querySelector("#google-btn")?.addEventListener("click", () => {
+      if (!this.googleReady) {
+        this.showToast("Google sign-in is not configured. Playing as guest.");
+        this.emitPlay("guest");
+        return;
+      }
+      this.emitPlay("google");
+    });
     wrap.querySelector("#mp-open")?.addEventListener("click", () => this.openMultiplayer());
+    wrap.querySelector("#ranks-open")?.addEventListener("click", () => {
+      this.ranksOpen = true;
+      this.render();
+    });
+    return wrap;
+  }
+
+  private contractBoard(): HTMLElement {
+    const wrap = el("div", "screen harbor-screen");
+    wrap.id = "contract-board";
+    const contracts = this.game?.getHud().contracts ?? [];
+    wrap.innerHTML = `
+      <div class="harbor-hero">
+        <div class="safe-badge">● HARBOR BOARD · PICK A CONTRACT</div>
+        <div class="pill gold harbor-gold">🪙 ${this.profile.bankedGold.toLocaleString()} g</div>
+      </div>
+      <div class="contract-grid" id="contract-grid"></div>
+    `;
+    const grid = wrap.querySelector("#contract-grid")!;
+    for (const contract of contracts) {
+      const card = el("button", "contract-card");
+      card.id = `contract-${contract.kind}`;
+      card.innerHTML = `<b>${contract.icon} ${contract.title}</b><span>${contract.targetName} · ${contract.regionName}</span><em>${contract.reward} g</em>`;
+      card.addEventListener("click", () => this.game?.chooseContract(contract.id));
+      grid.append(card);
+    }
     return wrap;
   }
 
@@ -190,22 +248,25 @@ export class Overlay {
       <div class="hud-top">
         <div class="pill hearts" id="hearts"></div>
         <div class="pill shield hidden" id="shield-pill">3s SHIELD</div>
-        <div class="pill objective" id="objective">⚔️ Redwake Fort</div>
+        <div class="pill objective" id="objective">⚓ Contract</div>
         <div class="hud-tools">
           <button class="icon-btn" id="controls-btn" title="Controls">?</button>
-          <button class="mp-pill" id="mp-pill">● Live Sea · ${this.live} Online</button>
+          <button class="mp-pill" id="mp-pill">● ${onlineLabel(this.live)}</button>
           <button class="icon-btn" id="mute-btn">🔊</button>
           <button class="icon-btn" id="pause-btn">❚❚</button>
         </div>
         <canvas id="radar" width="92" height="92"></canvas>
       </div>
-      <div class="gold-row">
-        <div class="pill gold" title="Banked gold is permanent. Sinking drops only Carried gold."><span>🏦 BANKED (Safe)</span> <b id="banked-gold">0</b></div>
-        <div class="pill gold dim" title="Banked gold is permanent. Sinking drops only Carried gold."><span>💰 CARRIED (At Risk)</span> <b id="unbanked-gold">+0</b></div>
+      <div class="hud-left-stack">
+        <div class="gold-row">
+          <div class="pill gold"><span>🏦 BANKED (Safe)</span> <b id="banked-gold">0</b></div>
+          <div class="pill gold dim"><span>💰 CARRIED (At Risk)</span> <b id="unbanked-gold">+0</b></div>
+        </div>
+        <div class="pill harbor-pill hidden" id="harbor-pill">⚓ SAFE HARBOR</div>
+        <div class="pill forts-pill" id="forts-pill">🏴 Forts Conquered  0</div>
+        <div class="pill time-pill" id="time-pill">Sunlit Day · 1.0× gold</div>
+        <div class="perk-row" id="perk-row"></div>
       </div>
-      <div class="pill harbor-pill">⚓ SAFE HARBOR</div>
-      <div class="pill forts-pill" id="forts-pill">🏴 Forts Conquered  0</div>
-      <div class="pill streak-pill hidden" id="streak-pill">2× STREAK</div>
       <div class="combat-feed hidden" id="combat-feed"></div>
       <div class="region-toast hidden" id="region-toast"></div>
       <div class="conquer-banner hidden" id="conquer-banner"></div>
@@ -214,13 +275,13 @@ export class Overlay {
         <span>Steer · Aim & Fire · Dash / Dock</span>
         <button id="controls-dismiss">✕</button>
       </div>
-      <div class="stick-zone" id="stick-zone"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
+      <div class="stick-zone floating" id="stick-zone"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
       <div class="actions">
         <button class="map-btn" id="map-btn">MAP</button>
         <button class="dash-btn" id="dash-btn">DASH</button>
         <button class="fire-btn" id="fire-btn">FIRE</button>
       </div>
-      <button class="dock-btn hidden" id="dock-btn">⚓ DOCK AT PORT <small>TAP</small></button>
+      <button class="dock-btn hidden" id="dock-btn">⚓ DOCK / EXTRACT <small>TAP</small></button>
     `;
     wrap.querySelector("#mute-btn")?.addEventListener("click", () => {
       audio.play("click");
@@ -245,6 +306,42 @@ export class Overlay {
     return wrap;
   }
 
+  private pauseOverlay(): HTMLElement {
+    const wrap = el("div", "modal-layer");
+    wrap.id = "pause-overlay";
+    wrap.innerHTML = `
+      <div class="mp-card">
+        <h2>Paused</h2>
+        <button class="sail-out" id="resume-btn">Resume</button>
+        <button class="visit-yard" id="pause-controls">Controls</button>
+        <button class="visit-yard" id="pause-harbor">Return to Harbor</button>
+      </div>
+    `;
+    wrap.querySelector("#resume-btn")?.addEventListener("click", () => this.game?.resume());
+    wrap.querySelector("#pause-controls")?.addEventListener("click", () => {
+      this.controlsOpen = true;
+      this.render();
+    });
+    wrap.querySelector("#pause-harbor")?.addEventListener("click", () => this.game?.returnToHarbor());
+    return wrap;
+  }
+
+  private perkOverlay(): HTMLElement {
+    const wrap = el("div", "modal-layer");
+    wrap.id = "perk-draft";
+    const cards = this.game?.getHud().perkDraft ?? [];
+    wrap.innerHTML = `<div class="perk-draft-card"><h2>Choose 1 of 3 Run Perks</h2><div class="perk-grid" id="perk-grid"></div></div>`;
+    const grid = wrap.querySelector("#perk-grid")!;
+    for (const perk of cards) {
+      const btn = el("button", "perk-card");
+      btn.dataset.perk = perk.id;
+      btn.innerHTML = `<b>${perk.icon} ${perk.name}</b><span>${perk.blurb}</span>`;
+      btn.addEventListener("click", () => this.game?.pickPerk(perk.id as PerkId));
+      grid.append(btn);
+    }
+    return wrap;
+  }
+
   private harbor(): HTMLElement {
     const wrap = el("div", "screen harbor-screen");
     wrap.id = "harbor-sheet";
@@ -255,8 +352,8 @@ export class Overlay {
         <div class="pill gold harbor-gold">🪙 ${this.profile.bankedGold.toLocaleString()} g</div>
         <div class="ship-card">
           <b>SLOOP MK II · POWER ${power}</b>
-          <span>Isolated dock · Leaving grants 3s shield</span>
-          <span class="gold-help">Banked gold is permanent. Sinking drops only Carried gold.</span>
+          <span>Dock or extract at a buoy · Leaving grants 3s shield</span>
+          ${this.harborError ? `<span class="gold-help">${this.harborError}</span>` : ""}
         </div>
       </div>
       <div class="cargo-banner">
@@ -268,11 +365,17 @@ export class Overlay {
       </div>
       <div class="yard-head"><span>SHIPYARD UPGRADES</span><em>Before → After</em></div>
       <div class="upgrade-grid" id="upgrade-grid"></div>
-      <button class="sail-out" id="sail-out">⚓ SAIL OUT TO OPEN SEA<br><small>Starts with 3s Spawn Shield · Controls auto-ready</small></button>
+      <div class="contract-grid compact" id="harbor-contracts"></div>
+      <button class="sail-out" id="sail-out">⚓ SAIL OUT<br><small>World progress stays · 3s Spawn Shield</small></button>
     `;
     const grid = wrap.querySelector("#upgrade-grid")!;
-    for (const module of UPGRADE_ORDER) {
-      grid.append(this.upgradeCard(module));
+    for (const module of UPGRADE_ORDER) grid.append(this.upgradeCard(module));
+    const board = wrap.querySelector("#harbor-contracts")!;
+    for (const contract of this.game?.getHud().contracts ?? []) {
+      const card = el("button", "contract-card");
+      card.innerHTML = `<b>${contract.icon} ${contract.title}</b><span>${contract.reward} g · ${contract.regionName}</span>`;
+      card.addEventListener("click", () => this.game?.chooseContract(contract.id));
+      board.append(card);
     }
     wrap.querySelector("#bank-all")?.addEventListener("click", () => {
       audio.play("click");
@@ -299,7 +402,6 @@ export class Overlay {
     card.innerHTML = `
       <div class="upgrade-title">${meta.icon} ${meta.title} <span>LV ${level}→${next}</span></div>
       <div class="upgrade-stats">${preview.fromLabel} → <b>${preview.toLabel}</b></div>
-      <div class="stat-bar"><i style="width:${Math.min(100, (preview.fromValue / Math.max(preview.toValue, 1)) * 100)}%"></i><em style="width:${Math.min(100, (preview.toValue / (preview.toValue + 8)) * 100)}%"></em></div>
       <button class="${locked || maxed ? "locked" : ""}">${maxed ? "MAXED" : locked ? `LOCKED · ${cost} g` : `UPGRADE · ${cost} g`}</button>
     `;
     card.querySelector("button")?.addEventListener("click", () => {
@@ -313,26 +415,22 @@ export class Overlay {
   private map(): HTMLElement {
     const wrap = el("div", "screen map-screen");
     wrap.id = "sea-chart";
-    const hud = this.game?.getHud();
     wrap.innerHTML = `
       <div class="map-head">
         <div>
-          <h2>INFINITE SEA CHART</h2>
-          <p>Procedural Open World · No Hard Walls</p>
+          <h2>CURSED ARCHIPELAGO</h2>
+          <p>Five handcrafted seas · Extraction buoys bank gold</p>
         </div>
         <button class="icon-btn" id="map-close">✕</button>
       </div>
       <div class="chart" id="chart">
-        <div class="chart-edge">↑ ENDLESS NORTH SEAS</div>
         <canvas id="chart-canvas"></canvas>
-        <div class="chart-sector">SECTOR (${Math.round((hud?.x ?? 0) / 148)}, ${Math.round((hud?.y ?? 0) / 148)}) · ZOOM 1.2×</div>
       </div>
       <div class="map-legend">
         <span><i class="you"></i> You</span>
         <span><i class="harbor"></i> Safe Harbor</span>
-        <span><i class="fort"></i> Enemy Fort</span>
+        <span><i class="fort"></i> Fort</span>
         <span><i class="conquered"></i> Conquered</span>
-        <span><i class="rival"></i> Rivals</span>
       </div>
       <div class="waypoint-card" id="waypoint-card"></div>
     `;
@@ -345,26 +443,14 @@ export class Overlay {
     const wrap = el("div", "screen sunk-screen");
     wrap.id = "sunk-sheet";
     const hud = this.game?.getHud();
-    const lost = hud?.sunkLost ?? 0;
-    const elapsed = hud?.runMs ?? 0;
-    const mins = Math.floor(elapsed / 60000);
-    const secs = Math.floor((elapsed % 60000) / 1000);
     wrap.innerHTML = `
       <div class="sunk-hero"></div>
       <div class="sunk-card">
-        <div class="sunk-icon">⛵</div>
         <h2>SHIP SUNK</h2>
         <p>BACK AT SAFE HARBOR</p>
-        <div class="shield-ready">3s SPAWN SHIELD READY</div>
         <div class="sunk-split">
-          <div class="safe"><b>BANKED GOLD SAFE</b><strong>🪙 ${this.profile.bankedGold.toLocaleString()} g (100% kept)</strong><span>Always protected</span></div>
-          <div class="lost"><b>CARRIED GOLD LOST</b><strong>🪙 -${lost} g (dropped at sea)</strong><span>Only cargo on board</span></div>
-        </div>
-        <p class="sunk-help">Dock at Safe Harbor anytime to bank your carried gold permanently.</p>
-        <div class="sunk-stats">
-          <span>⚔ ${hud?.fortsRaided ?? 0} Forts Raided</span>
-          <span>☠ ${hud?.rivalsSunk ?? 0} Rival Sunk</span>
-          <span>⏱ ${mins}m ${String(secs).padStart(2, "0")}s</span>
+          <div class="safe"><b>BANKED GOLD SAFE</b><strong>🪙 ${this.profile.bankedGold.toLocaleString()} g (100% kept)</strong></div>
+          <div class="lost"><b>CARRIED GOLD LOST</b><strong>🪙 -${hud?.sunkLost ?? 0} g (dropped at sea)</strong></div>
         </div>
         <button class="sail-again" id="sail-again">⚓ SAIL AGAIN (3s SHIELD)</button>
         <button class="visit-yard" id="visit-yard">UPGRADE AT SHIPYARD</button>
@@ -375,11 +461,39 @@ export class Overlay {
     return wrap;
   }
 
+  private ranks(): HTMLElement {
+    const wrap = el("div", "modal-layer");
+    wrap.id = "ranks-modal";
+    const rows = this.voyageRows;
+    wrap.innerHTML = `
+      <div class="mp-card">
+        <div class="mp-head"><h2>Voyage Leaderboard</h2><button class="icon-btn" id="ranks-close">✕</button></div>
+        <p>Real banked voyages only. Empty until captains bank gold.</p>
+        <div id="voyage-rows">${
+          rows.length
+            ? rows.map((row) => `<div class="sailor-row">${row.handle} · ${row.gold} g</div>`).join("")
+            : `<div class="sailor-row">No banked voyages yet.</div>`
+        }</div>
+        <label><input type="checkbox" id="ghost-toggle" ${this.game?.showGhosts ? "checked" : ""}/> Show ghost trails</label>
+      </div>
+    `;
+    wrap.querySelector("#ranks-close")?.addEventListener("click", () => {
+      this.ranksOpen = false;
+      if (this.screen === "ranks") this.game?.showTitle();
+      else this.render();
+    });
+    wrap.querySelector("#ghost-toggle")?.addEventListener("change", (event) => {
+      if (this.game) this.game.showGhosts = (event.target as HTMLInputElement).checked;
+    });
+    return wrap;
+  }
+
   private multiplayerModal(): HTMLElement {
     const wrap = el("div", "modal-layer");
     wrap.id = "mp-modal";
-    const others = seaLink.sailors.filter((s) => s.handle !== this.profile.handle);
-    const npcCount = this.game?.debug().nearby.npcs ?? 0;
+    const myId = loadPlayerId();
+    const others = seaLink.sailors.filter((s) => (myId ? s.id !== myId : s.handle !== this.profile.handle));
+    const empty = others.length === 0;
     wrap.innerHTML = `
       <div class="mp-card">
         <div class="mp-head">
@@ -396,9 +510,9 @@ export class Overlay {
         <button class="copy-invite" id="copy-invite">Copy Invite Link</button>
         <div class="mp-sailors">
           <b>Online Sailors</b>
-          <div class="sailor-row you">${this.profile.handle || "@sailor"} · You</div>
+          <div class="sailor-row you">${this.profile.handle ? `${this.profile.handle} · You` : "You"}</div>
           ${others.map((s) => `<div class="sailor-row">${s.handle}</div>`).join("")}
-          ${Array.from({ length: Math.max(1, Math.min(4, npcCount)) }, (_, i) => `<div class="sailor-row bot">${sailorLabel(`Raider ${i + 1}`, true)}</div>`).join("")}
+          ${empty ? `<div class="sailor-row empty-sea">Only you in this sea — share your invite link to sail with friends.</div>` : ""}
         </div>
       </div>
     `;
@@ -436,16 +550,13 @@ export class Overlay {
   private controlsOverlay(): HTMLElement {
     const wrap = el("div", "modal-layer");
     wrap.id = "controls-overlay";
-    const mobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900;
     wrap.innerHTML = `
       <div class="mp-card">
         <div class="mp-head"><h2>? Controls</h2><button class="icon-btn" id="controls-close">✕</button></div>
         <div class="controls-grid">
-          <div><b>Steer</b><span>${mobile ? "Left Thumbstick" : "WASD / Arrows"}</span></div>
-          <div><b>Aim & Fire</b><span>${mobile ? "FIRE button" : "Mouse + Click / Space"}</span></div>
-          <div><b>Dash</b><span>${mobile ? "DASH" : "Shift"} · 3.5s cooldown</span></div>
-          <div><b>Dock</b><span>${mobile ? "DOCK AT PORT" : "E"} inside Safe Harbor</span></div>
-          <div><b>Map</b><span>${mobile ? "MAP" : "M"} Sea Chart</span></div>
+          <div><b>Steer</b><span>WASD / Thumbstick</span></div>
+          <div><b>Aim & Fire</b><span>Mouse + Click / FIRE</span></div>
+          <div><b>Pause</b><span>Esc or Pause</span></div>
         </div>
       </div>
     `;
@@ -464,13 +575,12 @@ export class Overlay {
   private bindStick(wrap: HTMLElement): void {
     const zone = wrap.querySelector("#stick-zone") as HTMLElement | null;
     const knob = wrap.querySelector("#knob") as HTMLElement | null;
-    if (!zone || !knob) return;
+    const stick = wrap.querySelector("#stick") as HTMLElement | null;
+    if (!zone || !knob || !stick) return;
+    let origin = { x: 0, y: 0 };
     const set = (event: PointerEvent, active: boolean) => {
-      const rect = zone.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      let dx = event.clientX - cx;
-      let dy = event.clientY - cy;
+      let dx = event.clientX - origin.x;
+      let dy = event.clientY - origin.y;
       const max = 46;
       const mag = Math.hypot(dx, dy) || 1;
       if (mag > max) {
@@ -481,7 +591,11 @@ export class Overlay {
       this.game?.setStick(dx / max, dy / max, active);
     };
     zone.addEventListener("pointerdown", (event) => {
+      this.game?.setPointerMode(event.pointerType === "touch");
       zone.setPointerCapture(event.pointerId);
+      origin = { x: event.clientX, y: event.clientY };
+      stick.style.left = `${event.clientX - zone.getBoundingClientRect().left - 64}px`;
+      stick.style.top = `${event.clientY - zone.getBoundingClientRect().top - 64}px`;
       set(event, true);
     });
     zone.addEventListener("pointermove", (event) => {
@@ -507,17 +621,12 @@ export class Overlay {
     ctx.beginPath();
     ctx.arc(46, 46, 44, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = "rgba(148,163,184,0.5)";
-    ctx.stroke();
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "bold 9px Outfit, sans-serif";
-    ctx.fillText("N", 43, 12);
     for (const blip of hud.radar) {
-      const offset = radarOffset({ x: hud.x, y: hud.y }, blip, 0.18);
+      const offset = radarOffset({ x: hud.x, y: hud.y }, blip, 0.12);
       if (Math.hypot(offset.x, offset.y) > 38) continue;
-      ctx.fillStyle = radarBlipColor(blip.kind);
+      ctx.fillStyle = blip.kind === "waypoint" ? "#fde68a" : radarBlipColor(blip.kind);
       ctx.beginPath();
-      ctx.arc(46 + offset.x, 46 + offset.y, blip.kind === "fort" || blip.kind === "conquered" ? 4 : 3, 0, Math.PI * 2);
+      ctx.arc(46 + offset.x, 46 + offset.y, 3, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.save();
@@ -544,109 +653,73 @@ export class Overlay {
     if (!ctx) return;
     ctx.fillStyle = "#0b3a4d";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = "rgba(125,211,252,0.18)";
-    for (let x = 0; x < canvas.width; x += 36) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, canvas.height);
-      ctx.stroke();
-    }
-    for (let y = 0; y < canvas.height; y += 36) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(canvas.width, y);
-      ctx.stroke();
-    }
-    const scale = Math.min(canvas.width, canvas.height) / 520;
-    const ox = canvas.width / 2 - hud.x * scale;
-    const oy = canvas.height / 2 - hud.y * scale;
-    const plot = (x: number, y: number) => ({ x: ox + x * scale, y: oy + y * scale });
-    const placed: { x: number; y: number; w: number; h: number }[] = [];
-    const label = (text: string, x: number, y: number, color: string) => {
-      ctx.font = "12px Outfit, sans-serif";
-      const w = ctx.measureText(text).width;
-      const spots = [
-        [x + 12, y - 8],
-        [x + 12, y + 16],
-        [x - w - 12, y - 8],
-        [x - w / 2, y + 22],
-        [x - w / 2, y - 16],
-      ];
-      for (const spot of spots) {
-        const lx = spot[0] ?? 0;
-        const ly = spot[1] ?? 0;
-        const rect = { x: lx, y: ly - 12, w, h: 14 };
-        if (rect.x < 8 || rect.y < 28 || rect.x + w > canvas.width - 8 || rect.y + rect.h > canvas.height - 26) continue;
-        if (placed.some((other) => rect.x < other.x + other.w + 6 && rect.x + rect.w + 6 > other.x && rect.y < other.y + other.h + 4 && rect.y + rect.h + 4 > other.y)) continue;
-        placed.push(rect);
-        ctx.fillStyle = color;
-        ctx.fillText(text, lx, ly);
-        return;
-      }
-    };
+    const scale = Math.min(canvas.width, canvas.height) / 2400;
+    const cx = hud.mapCenter.x;
+    const cy = hud.mapCenter.y;
+    const plot = (x: number, y: number) => ({
+      x: canvas.width / 2 + (x - cx) * scale,
+      y: canvas.height / 2 + (y - cy) * scale,
+    });
     const harbor = plot(0, 0);
     ctx.fillStyle = "#34d399";
     ctx.beginPath();
-    ctx.arc(harbor.x, harbor.y, 10, 0, Math.PI * 2);
+    ctx.arc(harbor.x, harbor.y, 8, 0, Math.PI * 2);
     ctx.fill();
-    label("Safe Harbor", harbor.x, harbor.y, "#d1fae5");
-    const you = plot(hud.x, hud.y);
-    label("YOU", you.x, you.y, "#e0f2fe");
-    let selected = hud.chart.forts.find((fort) => !fort.captured) ?? hud.chart.forts[0];
-    const forts = [...hud.chart.forts].sort(
-      (a, b) => Math.hypot(a.x - hud.x, a.y - hud.y) - Math.hypot(b.x - hud.x, b.y - hud.y),
-    );
-    for (const fort of forts) {
+    for (const mark of hud.chart.landmarks) {
+      const p = plot(mark.x, mark.y);
+      ctx.fillStyle = mark.kind === "buoy" ? "#f5b73b" : "#67e8f9";
+      ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+    }
+    let selected = hud.chart.forts[0];
+    for (const fort of hud.chart.forts) {
       const p = plot(fort.x, fort.y);
-      if (p.x < -20 || p.y < -20 || p.x > canvas.width + 20 || p.y > canvas.height + 20) continue;
       ctx.fillStyle = fort.captured ? "#2dd4bf" : "#ef4444";
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
       ctx.fill();
-      label(`${fort.name} ${"★".repeat(fort.stars)}${fort.captured ? " · CONQUERED" : ""}`, p.x, p.y, fort.captured ? "#99f6e4" : "#fecaca");
-      if (!selected || (!fort.captured && Math.hypot(fort.x - hud.x, fort.y - hud.y) < Math.hypot(selected.x - hud.x, selected.y - hud.y))) {
+      ctx.fillStyle = "#fde68a";
+      ctx.font = "12px Outfit, sans-serif";
+      ctx.fillText(`${fort.name} · ${fort.vaultGold}g`, p.x + 10, p.y);
+      if (!selected || Math.hypot(fort.x - hud.x, fort.y - hud.y) < Math.hypot(selected.x - hud.x, selected.y - hud.y)) {
         selected = fort;
       }
     }
-    for (const rival of hud.chart.rivals) {
-      const p = plot(rival.x, rival.y);
-      ctx.fillStyle = "#fb7185";
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.save();
-    ctx.translate(you.x, you.y);
-    ctx.rotate(radarHeadingRotation(hud.heading));
+    const you = plot(hud.x, hud.y);
     ctx.fillStyle = "#38bdf8";
     ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(6, 6);
-    ctx.lineTo(-6, 6);
-    ctx.closePath();
+    ctx.moveTo(you.x, you.y - 8);
+    ctx.lineTo(you.x + 6, you.y + 6);
+    ctx.lineTo(you.x - 6, you.y + 6);
     ctx.fill();
-    ctx.restore();
+    canvas.onclick = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = cx + (event.clientX - rect.left - canvas.width / 2) / scale;
+      const y = cy + (event.clientY - rect.top - canvas.height / 2) / scale;
+      const fort = hud.chart.forts.find((item) => Math.hypot(item.x - x, item.y - y) < 40);
+      const mark = hud.chart.landmarks.find((item) => Math.hypot(item.x - x, item.y - y) < 40);
+      if (fort) this.game?.setWaypoint(fort.x, fort.y, fort.name);
+      else if (mark) this.game?.setWaypoint(mark.x, mark.y, mark.name);
+    };
     if (selected) {
-      ctx.strokeStyle = "#f5b73b";
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath();
-      ctx.moveTo(you.x, you.y);
-      const dest = plot(selected.x, selected.y);
-      ctx.lineTo(dest.x, dest.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
       const card = this.root.querySelector("#waypoint-card");
       const dist = Math.round(Math.hypot(selected.x - hud.x, selected.y - hud.y));
       if (card) {
         card.innerHTML = `
           <div>
-            <b>${selected.name} ${"★".repeat(selected.stars)}</b>
-            <span>${dist}m · ${selected.stars} Cannon Towers · ${selected.captured ? "Conquered" : "Live Raid"}</span>
+            <b>${selected.name}</b>
+            <span>${dist}m · ${selected.captured ? "Conquered" : "Raid"} · ${selected.vaultGold} g</span>
           </div>
-          <em>~${selected.vaultGold} g</em>
+          <em>${selected.vaultGold} g</em>
           <button id="set-waypoint">SET WAYPOINT</button>
           <button id="recenter">RECENTER</button>
         `;
+        card.querySelector("#set-waypoint")?.addEventListener("click", () => {
+          this.game?.setWaypoint(selected!.x, selected!.y, selected!.name);
+        });
+        card.querySelector("#recenter")?.addEventListener("click", () => {
+          this.game?.recenterMap();
+          this.drawChart();
+        });
       }
     }
   }
@@ -659,7 +732,7 @@ export class Overlay {
       .join("");
   }
 
-  private showToast(message: string): void {
+  showToast(message: string): void {
     const toast = this.root.querySelector("#toast");
     if (!toast) return;
     toast.textContent = message;
@@ -679,3 +752,5 @@ function el(tag: string, className: string): HTMLElement {
   node.className = className;
   return node;
 }
+
+void harbor;

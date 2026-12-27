@@ -1,7 +1,10 @@
 export const CHUNK_SIZE = 148;
 export const STREAM_RADIUS = 3;
+export const WORLD_HALF = 1200;
 export const HARBOR_RADIUS = 72;
 export const HARBOR_DOCK_RADIUS = 86;
+export const HARBOR_NEAR_RADIUS = 118;
+export const BUOY_DOCK_RADIUS = 42;
 export const SPAWN_SHIELD_MS = 3000;
 export const COLLISION_IFRAMES_MS = 1500;
 export const DASH_COOLDOWN_MS = 3500;
@@ -25,3 +28,5 @@ export const SPAWN_OFFSET = 98;
 export const DENSITY_LOOKAHEAD_SEC = 5;
 export const CONTROLS_PILL_MS = 6000;
 export const STREAK_WINDOW_MS = 8000;
+export const DAY_MS = 150_000;
+export const DUSK_MS = 300_000;

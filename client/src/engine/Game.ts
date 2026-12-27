@@ -1,5 +1,15 @@
 import * as THREE from "three";
 import { audio } from "../audio/audio";
+import {
+  buildArchipelago,
+  clampToWorld,
+  regionAt,
+  regionPalette,
+  spawnPoint,
+  type ArchipelagoWorld,
+  type NpcRole,
+  type RegionId,
+} from "../core/archipelago";
 import { biomeAt, biomeNameAt } from "../core/biomes";
 import {
   afterVolley,
@@ -15,6 +25,7 @@ import {
   type FireCycle,
 } from "../core/cadence";
 import {
+  BUOY_DOCK_RADIUS,
   DASH_COOLDOWN_MS,
   DASH_DURATION_MS,
   DASH_IFRAMES_MS,
@@ -22,45 +33,84 @@ import {
   FIRE_COOLDOWN_MS,
   FORT_FIRE_RANGE,
   HARBOR_DOCK_RADIUS,
+  HARBOR_NEAR_RADIUS,
   KNOT_TO_SPEED,
   PLAYER_RADIUS,
   RAIDER_FIRE_RANGE,
   SAIL_ACCEL,
   SHOT_LIFE,
   SHOT_SPEED,
-  STREAM_RADIUS,
   STREAK_WINDOW_MS,
   TURN_RATE,
 } from "../core/constants";
+import {
+  contractObjective,
+  harborContracts,
+  noteBounty,
+  noteRelic,
+  noteSiege,
+  startContract,
+  type ContractDef,
+  type ContractProgress,
+} from "../core/contracts";
+import { applyCannonHit, applyHeartHit } from "../core/damage";
+import { applyGoldMultiplier, timeOfDay } from "../core/daynight";
 import { desktopAim, mobileAim, symmetricVolley } from "../core/aiming";
-import { chunkCoord, chunksAround, collectNearby, generateChunk, spawnPoint, starterFort } from "../core/chunks";
 import { flashing, resolveObstacleHit, type Obstacle } from "../core/collision";
 import { dashCooldownRatio, dashReady, headingFromInput, steerToward, streakMultiplier } from "../core/combat";
 import { inHarborRing, tryDock } from "../core/docking";
 import { addGold, bankRun, createRun, sinkRun } from "../core/economy";
-import { CONQUER_GOLD, conquerFort, conquerToast } from "../core/forts";
+import { conquerFort, conquerToast, fortReward } from "../core/forts";
 import { canCollect, magnetPull, pickupRadius, snapRadius } from "../core/loot";
+import {
+  applyPerk,
+  chainSlow,
+  dashCooldownMs,
+  draftPerks,
+  emptyPerks,
+  hasPerk,
+  pickupBonus,
+  sailMultiplier,
+  volleyCount,
+  type PerkDef,
+  type PerkId,
+  type RunPerks,
+} from "../core/perks";
 import { seasonFromDate } from "../core/season";
 import { canTakeDamage, grantSpawnShield, spawnShieldActive, spawnShieldRemaining } from "../core/shield";
-import type { CaptainProfile, FortProp, IslandProp, LootProp, NpcProp, RunState, ScreenId } from "../core/types";
+import type { CaptainProfile, FortProp, IslandProp, LootProp, RunState, ScreenId } from "../core/types";
 import { cannonStats, magnetStats, sailStats } from "../core/upgrades";
+import {
+  emptyVoyageMemory,
+  rememberCollected,
+  rememberConquered,
+  rememberSunk,
+  type VoyageMemory,
+} from "../core/voyage";
 import { seaLink } from "../net/harbor";
+import { loadPlayerId } from "../net/api";
 import {
   ModelBank,
   brightenSails,
   flashWhite,
   makeAimLine,
+  makeBuoy,
+  makeCurrentRibbon,
   makeEnemyShot,
   makeFort,
   makeHarbor,
   makeIsland,
+  makeKeg,
   makeLabelSprite,
+  makeMortarTarget,
   makeOceanMaterial,
   makePlayerShot,
   makeShieldRing,
   makeSplashBurst,
   makeTelegraph,
+  makeVolcano,
   makeWake,
+  makeWreckRibs,
   tintShip,
 } from "./models";
 
@@ -81,9 +131,11 @@ export interface HudState {
   shieldMs: number;
   iframe: boolean;
   dockReady: boolean;
+  nearHarbor: boolean;
   dashRatio: number;
   muted: boolean;
   paused: boolean;
+  usingTouch: boolean;
   objective: string;
   fortName: string;
   fortDist: number;
@@ -104,12 +156,21 @@ export interface HudState {
   conquerToast: string;
   fortsConquered: number;
   pickupRange: number;
+  timeLabel: string;
+  goldMult: number;
+  perks: PerkId[];
+  perkDraft: PerkDef[];
+  contracts: ContractDef[];
+  activeContract: ContractProgress | null;
+  waypoint: { x: number; y: number; name: string } | null;
+  mapCenter: { x: number; y: number };
   floaters: { text: string; sx: number; sy: number; color: string }[];
   radar: { x: number; y: number; kind: string }[];
   chart: {
     forts: (FortProp & { captured?: boolean })[];
     rivals: { x: number; y: number }[];
     loot: { x: number; y: number }[];
+    landmarks: { x: number; y: number; name: string; kind: string }[];
   };
 }
 
@@ -123,18 +184,36 @@ interface Shot {
   life: number;
   mesh: THREE.Object3D;
   trail?: THREE.Mesh;
+  mortar?: boolean;
+  tx?: number;
+  ty?: number;
 }
 
-interface LiveNpc extends NpcProp {
+interface LiveNpc {
+  id: string;
+  name: string;
+  role: NpcRole;
+  kind: "raider" | "merchant";
+  region: RegionId;
+  x: number;
+  y: number;
+  heading: number;
+  hp: number;
   maxHp: number;
+  gold: number;
+  bounty: boolean;
   alive: boolean;
+  slowUntil: number;
   mesh: THREE.Object3D;
   cycle: FireCycle;
   flashUntil: number;
   lastFireAt: number;
+  homeX: number;
+  homeY: number;
 }
 
 interface LiveFort extends FortProp {
+  region: RegionId;
   captured: boolean;
   mesh: THREE.Group;
   cycle: FireCycle;
@@ -145,11 +224,21 @@ interface LiveFort extends FortProp {
 
 interface LiveLoot extends LootProp {
   taken: boolean;
+  region?: RegionId;
   mesh: THREE.Object3D;
 }
 
 interface LiveIsle extends IslandProp {
   mesh: THREE.Object3D;
+}
+
+interface LiveKeg {
+  id: string;
+  fortId: string;
+  x: number;
+  y: number;
+  alive: boolean;
+  mesh: THREE.Mesh;
 }
 
 interface Burst {
@@ -164,7 +253,7 @@ export class Game {
   screen: ScreenId = "title";
   onHud: ((hud: HudState) => void) | null = null;
   onScreen: ((screen: ScreenId) => void) | null = null;
-  onBank: ((amount: number, profile: CaptainProfile) => void) | null = null;
+  onBank: ((amount: number, profile: CaptainProfile, stats: BankStats) => void) | null = null;
   onSink: ((lost: number, profile: CaptainProfile) => void) | null = null;
   onToast: ((message: string) => void) | null = null;
 
@@ -186,7 +275,7 @@ export class Game {
   private pointer = { x: 0, y: 0, down: false };
   private stick = { x: 0, y: 0, active: false };
   private mouseWorld = { x: 40, y: 0 };
-  private usingTouch = false;
+  usingTouch = false;
   private player = { x: 0, y: 108, heading: 0, vx: 0, vy: 0 };
   private aim = 0;
   private shieldUntil = 0;
@@ -199,14 +288,17 @@ export class Game {
   private damageText = "";
   private damageUntil = 0;
   private sunkLost = 0;
-  private loaded = new Set<string>();
+  private world: ArchipelagoWorld = buildArchipelago();
+  private worldReady = false;
   private isles = new Map<string, LiveIsle>();
   private forts = new Map<string, LiveFort>();
   private loot = new Map<string, LiveLoot>();
   private npcs = new Map<string, LiveNpc>();
+  private kegs = new Map<string, LiveKeg>();
   private shots: Shot[] = [];
   private remote = new Map<string, THREE.Object3D>();
   private telegraphs: THREE.Mesh[] = [];
+  private mortarMarks: THREE.Mesh[] = [];
   private bursts: Burst[] = [];
   private floaters: Floater[] = [];
   private lastHud = 0;
@@ -215,7 +307,7 @@ export class Game {
   private shakeAmp = 0;
   private streak = 0;
   private streakUntil = 0;
-  private biomeName = "Sunlit Shoals";
+  private biomeName = "Sunlit Shallows";
   private regionToast = "";
   private regionUntil = 0;
   private conquerBanner = "";
@@ -225,6 +317,24 @@ export class Game {
   private lastTelegraphDuration = 0;
   private lastVolleyGap = 0;
   private lastReloadMs = 0;
+  private perks: RunPerks = emptyPerks();
+  private perkDraft: PerkDef[] = [];
+  private contract: ContractProgress | null = null;
+  private offered = harborContracts();
+  private waypoint: { x: number; y: number; name: string } | null = null;
+  private mapCenter = { x: 0, y: 0 };
+  private voyageStarted = 0;
+  private nightSpawned = false;
+  private ghostPath: { x: number; y: number }[] = [];
+  private ghostTrail: { x: number; y: number }[] = [];
+  private ghostMeshes: THREE.Mesh[] = [];
+  private ghostDrawn = false;
+  private voyageMemory: VoyageMemory = emptyVoyageMemory();
+  private lastPathSample = 0;
+  showGhosts = false;
+  private hemi: THREE.HemisphereLight;
+  private sun: THREE.DirectionalLight;
+  private mortarAt = 0;
 
   constructor(canvas: HTMLCanvasElement, profile: CaptainProfile) {
     this.canvas = canvas;
@@ -236,18 +346,19 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setClearColor(0x1494b4, 1);
     this.camera = new THREE.OrthographicCamera(-40, 40, 40, -40, 0.1, 900);
-    this.scene.add(new THREE.HemisphereLight(0xfff8e7, 0x1494b4, 1.72));
-    const sun = new THREE.DirectionalLight(0xfff4d2, 2.25);
-    sun.position.set(46, 96, 28);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -90;
-    sun.shadow.camera.right = 90;
-    sun.shadow.camera.top = 90;
-    sun.shadow.camera.bottom = -90;
-    this.scene.add(sun);
+    this.hemi = new THREE.HemisphereLight(0xfff8e7, 0x1494b4, 1.72);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xfff4d2, 2.25);
+    this.sun.position.set(46, 96, 28);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.camera.left = -90;
+    this.sun.shadow.camera.right = 90;
+    this.sun.shadow.camera.top = 90;
+    this.sun.shadow.camera.bottom = -90;
+    this.scene.add(this.sun);
     this.oceanMat = makeOceanMaterial();
-    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 72, 72), this.oceanMat);
+    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600, 72, 72), this.oceanMat);
     this.ocean.rotation.x = -Math.PI / 2;
     this.scene.add(this.ocean);
     this.harborMesh = makeHarbor();
@@ -271,8 +382,7 @@ export class Game {
     const spawn = spawnPoint(this.seed);
     this.player.x = spawn.x;
     this.player.y = spawn.y;
-    this.player.heading = Math.atan2(starterFort(this.seed).y - spawn.y, starterFort(this.seed).x - spawn.x);
-    this.stream();
+    this.spawnWorld();
     this.ready = true;
     this.loop();
     this.publishHud(true);
@@ -293,36 +403,48 @@ export class Game {
   }
 
   play(): void {
-    this.docked = false;
+    this.resetVoyage();
+    this.docked = true;
     this.paused = false;
-    this.screen = "sail";
+    this.screen = "board";
     if (this.titleShip) this.titleShip.visible = false;
-    this.run = createRun(this.profile.upgrades);
-    const spawn = spawnPoint(this.seed);
-    this.player.x = spawn.x;
-    this.player.y = spawn.y;
-    this.player.vx = 0;
-    this.player.vy = 0;
+    this.onScreen?.(this.screen);
+    this.publishHud(true);
+  }
+
+  chooseContract(id: string): void {
+    const picked = this.offered.find((item) => item.id === id) ?? this.offered[0];
+    if (!picked) return;
+    this.contract = startContract(picked);
+    this.waypoint = { x: picked.x, y: picked.y, name: picked.targetName };
+    this.docked = false;
+    this.screen = "sail";
     this.shieldUntil = grantSpawnShield(performance.now());
-    this.iframeUntil = 0;
-    this.streak = 0;
-    this.fortsConquered = 0;
-    this.biomeName = biomeNameAt(this.player.x, this.player.y);
+    this.voyageStarted = Date.now();
+    this.run.startedAt = this.voyageStarted;
     this.onScreen?.(this.screen);
     this.publishHud(true);
   }
 
   sailOut(): void {
     this.docked = false;
-    this.screen = "sail";
-    const spawn = spawnPoint(this.seed);
-    this.player.x = spawn.x;
-    this.player.y = spawn.y;
+    this.paused = false;
+    this.screen = this.contract ? "sail" : "board";
     this.shieldUntil = grantSpawnShield(performance.now());
     this.onScreen?.(this.screen);
   }
 
   dock(): boolean {
+    if (this.screen !== "sail") return false;
+    if (this.nearBuoy()) {
+      this.docked = true;
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.screen = "harbor";
+      this.onScreen?.(this.screen);
+      this.publishHud(true);
+      return true;
+    }
     if (!tryDock(this.player, true)) return false;
     this.docked = true;
     this.player.x = 20;
@@ -341,7 +463,14 @@ export class Game {
     this.profile = result.profile;
     this.run = result.run;
     audio.play("coin");
-    this.onBank?.(result.bankedNow, this.profile);
+    this.ghostTrail = this.ghostPath.slice();
+    this.ghostDrawn = false;
+    try {
+      localStorage.setItem("galewake.ghostTrail", JSON.stringify(this.ghostTrail));
+    } catch {
+      /* private mode still keeps the in-memory trail */
+    }
+    this.onBank?.(result.bankedNow, this.profile, this.bankStats(result.bankedNow));
     this.publishHud(true);
     return result.bankedNow;
   }
@@ -349,18 +478,62 @@ export class Game {
   toggleMap(): void {
     if (this.screen === "map") {
       this.screen = this.docked ? "harbor" : "sail";
-    } else if (this.screen === "sail" || this.screen === "harbor") {
+    } else if (this.screen === "sail" || this.screen === "harbor" || this.screen === "board") {
+      this.mapCenter = { x: this.player.x, y: this.player.y };
       this.screen = "map";
     }
     this.onScreen?.(this.screen);
     this.publishHud(true);
   }
 
+  setWaypoint(x: number, y: number, name: string): void {
+    this.waypoint = { x, y, name };
+    this.onToast?.(`Waypoint set · ${name}`);
+    this.publishHud(true);
+  }
+
+  recenterMap(): void {
+    this.mapCenter = { x: this.player.x, y: this.player.y };
+    this.publishHud(true);
+  }
+
   togglePause(): void {
-    if (this.screen !== "sail" && this.screen !== "paused") return;
-    this.paused = !this.paused;
-    this.screen = this.paused ? "paused" : "sail";
+    if (this.screen === "paused") {
+      this.resume();
+      return;
+    }
+    if (this.screen !== "sail") return;
+    this.paused = true;
+    this.screen = "paused";
     this.onScreen?.(this.screen);
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.screen = "sail";
+    this.onScreen?.(this.screen);
+  }
+
+  returnToHarbor(): void {
+    this.paused = false;
+    this.player.x = 20;
+    this.player.y = 18;
+    this.docked = true;
+    this.screen = "harbor";
+    this.onScreen?.(this.screen);
+  }
+
+  pickPerk(id: PerkId): void {
+    this.perks = applyPerk(this.perks, id);
+    if (id === "emergency_patch") {
+      this.run.maxHull += 1;
+      this.run.hull = Math.min(this.run.maxHull, this.run.hull + 2);
+    }
+    this.perkDraft = [];
+    this.paused = false;
+    this.screen = "sail";
+    this.onScreen?.(this.screen);
+    this.publishHud(true);
   }
 
   fire(): void {
@@ -376,6 +549,10 @@ export class Game {
     this.stick = { x, y, active };
   }
 
+  setPointerMode(touch: boolean): void {
+    this.usingTouch = touch;
+  }
+
   sailAgain(): void {
     this.play();
   }
@@ -388,6 +565,11 @@ export class Game {
     this.onScreen?.(this.screen);
   }
 
+  openRanks(): void {
+    this.screen = "ranks";
+    this.onScreen?.(this.screen);
+  }
+
   getHud(): HudState {
     return this.buildHud();
   }
@@ -395,8 +577,8 @@ export class Game {
   debug() {
     const vessels = [
       { role: "player", label: this.profile.handle },
-      ...[...this.npcs.values()].filter((npc) => npc.alive).map(() => ({ role: "raider", label: "RAIDER [BOT]" })),
-      ...seaLink.sailors.filter((s) => s.handle !== this.profile.handle).map((s) => ({ role: "player-remote", label: s.handle })),
+      ...[...this.npcs.values()].filter((npc) => npc.alive).map((npc) => ({ role: "raider", label: npc.name })),
+      ...seaLink.sailors.filter((s) => s.id !== loadPlayerId()).map((s) => ({ role: "player-remote", label: s.handle })),
     ];
     return {
       screen: this.screen,
@@ -409,27 +591,28 @@ export class Game {
       banked: this.profile.bankedGold,
       shieldMs: spawnShieldRemaining(performance.now(), this.shieldUntil),
       docked: this.docked,
-      dockReady: inHarborRing(this.player),
+      dockReady: inHarborRing(this.player) || this.nearBuoy(),
+      nearHarbor: Math.hypot(this.player.x, this.player.y) <= HARBOR_NEAR_RADIUS,
       dashReady: dashReady(performance.now(), this.dashReadyAt),
       shots: this.shots.length,
       enemyShots: this.shots.filter((shot) => shot.enemy).length,
-      telegraphing: [...this.npcs.values()].some((npc) => isTelegraphing(npc.cycle, performance.now()))
-        || [...this.forts.values()].some((fort) => isTelegraphing(fort.cycle, performance.now())),
-      pickupRange: pickupRadius(this.profile.upgrades.astrolabe),
+      telegraphing:
+        [...this.npcs.values()].some((npc) => isTelegraphing(npc.cycle, performance.now())) ||
+        [...this.forts.values()].some((fort) => isTelegraphing(fort.cycle, performance.now())),
+      pickupRange: pickupRadius(this.profile.upgrades.astrolabe) + pickupBonus(this.perks),
       biome: biomeAt(this.player.x, this.player.y).id,
       biomeName: biomeNameAt(this.player.x, this.player.y),
+      region: regionAt(this.player.x, this.player.y).id,
       fortsConquered: this.fortsConquered,
       conqueredVisible: [...this.forts.values()].some((fort) => fort.captured && fort.mesh.visible),
       vessels,
-      emptyBoats: vessels.filter((v) => v.role !== "player" && v.role !== "raider" && v.role !== "player-remote").length,
+      emptyBoats: 0,
       nearby: {
         forts: this.forts.size,
         loot: [...this.loot.values()].filter((item) => !item.taken).length,
         npcs: [...this.npcs.values()].filter((npc) => npc.alive).length,
       },
       speed: Math.hypot(this.player.vx, this.player.vy),
-      dashReadyAt: this.dashReadyAt,
-      dashUntil: this.dashUntil,
       lastTelegraphDuration: this.lastTelegraphDuration,
       lastVolleyGap: this.lastVolleyGap,
       lastReloadMs: this.lastReloadMs,
@@ -440,39 +623,38 @@ export class Game {
         x: fort.x,
         y: fort.y,
         hp: fort.hp,
+        maxHp: fort.maxHp,
         captured: fort.captured,
         visible: fort.mesh.visible,
+        vaultGold: fort.vaultGold,
       })),
-      npcs: [...this.npcs.values()].filter((npc) => npc.alive).map((npc) => ({ id: npc.id, x: npc.x, y: npc.y, kind: npc.kind })),
+      npcs: [...this.npcs.values()]
+        .filter((npc) => npc.alive)
+        .map((npc) => ({ id: npc.id, name: npc.name, x: npc.x, y: npc.y, hp: npc.hp, maxHp: npc.maxHp, kind: npc.kind })),
+      relics: [...this.loot.values()]
+        .filter((item) => item.kind === "relic")
+        .map((item) => ({ id: item.id, x: item.x, y: item.y, taken: item.taken })),
+      cannonDamage: cannonStats(this.profile.upgrades.vane).damage,
+      perks: this.perks.owned,
+      perkDraft: this.perkDraft.map((perk) => perk.id),
+      contract: this.contract,
+      waypoint: this.waypoint,
+      mapCenter: this.mapCenter,
+      timeOfDay: timeOfDay(this.elapsed()).phase,
+      goldMult: timeOfDay(this.elapsed()).multiplier,
+      usingTouch: this.usingTouch,
+      paused: this.paused,
+      voyageMemory: this.voyageMemory,
       enemyShotColors: { halo: "#FF3B30", core: "#FFE066" },
       floaters: this.floaters.map((item) => item.text),
     };
   }
 
   teleport(x: number, y: number): void {
-    this.player.x = x;
-    this.player.y = y;
-    this.stream();
+    const next = clampToWorld({ x, y });
+    this.player.x = next.x;
+    this.player.y = next.y;
     this.noteBiome();
-  }
-
-  conquerNearestFort(): boolean {
-    const fort = [...this.forts.values()].sort(
-      (a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y),
-    )[0];
-    if (!fort || fort.captured) return false;
-    this.finishConquer(fort);
-    return true;
-  }
-
-  forceSink(): void {
-    this.run.hull = 0;
-    this.sink();
-  }
-
-  grantCarried(gold: number): void {
-    this.run = addGold(this.run, gold);
-    this.publishHud(true);
   }
 
   nearestLoot(): { id: string; x: number; y: number; gold: number } | null {
@@ -497,45 +679,136 @@ export class Game {
     return this.worldToScreenPoint(x, y);
   }
 
-  nearestFortPos(): { x: number; y: number; hp: number; captured: boolean } | null {
+  nearestFortPos(): { id: string; x: number; y: number; hp: number; captured: boolean } | null {
     const fort = [...this.forts.values()].sort(
       (a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y),
     )[0];
-    return fort ? { x: fort.x, y: fort.y, hp: fort.hp, captured: fort.captured } : null;
+    return fort ? { id: fort.id, x: fort.x, y: fort.y, hp: fort.hp, captured: fort.captured } : null;
   }
 
-  nearestRaiderPos(): { x: number; y: number } | null {
-    const npc = [...this.npcs.values()].find((item) => item.alive);
-    return npc ? { x: npc.x, y: npc.y } : null;
+  nearestRaiderPos(): { id: string; x: number; y: number; hp: number } | null {
+    const npc = [...this.npcs.values()]
+      .filter((item) => item.alive && item.kind === "raider")
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
+    return npc ? { id: npc.id, x: npc.x, y: npc.y, hp: npc.hp } : null;
   }
 
   clearShield(): void {
     this.shieldUntil = 0;
   }
 
-  sampleBiomes(): {
-    band: string;
-    biome: string;
-    silhouettes: string[];
-    emptyBoats: number;
-    islands: number;
-  }[] {
-    const samples = [
-      { band: "0-280", x: 140, y: 20 },
-      { band: "280-650", x: 460, y: -40 },
-      { band: "650-1050", x: 860, y: 80 },
-      { band: "1050+", x: 1280, y: -120 },
+  sampleRegions(): { id: RegionId; name: string; x: number; y: number; shallow: string }[] {
+    return [
+      { id: "sunlit_shallows", name: "Sunlit Shallows", x: 40, y: 40, shallow: regionPalette("sunlit_shallows").shallow },
+      { id: "ember_caldera", name: "Ember Caldera", x: 640, y: -640, shallow: regionPalette("ember_caldera").shallow },
+      { id: "wreckers_graveyard", name: "Wreckers' Graveyard", x: -640, y: -640, shallow: regionPalette("wreckers_graveyard").shallow },
+      { id: "storm_belt", name: "Storm Belt", x: -640, y: 640, shallow: regionPalette("storm_belt").shallow },
+      { id: "dreadspire_atoll", name: "Dreadspire Atoll", x: 640, y: 640, shallow: regionPalette("dreadspire_atoll").shallow },
     ];
-    return samples.map((sample) => {
-      const nearby = collectNearby(this.seed, sample.x, sample.y, 2);
-      return {
-        band: sample.band,
-        biome: biomeAt(sample.x, sample.y).name,
-        silhouettes: [...new Set(nearby.islands.map((isle) => isle.silhouette))],
-        emptyBoats: nearby.npcs.filter((npc) => npc.kind !== "raider").length,
-        islands: nearby.islands.length,
-      };
-    });
+  }
+
+  private elapsed(): number {
+    return this.voyageStarted ? Date.now() - this.voyageStarted : 0;
+  }
+
+  private bankStats(amount: number) {
+    return {
+      banked_gold: amount,
+      islands_charted: this.run.contractsCompleted,
+      pvp_salvaged: this.run.rivalsSunk,
+      contracts_completed: this.run.contractsCompleted,
+      forts_conquered: this.run.fortsRaided,
+      relics_collected: this.run.relicsCollected,
+      night_multiplier: timeOfDay(this.elapsed()).multiplier,
+    };
+  }
+
+  private resetVoyage(): void {
+    this.run = createRun(this.profile.upgrades);
+    this.perks = emptyPerks();
+    this.perkDraft = [];
+    this.contract = null;
+    this.offered = harborContracts();
+    this.waypoint = null;
+    this.fortsConquered = 0;
+    this.streak = 0;
+    this.nightSpawned = false;
+    this.voyageStarted = 0;
+    this.ghostPath = [];
+    this.voyageMemory = emptyVoyageMemory();
+    const spawn = spawnPoint(this.seed);
+    this.player.x = spawn.x;
+    this.player.y = spawn.y;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.iframeUntil = 0;
+    this.biomeName = biomeNameAt(this.player.x, this.player.y);
+    this.rebuildWorld();
+  }
+
+  private spawnWorld(): void {
+    if (this.worldReady) return;
+    this.world = buildArchipelago(this.seed);
+    for (const isle of this.world.islands) this.spawnIsle(isle);
+    for (const fort of this.world.forts) this.spawnFort(fort);
+    for (const drop of this.world.loot) this.spawnLoot({ ...drop, kind: drop.kind });
+    for (const relic of this.world.relics) {
+      this.spawnLoot({ id: relic.id, x: relic.x, y: relic.y, gold: relic.gold, kind: "relic" }, relic.region);
+    }
+    for (const npc of this.world.npcs) this.spawnNpc(npc);
+    for (const fort of this.world.forts) {
+      fort.kegs.forEach((keg, index) => this.spawnKeg(`${fort.id}:keg:${index}`, fort.id, keg.x, keg.y));
+    }
+    const volcano = makeVolcano();
+    volcano.position.set(640, 0, -640);
+    this.scene.add(volcano);
+    const wreck = makeWreckRibs();
+    wreck.position.set(-640, 0, -640);
+    this.scene.add(wreck);
+    for (const mark of this.world.landmarks.filter((item) => item.kind === "buoy")) {
+      const buoy = makeBuoy();
+      buoy.position.set(mark.x, 0, mark.y);
+      this.scene.add(buoy);
+    }
+    for (const current of this.world.currents) {
+      const ribbon = makeCurrentRibbon(current.length);
+      ribbon.position.set(current.x, 0.18, current.y);
+      ribbon.rotation.z = current.angle;
+      this.scene.add(ribbon);
+    }
+    this.worldReady = true;
+  }
+
+  private rebuildWorld(): void {
+    for (const fort of this.forts.values()) {
+      fort.captured = false;
+      fort.hp = fort.maxHp;
+      fort.mesh.visible = true;
+      this.restoreFortLook(fort);
+    }
+    for (const npc of this.npcs.values()) {
+      npc.alive = true;
+      npc.hp = npc.maxHp;
+      npc.x = npc.homeX;
+      npc.y = npc.homeY;
+      npc.mesh.visible = true;
+      npc.mesh.position.set(npc.x, 0, npc.y);
+      npc.cycle = idleCycle();
+    }
+    for (const item of this.loot.values()) {
+      item.taken = false;
+      item.mesh.visible = true;
+    }
+    for (const keg of this.kegs.values()) {
+      keg.alive = true;
+      keg.mesh.visible = true;
+    }
+    for (const npc of [...this.npcs.values()]) {
+      if (npc.id.startsWith("npc:prowler")) {
+        this.scene.remove(npc.mesh);
+        this.npcs.delete(npc.id);
+      }
+    }
   }
 
   private bind(): void {
@@ -543,6 +816,7 @@ export class Game {
     window.addEventListener("keydown", (event) => {
       this.keys.add(event.key.toLowerCase());
       if (event.key === " " || event.key.toLowerCase() === "e" || event.key.toLowerCase() === "m") event.preventDefault();
+      if (event.key === "Escape") this.togglePause();
       if (event.key.toLowerCase() === "m") this.toggleMap();
       if (event.key.toLowerCase() === "e") this.dock();
       if (event.key === "Shift") this.tryDash(performance.now());
@@ -550,13 +824,14 @@ export class Game {
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
     this.canvas.addEventListener("pointermove", (event) => {
+      this.usingTouch = event.pointerType === "touch";
       this.pointer.x = event.clientX;
       this.pointer.y = event.clientY;
       this.mouseWorld = this.screenToWorld(event.clientX, event.clientY);
     });
     this.canvas.addEventListener("pointerdown", (event) => {
-      if (event.pointerType === "touch") this.usingTouch = true;
-      else {
+      this.usingTouch = event.pointerType === "touch";
+      if (event.pointerType !== "touch") {
         this.pointer.down = true;
         this.mouseWorld = this.screenToWorld(event.clientX, event.clientY);
         this.tryFire(performance.now());
@@ -595,13 +870,16 @@ export class Game {
 
   private tick(dt: number): void {
     const now = performance.now();
-    this.stream();
     this.steer(dt);
     this.moveNpcs(dt, now);
     this.moveShots(dt, now);
     this.collectLoot(dt);
+    this.tickMortars(now);
+    this.tickMines();
     this.syncMultiplayer();
     this.noteBiome();
+    this.noteNight();
+    this.samplePath();
     if (now > this.streakUntil) this.streak = 0;
     if (this.run.hull <= 0) this.sink();
   }
@@ -623,7 +901,9 @@ export class Game {
     else this.aim = mobileAim(this.player, this.player.heading, this.threats());
     const now = performance.now();
     const dashing = now < this.dashUntil;
-    const speed = sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * (dashing ? DASH_MULT : 1);
+    let speed =
+      sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * sailMultiplier(this.perks) * (dashing ? DASH_MULT : 1);
+    speed *= this.currentBoost();
     const moving = desired !== null || dashing;
     const targetVx = moving ? Math.cos(this.player.heading) * speed : 0;
     const targetVy = moving ? Math.sin(this.player.heading) * speed : 0;
@@ -632,20 +912,35 @@ export class Game {
     this.player.vy += (targetVy - this.player.vy) * blend;
     this.player.x += this.player.vx * dt;
     this.player.y += this.player.vy * dt;
+    const clamped = clampToWorld(this.player);
+    this.player.x = clamped.x;
+    this.player.y = clamped.y;
     const obstacles: Obstacle[] = [
       ...[...this.isles.values()].map((isle) => ({ id: isle.id, x: isle.x, y: isle.y, radius: isle.radius })),
       ...[...this.forts.values()].map((fort) => ({ id: fort.id, x: fort.x, y: fort.y, radius: fort.radius * 0.72 })),
       { id: "harbor", x: 0, y: 0, radius: 30 },
+      { id: "volcano", x: 640, y: -640, radius: 26 },
     ];
-    const invuln = spawnShieldActive(now, this.shieldUntil) || now < this.dashUntil;
+    const nearSafeFort = [...this.forts.values()].some(
+      (fort) => fort.captured && Math.hypot(this.player.x - fort.x, this.player.y - fort.y) < fort.radius + 28,
+    );
+    const invuln = spawnShieldActive(now, this.shieldUntil) || now < this.dashUntil || nearSafeFort;
     const hit = resolveObstacleHit(this.player, obstacles, now, this.iframeUntil, invuln);
     this.player.x = hit.body.x;
     this.player.y = hit.body.y;
     this.player.vx = hit.body.vx || this.player.vx;
     this.player.vy = hit.body.vy || this.player.vy;
     this.iframeUntil = hit.iframeUntil;
-    if (hit.damaged) this.hurt("Reef Rocks", 18);
+    if (hit.damaged) this.hurt("Reef Rocks");
+    if (dashing && hasPerk(this.perks, "ramming_prow")) this.ramNearby();
     if (this.pointer.down && !this.usingTouch) this.tryFire(now);
+  }
+
+  private currentBoost(): number {
+    for (const current of this.world.currents) {
+      if (Math.hypot(this.player.x - current.x, this.player.y - current.y) < current.length * 0.55) return current.boost;
+    }
+    return 1;
   }
 
   private threats() {
@@ -663,40 +958,71 @@ export class Game {
     if (this.screen !== "sail" || now < this.fireReadyAt) return;
     this.fireReadyAt = now + FIRE_COOLDOWN_MS;
     const damage = cannonStats(this.profile.upgrades.vane).damage;
-    for (const shot of symmetricVolley(this.player, this.aim, SHOT_SPEED, 3)) {
+    for (const shot of symmetricVolley(this.player, this.aim, SHOT_SPEED, volleyCount(this.perks))) {
       const mesh = makePlayerShot();
       mesh.position.set(shot.x, 1.4, shot.y);
       this.scene.add(mesh);
       this.shots.push({ ...shot, enemy: false, damage, life: SHOT_LIFE, mesh });
     }
     audio.play("cannon");
+    seaLink.sendBroadside({ x: this.player.x, y: this.player.y, aim: this.aim });
     this.punch(90, 0.55);
   }
 
   private tryDash(now: number): void {
     if (this.screen !== "sail" || !dashReady(now, this.dashReadyAt)) return;
     this.dashUntil = now + DASH_DURATION_MS;
-    this.dashReadyAt = now + DASH_COOLDOWN_MS;
+    this.dashReadyAt = now + dashCooldownMs(DASH_COOLDOWN_MS, this.perks);
     this.iframeUntil = Math.max(this.iframeUntil, now + DASH_IFRAMES_MS);
-    this.player.vx = Math.cos(this.player.heading) * sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * DASH_MULT;
-    this.player.vy = Math.sin(this.player.heading) * sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * DASH_MULT;
+    const speed = sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * DASH_MULT * sailMultiplier(this.perks);
+    this.player.vx = Math.cos(this.player.heading) * speed;
+    this.player.vy = Math.sin(this.player.heading) * speed;
+    if (hasPerk(this.perks, "powder_kegs")) {
+      const id = `drop:${now}`;
+      this.spawnLoot({
+        id,
+        x: this.player.x - Math.cos(this.player.heading) * 12,
+        y: this.player.y - Math.sin(this.player.heading) * 12,
+        gold: 0,
+        kind: "barrel",
+      });
+    }
     audio.play("dash");
     this.punch(110, 0.4);
     for (let i = 0; i < 5; i += 1) this.spawnWake(true);
+  }
+
+  private ramNearby(): void {
+    for (const npc of this.npcs.values()) {
+      if (!npc.alive) continue;
+      if (Math.hypot(npc.x - this.player.x, npc.y - this.player.y) < 12) {
+        this.damageNpc(npc, 28, performance.now());
+        npc.x += Math.cos(this.player.heading) * 10;
+        npc.y += Math.sin(this.player.heading) * 10;
+      }
+    }
   }
 
   private moveNpcs(dt: number, now: number): void {
     for (const npc of this.npcs.values()) {
       if (!npc.alive) continue;
       const dist = Math.hypot(this.player.x - npc.x, this.player.y - npc.y);
-      if (npc.kind === "raider" && dist < 120) {
+      const fromHome = Math.hypot(this.player.x - npc.homeX, this.player.y - npc.homeY);
+      const leash = npc.role === "prowler" ? 280 : 190;
+      const aggroRange = npc.role === "skirmisher" ? 140 : npc.role === "patrol" ? 96 : 120;
+      const aggro = npc.kind === "raider" && dist < aggroRange && fromHome < leash;
+      if (aggro) {
         npc.heading = Math.atan2(this.player.y - npc.y, this.player.x - npc.x);
-        this.tickEnemyFire(npc, npc.x, npc.y, dist < RAIDER_FIRE_RANGE, now, 12, npc.id);
+        const range = npc.role === "galleon" || npc.role === "boss" ? RAIDER_FIRE_RANGE + 12 : RAIDER_FIRE_RANGE;
+        this.tickEnemyFire(npc, npc.x, npc.y, dist < range, now, npc.role === "boss" ? 1 : 1, npc.id);
       } else {
-        npc.heading += dt * 0.25;
+        const homeDist = Math.hypot(npc.x - npc.homeX, npc.y - npc.homeY);
+        if (homeDist > 36) npc.heading = Math.atan2(npc.homeY - npc.y, npc.homeX - npc.x);
+        else npc.heading += dt * 0.25;
         if (npc.cycle.phase === "telegraph") npc.cycle = idleCycle();
       }
-      const speed = biomeAt(npc.x, npc.y).id === "emerald_atolls" ? 13 : biomeAt(npc.x, npc.y).id === "iron_bastion" ? 9 : 11;
+      let speed = npc.role === "skirmisher" ? 15 : npc.role === "galleon" || npc.role === "boss" ? 8 : 11;
+      if (now < npc.slowUntil) speed *= chainSlow(this.perks);
       npc.x += Math.cos(npc.heading) * speed * dt;
       npc.y += Math.sin(npc.heading) * speed * dt;
       npc.mesh.position.set(npc.x, 0, npc.y);
@@ -709,7 +1035,7 @@ export class Game {
         continue;
       }
       const dist = Math.hypot(this.player.x - fort.x, this.player.y - fort.y);
-      this.tickEnemyFire(fort, fort.x, fort.y, dist < FORT_FIRE_RANGE, now, 14, fort.id);
+      this.tickEnemyFire(fort, fort.x, fort.y, dist < FORT_FIRE_RANGE, now, 1, fort.id);
       flashWhite(fort.mesh, now < fort.flashUntil);
     }
   }
@@ -720,7 +1046,7 @@ export class Game {
     y: number,
     inRange: boolean,
     now: number,
-    damage: number,
+    _damage: number,
     seedKey: string,
   ): void {
     if (this.screen !== "sail") return;
@@ -740,7 +1066,7 @@ export class Game {
       actor.lastFireAt = now;
       for (let i = 0; i < shots; i += 1) {
         const spread = (i - (shots - 1) / 2) * 4;
-        this.enemyShot(x, y, actor.cycle.aimX + spread, actor.cycle.aimY - spread, damage);
+        this.enemyShot(x, y, actor.cycle.aimX + spread, actor.cycle.aimY - spread);
       }
       const reload = reloadDuration(seedKey.length * 31 + Math.floor(now / 100));
       this.lastReloadMs = reload;
@@ -748,7 +1074,7 @@ export class Game {
     }
   }
 
-  private enemyShot(x: number, y: number, tx: number, ty: number, damage: number): void {
+  private enemyShot(x: number, y: number, tx: number, ty: number): void {
     const aim = Math.atan2(ty - y, tx - x);
     const mesh = makeEnemyShot();
     mesh.position.set(x, 1.4, y);
@@ -765,7 +1091,7 @@ export class Game {
       vx: Math.cos(aim) * ENEMY_SHOT_SPEED,
       vy: Math.sin(aim) * ENEMY_SHOT_SPEED,
       enemy: true,
-      damage,
+      damage: 1,
       life: SHOT_LIFE,
       mesh,
       trail,
@@ -773,9 +1099,71 @@ export class Game {
     audio.play("cannon");
   }
 
+  private tickMortars(now: number): void {
+    if (regionAt(this.player.x, this.player.y).id !== "ember_caldera") return;
+    if (now < this.mortarAt) return;
+    const tower = this.world.mortars
+      .slice()
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
+    if (!tower || Math.hypot(tower.x - this.player.x, tower.y - this.player.y) > 240) return;
+    this.mortarAt = now + 3600;
+    const mark = makeMortarTarget();
+    mark.position.set(this.player.x, 0.24, this.player.y);
+    this.scene.add(mark);
+    this.mortarMarks.push(mark);
+    const mesh = makeEnemyShot();
+    this.scene.add(mesh);
+    this.shots.push({
+      x: tower.x,
+      y: tower.y,
+      vx: 0,
+      vy: 0,
+      enemy: true,
+      damage: 1,
+      life: 1.15,
+      mesh,
+      mortar: true,
+      tx: this.player.x,
+      ty: this.player.y,
+    });
+  }
+
+  private tickMines(): void {
+    for (const mine of this.world.mines) {
+      if (Math.hypot(this.player.x - mine.x, this.player.y - mine.y) < 10) {
+        const now = performance.now();
+        if (canTakeDamage(now, this.shieldUntil, this.iframeUntil) && now >= this.dashUntil) this.hurt("Sea Mine");
+        mine.x = 9999;
+      }
+    }
+  }
+
   private moveShots(dt: number, now: number): void {
     const remain: Shot[] = [];
     for (const shot of this.shots) {
+      if (shot.mortar) {
+        shot.life -= dt;
+        const t = 1 - Math.max(0, shot.life) / 1.15;
+        shot.x = shot.x + ((shot.tx ?? shot.x) - shot.x) * 0.08;
+        shot.y = shot.y + ((shot.ty ?? shot.y) - shot.y) * 0.08;
+        shot.mesh.position.set(shot.x, 8 * Math.sin(t * Math.PI) + 1.4, shot.y);
+        if (shot.life <= 0) {
+          this.scene.remove(shot.mesh);
+          const mark = this.mortarMarks.pop();
+          if (mark) this.scene.remove(mark);
+          if (
+            Math.hypot((shot.tx ?? 0) - this.player.x, (shot.ty ?? 0) - this.player.y) < 12 &&
+            canTakeDamage(now, this.shieldUntil, this.iframeUntil) &&
+            now >= this.dashUntil
+          ) {
+            this.hurt("Mortar");
+          }
+          this.splash(shot.tx ?? shot.x, shot.ty ?? shot.y);
+          continue;
+        }
+        remain.push(shot);
+        continue;
+      }
       shot.x += shot.vx * dt;
       shot.y += shot.vy * dt;
       shot.life -= dt;
@@ -783,37 +1171,30 @@ export class Game {
       if (shot.trail) shot.trail.position.set(shot.x - shot.vx * 0.04, 1.15, shot.y - shot.vy * 0.04);
       let hit = false;
       if (!shot.enemy) {
-        for (const fort of this.forts.values()) {
-          if (fort.captured) continue;
-          if (Math.hypot(shot.x - fort.x, shot.y - fort.y) < fort.radius) {
-            fort.hp -= 1;
-            fort.flashUntil = now + 140;
+        for (const keg of this.kegs.values()) {
+          if (!keg.alive) continue;
+          if (Math.hypot(shot.x - keg.x, shot.y - keg.y) < 5) {
+            this.explodeKeg(keg, now);
             hit = true;
-            this.floater(`-${shot.damage}`, fort.x, fort.y, "#fff7d6");
-            this.punch(70, 0.35);
-            if (fort.hp <= 0) this.finishConquer(fort);
             break;
+          }
+        }
+        if (!hit) {
+          for (const fort of this.forts.values()) {
+            if (fort.captured) continue;
+            if (Math.hypot(shot.x - fort.x, shot.y - fort.y) < fort.radius) {
+              this.damageFort(fort, shot.damage, now);
+              hit = true;
+              break;
+            }
           }
         }
         if (!hit) {
           for (const npc of this.npcs.values()) {
             if (!npc.alive) continue;
             if (Math.hypot(shot.x - npc.x, shot.y - npc.y) < 7) {
-              npc.hp -= 1;
-              npc.flashUntil = now + 140;
+              this.damageNpc(npc, shot.damage, now);
               hit = true;
-              this.floater(`-${shot.damage}`, npc.x, npc.y, "#fff7d6");
-              this.punch(70, 0.32);
-              if (npc.hp <= 0) {
-                npc.alive = false;
-                npc.mesh.visible = false;
-                this.noteKill();
-                const gold = Math.round(npc.gold * streakMultiplier(this.streak));
-                this.run = addGold(this.run, gold);
-                this.floater(`+${gold} g`, npc.x, npc.y, "#f5b73b");
-                if (npc.kind === "raider") this.run.rivalsSunk += 1;
-                audio.play("coin");
-              }
               break;
             }
           }
@@ -822,7 +1203,7 @@ export class Game {
         hit = true;
         if (canTakeDamage(now, this.shieldUntil, this.iframeUntil) && now >= this.dashUntil) {
           this.iframeUntil = now + 700;
-          this.hurt("Cannon Hit", shot.damage);
+          this.hurt("Cannon Hit");
         }
       }
       if (hit || shot.life <= 0) {
@@ -837,23 +1218,96 @@ export class Game {
     this.shots = remain;
   }
 
+  private damageFort(fort: LiveFort, damage: number, now: number): void {
+    const hit = applyCannonHit(fort.hp, damage);
+    fort.hp = hit.hp;
+    fort.flashUntil = now + 140;
+    this.floater(`-${hit.removed}`, fort.x, fort.y, "#fff7d6");
+    this.punch(70, 0.35);
+    if (hit.sunk) this.finishConquer(fort);
+  }
+
+  private damageNpc(npc: LiveNpc, damage: number, now: number): void {
+    const hit = applyCannonHit(npc.hp, damage);
+    npc.hp = hit.hp;
+    npc.flashUntil = now + 140;
+    if (hasPerk(this.perks, "chain_shot")) npc.slowUntil = now + 1800;
+    this.floater(`-${hit.removed}`, npc.x, npc.y, "#fff7d6");
+    this.punch(70, 0.32);
+    if (!hit.sunk) return;
+    npc.alive = false;
+    npc.mesh.visible = false;
+    this.noteKill();
+    const gold = applyGoldMultiplier(Math.round(npc.gold * streakMultiplier(this.streak)), this.elapsed());
+    this.run = addGold(this.run, gold);
+    this.floater(`+${gold} g`, npc.x, npc.y, "#f5b73b");
+    if (npc.kind === "raider") this.run.rivalsSunk += 1;
+    if (npc.bounty && this.contract) {
+      const next = noteBounty(this.contract, npc.id);
+      if (next.complete && !this.contract.complete) this.completeContract(next);
+      else this.contract = next;
+    }
+    if (npc.bounty) {
+      this.voyageMemory = rememberSunk(this.voyageMemory, npc.id);
+      this.openPerkDraft();
+    }
+    audio.play("coin");
+  }
+
+  private explodeKeg(keg: LiveKeg, now: number): void {
+    keg.alive = false;
+    keg.mesh.visible = false;
+    this.celebrate(keg.x, keg.y);
+    const fort = this.forts.get(keg.fortId);
+    if (fort && !fort.captured) this.damageFort(fort, 48, now);
+    for (const other of this.kegs.values()) {
+      if (!other.alive || other.id === keg.id) continue;
+      if (Math.hypot(other.x - keg.x, other.y - keg.y) < 22) this.explodeKeg(other, now);
+    }
+  }
+
   private finishConquer(fort: LiveFort): void {
     const next = conquerFort(fort);
     fort.captured = next.captured;
     fort.hp = 0;
     fort.flagFlip = performance.now();
     fort.mesh.visible = true;
-    this.run = addGold(this.run, CONQUER_GOLD);
+    const gold = applyGoldMultiplier(fortReward(fort), this.elapsed());
+    this.run = addGold(this.run, gold);
     this.run.fortsRaided += 1;
     this.fortsConquered += 1;
     this.noteKill();
-    this.conquerBanner = conquerToast(CONQUER_GOLD);
+    this.conquerBanner = conquerToast(gold);
     this.conquerUntil = performance.now() + 2800;
-    this.floater(`+${CONQUER_GOLD} g`, fort.x, fort.y, "#f5b73b");
-    this.spawnLootBurst(fort.x + fort.radius * 0.7, fort.y + 8, 80);
+    this.floater(`+${gold} g`, fort.x, fort.y, "#f5b73b");
+    this.spawnLoot({ id: `loot:conquer:${fort.id}`, x: fort.x + fort.radius * 0.7, y: fort.y + 8, gold: 40, kind: "crate" });
     this.celebrate(fort.x, fort.y);
     audio.play("coin");
     this.applyConquerLook(fort);
+    this.voyageMemory = rememberConquered(this.voyageMemory, fort.id);
+    if (this.contract) {
+      const noted = noteSiege(this.contract, fort.id);
+      if (noted.complete && !this.contract.complete) this.completeContract(noted);
+      else this.contract = noted;
+    }
+    this.openPerkDraft();
+  }
+
+  private completeContract(progress: ContractProgress): void {
+    this.contract = progress;
+    const gold = applyGoldMultiplier(progress.contract.reward, this.elapsed());
+    this.run = addGold(this.run, gold);
+    this.run.contractsCompleted += 1;
+    this.onToast?.(`Contract complete · +${gold} g`);
+    this.openPerkDraft();
+  }
+
+  private openPerkDraft(): void {
+    if (this.perkDraft.length || this.screen === "perks") return;
+    this.perkDraft = draftPerks(this.perks.owned);
+    this.paused = true;
+    this.screen = "perks";
+    this.onScreen?.(this.screen);
   }
 
   private applyConquerLook(fort: LiveFort): void {
@@ -875,40 +1329,63 @@ export class Game {
     if (bar) bar.visible = false;
   }
 
-  private spawnLootBurst(x: number, y: number, gold: number): void {
-    const id = `loot:conquer:${x.toFixed(1)}:${y.toFixed(1)}:${gold}`;
-    if (this.loot.has(id)) return;
-    const mesh = this.models.clone("chest");
-    mesh.position.set(x, 0, y);
-    this.scene.add(mesh);
-    this.loot.set(id, { id, x, y, gold, kind: "crate", taken: false, mesh });
+  private restoreFortLook(fort: LiveFort): void {
+    fort.mesh.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material) || !("color" in mesh.material)) return;
+      if (mesh.name === "flag") (mesh.material as THREE.MeshStandardMaterial).color.set("#ef4444");
+      if (mesh.name === "roof") (mesh.material as THREE.MeshStandardMaterial).color.set("#ef4444");
+      if (mesh.name === "conquer-ring" && "opacity" in mesh.material) {
+        (mesh.material as THREE.MeshBasicMaterial).opacity = 0;
+      }
+    });
+    const bar = fort.mesh.getObjectByName("hp-bar");
+    if (bar) bar.visible = true;
   }
 
   private collectLoot(dt: number): void {
     const level = this.profile.upgrades.astrolabe;
     const snap = snapRadius(level);
+    const reach = pickupRadius(level) + pickupBonus(this.perks);
     for (const item of this.loot.values()) {
       if (item.taken) continue;
       const pulled = magnetPull(item, this.player, dt, snap);
       item.x = pulled.x;
       item.y = pulled.y;
       item.mesh.position.set(item.x, 0, item.y);
-      if (canCollect(item, this.player, level)) {
+      if (Math.hypot(item.x - this.player.x, item.y - this.player.y) <= reach || canCollect(item, this.player, level)) {
         item.taken = true;
         item.mesh.visible = false;
-        this.run = addGold(this.run, item.gold);
-        this.floater(`+${item.gold} g`, item.x, item.y, "#f5b73b");
+        this.voyageMemory = rememberCollected(this.voyageMemory, item.id);
+        if (item.gold > 0) {
+          const gold = applyGoldMultiplier(item.gold, this.elapsed());
+          this.run = addGold(this.run, gold);
+          this.floater(`+${gold} g`, item.x, item.y, "#f5b73b");
+        } else if (hasPerk(this.perks, "powder_kegs")) {
+          for (const npc of this.npcs.values()) {
+            if (npc.alive && Math.hypot(npc.x - item.x, npc.y - item.y) < 18) this.damageNpc(npc, 36, performance.now());
+          }
+        }
+        if (item.kind === "relic") {
+          this.run.relicsCollected += 1;
+          if (this.contract && item.region) {
+            const noted = noteRelic(this.contract, item.region);
+            if (noted.complete && !this.contract.complete) this.completeContract(noted);
+            else this.contract = noted;
+          }
+        }
         audio.play("coin");
       }
     }
   }
 
-  private hurt(source: string, amount: number): void {
-    this.run.hull = Math.max(0, this.run.hull - 1);
-    this.damageText = `${source}  -1 ♥`;
+  private hurt(source: string): void {
+    const hit = applyHeartHit(this.run.hull, 1);
+    this.run.hull = hit.hull;
+    this.damageText = `${source}  -${hit.removed} ♥`;
     this.damageUntil = performance.now() + 900;
     this.playerFlashUntil = performance.now() + 140;
-    this.floater(`-${amount}`, this.player.x, this.player.y, "#fb7185");
+    this.floater(`-${hit.removed} ♥`, this.player.x, this.player.y, "#fb7185");
     this.punch(140, 0.7);
     audio.play("hurt");
   }
@@ -928,42 +1405,6 @@ export class Game {
     this.publishHud(true);
   }
 
-  private stream(): void {
-    const focusX = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" ? 0 : this.player.x;
-    const focusY = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" ? 0 : this.player.y;
-    const needed = new Set(chunksAround(focusX, focusY, STREAM_RADIUS).map((c) => `${c.cx},${c.cy}`));
-    for (const cell of chunksAround(focusX, focusY, STREAM_RADIUS)) {
-      const key = `${cell.cx},${cell.cy}`;
-      if (this.loaded.has(key)) continue;
-      this.loaded.add(key);
-      const chunk = generateChunk(this.seed, cell.cx, cell.cy);
-      for (const isle of chunk.islands) this.spawnIsle(isle);
-      for (const fort of chunk.forts) this.spawnFort(fort);
-      for (const drop of chunk.loot) this.spawnLoot(drop);
-      for (const npc of chunk.npcs) this.spawnNpc(npc);
-    }
-    for (const key of [...this.loaded]) {
-      if (needed.has(key)) continue;
-      this.loaded.delete(key);
-      this.unloadChunk(key);
-    }
-  }
-
-  private unloadChunk(key: string): void {
-    const drop = <T extends { mesh: THREE.Object3D; x: number; y: number }>(map: Map<string, T>) => {
-      for (const [id, item] of map) {
-        const chunk = `${chunkCoord(item.x)},${chunkCoord(item.y)}`;
-        if (chunk !== key) continue;
-        this.scene.remove(item.mesh);
-        map.delete(id);
-      }
-    };
-    drop(this.isles);
-    drop(this.forts);
-    drop(this.loot);
-    drop(this.npcs);
-  }
-
   private spawnIsle(isle: IslandProp): void {
     if (this.isles.has(isle.id)) return;
     const mesh = makeIsland(isle.radius, isle.kind === "reef", isle.silhouette, isle.hillScale);
@@ -972,31 +1413,78 @@ export class Game {
     this.isles.set(isle.id, { ...isle, mesh });
   }
 
-  private spawnFort(fort: FortProp): void {
+  private spawnFort(fort: ArchipelagoWorld["forts"][number]): void {
     if (this.forts.has(fort.id)) return;
     const mesh = makeFort(this.models, fort.radius, fort.stars);
     mesh.position.set(fort.x, 0, fort.y);
     this.scene.add(mesh);
-    this.forts.set(fort.id, { ...fort, captured: false, mesh, cycle: idleCycle(), flashUntil: 0, flagFlip: 0, lastFireAt: 0 });
+    this.forts.set(fort.id, {
+      id: fort.id,
+      name: fort.name,
+      x: fort.x,
+      y: fort.y,
+      radius: fort.radius,
+      stars: fort.stars,
+      vaultGold: fort.vaultGold,
+      hp: fort.hp,
+      maxHp: fort.hp,
+      region: fort.region,
+      captured: false,
+      mesh,
+      cycle: idleCycle(),
+      flashUntil: 0,
+      flagFlip: 0,
+      lastFireAt: 0,
+    });
   }
 
-  private spawnLoot(drop: LootProp): void {
+  private spawnLoot(drop: LootProp, region?: RegionId): void {
     if (this.loot.has(drop.id)) return;
     const mesh = this.models.clone(drop.kind === "barrel" ? "barrel" : "chest");
     mesh.position.set(drop.x, 0, drop.y);
     this.scene.add(mesh);
-    this.loot.set(drop.id, { ...drop, taken: false, mesh });
+    this.loot.set(drop.id, { ...drop, taken: false, mesh, region });
   }
 
-  private spawnNpc(npc: NpcProp): void {
+  private spawnKeg(id: string, fortId: string, x: number, y: number): void {
+    if (this.kegs.has(id)) return;
+    const mesh = makeKeg();
+    mesh.position.set(x, 0, y);
+    this.scene.add(mesh);
+    this.kegs.set(id, { id, fortId, x, y, alive: true, mesh });
+  }
+
+  private spawnNpc(npc: ArchipelagoWorld["npcs"][number]): void {
     if (this.npcs.has(npc.id)) return;
     const mesh = this.models.clone("ship");
-    tintShip(mesh, 0x7f1d1d);
-    const label = makeLabelSprite("RAIDER [BOT]", "#7f1d1d", "#fff1f2");
-    mesh.add(label);
+    const tint = npc.role === "merchant" ? 0x0f766e : npc.role === "boss" || npc.bounty ? 0x7f1d1d : npc.role === "fireship" ? 0x9a3412 : 0x7f1d1d;
+    tintShip(mesh, tint);
+    if (npc.role !== "merchant") mesh.add(makeLabelSprite(npc.name, "#7f1d1d", "#fff1f2"));
+    else mesh.add(makeLabelSprite(npc.name, "#0f766e", "#ecfeff"));
     mesh.position.set(npc.x, 0, npc.y);
     this.scene.add(mesh);
-    this.npcs.set(npc.id, { ...npc, maxHp: npc.hp, alive: true, mesh, cycle: idleCycle(), flashUntil: 0, lastFireAt: 0 });
+    this.npcs.set(npc.id, {
+      id: npc.id,
+      name: npc.name,
+      role: npc.role,
+      kind: npc.role === "merchant" ? "merchant" : "raider",
+      region: npc.region,
+      x: npc.x,
+      y: npc.y,
+      heading: npc.heading,
+      hp: npc.hp,
+      maxHp: npc.hp,
+      gold: npc.gold,
+      bounty: Boolean(npc.bounty),
+      alive: true,
+      slowUntil: 0,
+      mesh,
+      cycle: idleCycle(),
+      flashUntil: 0,
+      lastFireAt: 0,
+      homeX: npc.x,
+      homeY: npc.y,
+    });
   }
 
   private syncMultiplayer(): void {
@@ -1010,9 +1498,10 @@ export class Game {
       wake: [],
       pennant: this.run.unbankedGold > 200,
     });
+    const myId = loadPlayerId();
     const seen = new Set<string>();
     for (const sailor of seaLink.sailors) {
-      if (sailor.handle === this.profile.handle) continue;
+      if (sailor.id === myId) continue;
       seen.add(sailor.id);
       let mesh = this.remote.get(sailor.id);
       if (!mesh) {
@@ -1031,15 +1520,33 @@ export class Game {
         this.remote.delete(id);
       }
     }
+    for (const event of seaLink.takeEvents()) {
+      if (event.id && event.id === myId) continue;
+      if (event.type === "emote") this.onToast?.(`${event.text || "Ahoy!"}`);
+      if (event.type === "beacon") this.onToast?.(`Beacon · ${event.island_name || "charted isle"}`);
+      if (event.type === "broadside" && event.x !== undefined && event.y !== undefined) {
+        this.splash(event.x, event.y);
+      }
+    }
   }
 
   private draw(): void {
     const now = performance.now();
+    const tod = timeOfDay(this.elapsed());
+    const region = regionAt(this.player.x, this.player.y);
     const timeUniform = this.oceanMat.uniforms.uTime;
     if (timeUniform) timeUniform.value = now / 1000;
-    const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk";
+    const chop = this.oceanMat.uniforms.uChop;
+    if (chop) chop.value = region.id === "storm_belt" ? 1.7 : 1;
+    const shallow = this.oceanMat.uniforms.uShallow;
+    const deep = this.oceanMat.uniforms.uDeep;
+    if (shallow) shallow.value.set(tod.phase === "day" ? region.shallow : tod.shallow);
+    if (deep) deep.value.set(tod.phase === "day" ? region.deep : tod.deep);
+    this.hemi.intensity = tod.light;
+    this.renderer.setClearColor(new THREE.Color(tod.phase === "day" ? region.shallow : tod.sky), 1);
+    const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
     const short = Math.min(window.innerWidth, window.innerHeight) < 500;
-    const harborView = this.screen === "harbor" || this.screen === "sunk";
+    const harborView = this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
     const view = harborView ? (short ? 176 : 214) : short ? 142 : 158;
     this.applyView(view);
     const camX = this.screen === "title" ? 38 : harborView ? (short ? -2 : -10) : scenic ? -6 : this.player.x;
@@ -1065,26 +1572,11 @@ export class Game {
         bar.visible = !fort.captured;
         bar.scale.x = Math.max(0.08, fort.hp / Math.max(1, fort.maxHp));
       }
-      if (fort.captured && fort.flagFlip) {
-        const flag = fort.mesh.getObjectByName("flag");
-        if (flag) {
-          const t = Math.min(1, (now - fort.flagFlip) / 700);
-          flag.position.y = (flag.userData.baseY as number | undefined) ?? flag.position.y;
-          if (flag.userData.baseY === undefined) flag.userData.baseY = flag.position.y;
-          flag.position.y = (flag.userData.baseY as number) - 2.2 * (1 - t) + Math.sin(t * Math.PI) * 0.4;
-          flag.rotation.y = (1 - t) * Math.PI;
-        }
-      }
     }
     this.drawTelegraphs(now);
     this.shieldRing.position.set(this.player.x, 0.3, this.player.y);
     this.shieldRing.visible = spawnShieldActive(now, this.shieldUntil) && this.screen === "sail";
-    if (scenic) this.stream();
-    this.aimLine.position.set(
-      this.player.x + Math.cos(this.aim) * 16,
-      0.22,
-      this.player.y + Math.sin(this.aim) * 16,
-    );
+    this.aimLine.position.set(this.player.x + Math.cos(this.aim) * 16, 0.22, this.player.y + Math.sin(this.aim) * 16);
     this.aimLine.visible = this.screen === "sail";
     this.aimLine.rotation.set(-Math.PI / 2, 0, -this.aim);
     if (Math.hypot(this.player.vx, this.player.vy) > 4 && this.wakes.length < 28) this.spawnWake(now < this.dashUntil);
@@ -1111,7 +1603,41 @@ export class Game {
       return true;
     });
     this.floaters = this.floaters.filter((item) => now < item.until);
+    this.drawGhostTrail();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private drawGhostTrail(): void {
+    if (!this.showGhosts) {
+      if (!this.ghostDrawn) return;
+      for (const mesh of this.ghostMeshes) this.scene.remove(mesh);
+      this.ghostMeshes = [];
+      this.ghostDrawn = false;
+      return;
+    }
+    if (this.ghostDrawn) return;
+    const path = this.ghostTrail.length ? this.ghostTrail : this.loadGhostTrail();
+    for (const point of path) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(1.6, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0x99f6e4, transparent: true, opacity: 0.38, depthWrite: false }),
+      );
+      mesh.position.set(point.x, 0.6, point.y);
+      this.scene.add(mesh);
+      this.ghostMeshes.push(mesh);
+    }
+    this.ghostDrawn = true;
+  }
+
+  private loadGhostTrail(): { x: number; y: number }[] {
+    try {
+      const raw = localStorage.getItem("galewake.ghostTrail");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { x: number; y: number }[];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   }
 
   private drawTelegraphs(now: number): void {
@@ -1139,11 +1665,7 @@ export class Game {
   private spawnWake(dashing: boolean): void {
     const wake = makeWake();
     if (dashing) wake.scale.multiplyScalar(1.35);
-    wake.position.set(
-      this.player.x - Math.cos(this.player.heading) * 8,
-      0.12,
-      this.player.y - Math.sin(this.player.heading) * 8,
-    );
+    wake.position.set(this.player.x - Math.cos(this.player.heading) * 8, 0.12, this.player.y - Math.sin(this.player.heading) * 8);
     this.scene.add(wake);
     this.wakes.push(wake);
   }
@@ -1188,6 +1710,37 @@ export class Game {
     }
   }
 
+  private noteNight(): void {
+    if (this.nightSpawned || timeOfDay(this.elapsed()).phase === "day") return;
+    this.nightSpawned = true;
+    this.spawnNpc({
+      id: "npc:prowler-1",
+      name: "Night Prowler",
+      role: "prowler",
+      region: regionAt(this.player.x, this.player.y).id,
+      x: this.player.x + 160,
+      y: this.player.y - 110,
+      heading: 0,
+      hp: 80,
+      gold: 90,
+    });
+    this.onToast?.("Night Prowlers on the water · richer gold");
+  }
+
+  private samplePath(): void {
+    const now = performance.now();
+    if (now - this.lastPathSample < 400) return;
+    this.lastPathSample = now;
+    this.ghostPath.push({ x: this.player.x, y: this.player.y });
+    if (this.ghostPath.length > 80) this.ghostPath.shift();
+  }
+
+  private nearBuoy(): boolean {
+    return this.world.landmarks.some(
+      (mark) => mark.kind === "buoy" && Math.hypot(this.player.x - mark.x, this.player.y - mark.y) <= BUOY_DOCK_RADIUS,
+    );
+  }
+
   private screenToWorld(cx: number, cy: number): { x: number; y: number } {
     const ndc = new THREE.Vector2((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
     const ray = new THREE.Raycaster();
@@ -1206,26 +1759,17 @@ export class Game {
     };
   }
 
-  private nearestFort(): { name: string; dist: number } {
-    let best = { name: "Open Sea", dist: 9999 };
-    for (const fort of this.forts.values()) {
-      if (fort.captured) continue;
-      const dist = Math.hypot(fort.x - this.player.x, fort.y - this.player.y);
-      if (dist < best.dist) best = { name: fort.name, dist };
-    }
-    return best;
-  }
-
   private buildHud(): HudState {
     const now = performance.now();
-    const fort = this.nearestFort();
+    const tod = timeOfDay(this.elapsed());
     const radar = [
       { x: 0, y: 0, kind: "harbor" },
       ...[...this.forts.values()].map((f) => ({ x: f.x, y: f.y, kind: f.captured ? "conquered" : "fort" })),
       ...[...this.npcs.values()].filter((n) => n.alive).map((n) => ({ x: n.x, y: n.y, kind: "raider" })),
       ...[...this.loot.values()].filter((item) => !item.taken).map((item) => ({ x: item.x, y: item.y, kind: "loot" })),
-      ...seaLink.sailors.filter((s) => s.handle !== this.profile.handle).map((s) => ({ x: s.x, y: s.y, kind: "player" })),
+      ...seaLink.sailors.filter((s) => s.id !== loadPlayerId()).map((s) => ({ x: s.x, y: s.y, kind: "player" })),
     ];
+    if (this.waypoint) radar.push({ x: this.waypoint.x, y: this.waypoint.y, kind: "waypoint" });
     return {
       screen: this.screen,
       hull: this.run.hull,
@@ -1234,13 +1778,15 @@ export class Game {
       unbanked: this.run.unbankedGold,
       shieldMs: spawnShieldRemaining(now, this.shieldUntil),
       iframe: flashing(now, this.iframeUntil),
-      dockReady: inHarborRing(this.player, HARBOR_DOCK_RADIUS),
-      dashRatio: dashCooldownRatio(now, this.dashReadyAt),
+      dockReady: inHarborRing(this.player, HARBOR_DOCK_RADIUS) || this.nearBuoy(),
+      nearHarbor: Math.hypot(this.player.x, this.player.y) <= HARBOR_NEAR_RADIUS,
+      dashRatio: dashCooldownRatio(now, this.dashReadyAt, dashCooldownMs(DASH_COOLDOWN_MS, this.perks)),
       muted: audio.isMuted(),
       paused: this.paused,
-      objective: fort.dist < 900 ? `⚔️ ${fort.name}  ${Math.round(fort.dist)}m` : "⚓ Open Sea",
-      fortName: fort.name,
-      fortDist: fort.dist,
+      usingTouch: this.usingTouch,
+      objective: contractObjective(this.contract, this.player.x, this.player.y),
+      fortName: this.contract?.contract.targetName ?? "Open Sea",
+      fortDist: this.contract ? Math.hypot(this.contract.contract.x - this.player.x, this.contract.contract.y - this.player.y) : 0,
       x: this.player.x,
       y: this.player.y,
       heading: this.player.heading,
@@ -1248,7 +1794,7 @@ export class Game {
       live: Math.max(seaLink.live, 1),
       damageText: now < this.damageUntil ? this.damageText : "",
       sunkLost: this.sunkLost,
-      runMs: Date.now() - this.run.startedAt,
+      runMs: this.elapsed(),
       fortsRaided: this.run.fortsRaided,
       rivalsSunk: this.run.rivalsSunk,
       streak: this.streak,
@@ -1257,16 +1803,25 @@ export class Game {
       regionToast: now < this.regionUntil ? this.regionToast : "",
       conquerToast: now < this.conquerUntil ? this.conquerBanner : "",
       fortsConquered: this.fortsConquered,
-      pickupRange: magnetStats(this.profile.upgrades.astrolabe).range,
+      pickupRange: magnetStats(this.profile.upgrades.astrolabe).range + pickupBonus(this.perks),
+      timeLabel: tod.label,
+      goldMult: tod.multiplier,
+      perks: this.perks.owned,
+      perkDraft: this.perkDraft,
+      contracts: this.offered,
+      activeContract: this.contract,
+      waypoint: this.waypoint,
+      mapCenter: this.mapCenter,
       floaters: this.floaters.map((item) => ({ ...this.worldToScreenPoint(item.x, item.y), text: item.text, color: item.color })),
       radar,
       chart: {
         forts: [...this.forts.values()],
         rivals: [
           ...[...this.npcs.values()].filter((n) => n.alive && n.kind === "raider").map((n) => ({ x: n.x, y: n.y })),
-          ...seaLink.sailors.filter((s) => s.handle !== this.profile.handle).map((s) => ({ x: s.x, y: s.y })),
+          ...seaLink.sailors.filter((s) => s.id !== loadPlayerId()).map((s) => ({ x: s.x, y: s.y })),
         ],
         loot: [...this.loot.values()].filter((item) => !item.taken).map((item) => ({ x: item.x, y: item.y })),
+        landmarks: this.world.landmarks.map((mark) => ({ x: mark.x, y: mark.y, name: mark.name, kind: mark.kind })),
       },
     };
   }
@@ -1277,4 +1832,14 @@ export class Game {
     this.lastHud = now;
     this.onHud?.(this.buildHud());
   }
+}
+
+export interface BankStats {
+  banked_gold: number;
+  islands_charted: number;
+  pvp_salvaged: number;
+  contracts_completed: number;
+  forts_conquered: number;
+  relics_collected: number;
+  night_multiplier: number;
 }

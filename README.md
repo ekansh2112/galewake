@@ -1,6 +1,6 @@
 # Galewake
 
-Sunlit 2.5D ocean raids for web and mobile. Sail an infinite procedural sea, raid forts, bank gold at an isolated Safe Harbor, and keep banked gold safe when the ship sinks.
+Sunlit 2.5D bounty voyages for web and mobile. Pick a harbor contract, sail a handcrafted 5-region cursed archipelago, draft run perks, and bank gold at Safe Harbor or an Extraction Buoy.
 
 Galewake V5 keeps the FastAPI harbor (Neon Postgres, Upstash Redis, Guest/Google JWT) and live WebSocket sea shards at `https://galewake-api.onrender.com`.
 
@@ -67,10 +67,10 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 ## How a voyage works
 
-1. Launch from Safe Harbor with a 3s spawn shield.
-2. Sail the infinite chunk-streamed sea, collect floating gold, and raid forts.
-3. Tap **DOCK AT PORT** to open the isolated shipyard. Bank unbanked gold and fit Hull Armor, Cannons, Wind Sails, and Loot Magnet.
-4. Sinking loses **only unbanked gold** from that run. Banked gold stays safe.
+1. Pick one of three harbor contracts and launch from Safe Harbor with a 3s spawn shield.
+2. Sail the bounded cursed archipelago, complete bounties, sieges, or relic salvages, and draft a run perk.
+3. Dock at Safe Harbor or an Extraction Buoy to bank carried gold and fit Hull Armor, Cannons, Wind Sails, and Loot Magnet.
+4. Sinking loses **only carried gold** from that voyage. Banked gold stays safe. Day turns to dusk and night with richer gold and tougher prowlers.
 
 Upgrade module IDs stay `wing`, `vane`, `astrolabe`, and `plating` so the live harbor API remains compatible.
 

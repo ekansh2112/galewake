@@ -21,6 +21,7 @@ from .auth import (
     verify_google_token,
 )
 from .db import Discovery, Player, Run, Season, get_session, init_db
+from .presence import drop_presence, global_online_count, room_online_count, touch_presence
 from .redis_store import REDIS
 from .rules import MODULE_COLUMNS, WAYPOINT_BONUS, plausible_haul, upgrade_cost
 from .season import current_season
@@ -37,7 +38,8 @@ app.add_middleware(
 
 
 class GuestBody(BaseModel):
-    handle: str = Field(min_length=1, max_length=24)
+    handle: str | None = Field(default=None, max_length=24)
+    token: str | None = None
 
 
 class GoogleBody(BaseModel):
@@ -51,6 +53,10 @@ class BankBody(BaseModel):
     banked_gold: int = 0
     islands_charted: int = 0
     pvp_salvaged: int = 0
+    contracts_completed: int = 0
+    forts_conquered: int = 0
+    relics_collected: int = 0
+    night_multiplier: float = 1.0
     discoveries: list[dict[str, str]] = Field(default_factory=list)
     waypoint_passes: list[str] = Field(default_factory=list)
 
@@ -146,12 +152,16 @@ def root() -> dict[str, str]:
 
 @app.post("/api/auth/guest")
 def auth_guest(body: GuestBody, session: Session = Depends(get_session)) -> dict[str, Any]:
-    rate_limit(f"guest:{normalize_handle(body.handle)}")
-    player = create_guest(session, body.handle)
+    rate_limit(f"guest:{body.token or secrets_rate_key()}")
+    player = create_guest(session, body.handle, body.token)
     session.commit()
     session.refresh(player)
     ensure_boat(session, player)
     return {"token": issue_token(player), "player": player_payload(player)}
+
+
+def secrets_rate_key() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
 
 
 @app.post("/api/auth/google")
@@ -165,7 +175,10 @@ def auth_google(body: GoogleBody, session: Session = Depends(get_session)) -> di
             player.google_sub = identity["sub"]
     if player is None:
         handle = normalize_handle(body.handle or identity.get("email", "captain").split("@")[0])
-        player = create_guest(session, handle)
+        taken = session.query(Player).filter(Player.handle == handle).one_or_none()
+        player = create_guest(session)
+        if taken is None:
+            player.handle = handle
         player.google_sub = identity["sub"]
     ensure_boat(session, player)
     session.commit()
@@ -184,7 +197,7 @@ def world_current(session: Session = Depends(get_session)) -> dict[str, Any]:
     discoveries = session.query(Discovery).filter(Discovery.week_key == info["week_key"]).all()
     live = 0
     try:
-        live = int(REDIS.get("presence:default") or 0)
+        live = global_online_count()
     except Exception:
         live = 0
     owners = {
@@ -196,6 +209,7 @@ def world_current(session: Session = Depends(get_session)) -> dict[str, Any]:
     return {
         **info,
         "live_sailors": live,
+        "room_sailors": room_online_count("default"),
         "discoveries": [
             {
                 "island_id": row.island_id,
@@ -259,7 +273,15 @@ def bank_run(
     rate_limit(f"bank:{player.id}")
     info = ensure_season(session)
     week_key = body.week_key or str(info["week_key"])
-    if not plausible_haul(body.banked_gold, body.islands_charted, body.pvp_salvaged):
+    if not plausible_haul(
+        body.banked_gold,
+        body.islands_charted,
+        body.pvp_salvaged,
+        body.contracts_completed,
+        body.forts_conquered,
+        body.relics_collected,
+        body.night_multiplier,
+    ):
         raise HTTPException(status_code=400, detail="That haul does not match a fair voyage.")
 
     awarded_bonus = 0
@@ -383,10 +405,27 @@ def leaderboard(
         "beacons": f"lb:beacons:{week_key}",
     }[tab]
     rows = REDIS.zrevrange(key, 0, 24)
+    voyages = (
+        session.query(Run, Player)
+        .join(Player, Player.id == Run.player_id)
+        .filter(Run.outcome == "banked", Run.banked_gold > 0)
+        .order_by(Run.banked_gold.desc())
+        .limit(12)
+        .all()
+    )
     return {
         "tab": tab,
         "week_key": week_key,
         "rows": [{"handle": handle, "gold": int(score)} for handle, score in rows],
+        "voyages": [
+            {
+                "handle": player.handle,
+                "gold": run.banked_gold,
+                "week_key": run.week_key,
+                "created_at": run.created_at.isoformat() if run.created_at else None,
+            }
+            for run, player in voyages
+        ],
     }
 
 
@@ -398,20 +437,24 @@ async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
     try:
         hello = await websocket.receive_json()
         token = str(hello.get("token") or "")
-        handle = str(hello.get("handle") or "@sailor")
+        handle = str(hello.get("handle") or "")
         if token:
             payload = decode_token(token)
             player_id = str(payload.get("sub"))
             handle = str(payload.get("handle") or handle)
         else:
-            player_id = f"guest-{id(websocket)}"
+            player_id = f"anon-{id(websocket)}"
+            handle = handle or f"@sailor_{player_id[-4:]}"
         joined = await shard.join(player_id, websocket, handle)
         if not joined:
             await websocket.send_json({"type": "error", "message": "This sea shard is full."})
             await websocket.close()
             return
-        REDIS.set("presence:default", str(len(shard.clients)), ex=30)
-        await websocket.send_json(await shard.snapshot())
+        touch_presence(shard.shard_id, player_id)
+        snap = await shard.snapshot()
+        snap["live"] = room_online_count(shard.shard_id)
+        snap["global_live"] = global_online_count()
+        await websocket.send_json(snap)
         while True:
             message = await websocket.receive_json()
             kind = message.get("type")
@@ -426,8 +469,11 @@ async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
                 await shard.broadcast({"type": "broadside", "id": player_id, **message}, skip=player_id)
             elif kind == "tow":
                 await shard.broadcast({"type": "tow", "id": player_id, **message}, skip=player_id)
-            await websocket.send_json(await shard.snapshot())
-            REDIS.set("presence:default", str(len(shard.clients)), ex=30)
+            touch_presence(shard.shard_id, player_id)
+            snap = await shard.snapshot()
+            snap["live"] = room_online_count(shard.shard_id)
+            snap["global_live"] = global_online_count()
+            await websocket.send_json(snap)
     except WebSocketDisconnect:
         pass
     except HTTPException:
@@ -435,7 +481,7 @@ async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
     finally:
         if player_id:
             await shard.leave(player_id)
-            REDIS.set("presence:default", str(len(shard.clients)), ex=30)
+            drop_presence(shard.shard_id, player_id)
 
 
 if __name__ == "__main__":

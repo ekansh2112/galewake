@@ -1,6 +1,10 @@
+import type { RegionId } from "./archipelago";
+import type { PerkId } from "./perks";
+import type { ContractProgress } from "./contracts";
+
 export type ModuleId = "wing" | "vane" | "astrolabe" | "plating";
 
-export type ScreenId = "title" | "sail" | "harbor" | "map" | "sunk" | "paused";
+export type ScreenId = "title" | "board" | "sail" | "harbor" | "map" | "sunk" | "paused" | "perks" | "ranks";
 
 export interface Vec2 {
   x: number;
@@ -38,6 +42,8 @@ export interface RunState {
   startedAt: number;
   fortsRaided: number;
   rivalsSunk: number;
+  contractsCompleted: number;
+  relicsCollected: number;
 }
 
 export interface RankRow {
@@ -56,7 +62,7 @@ export interface IslandProp {
   y: number;
   radius: number;
   kind: "isle" | "reef";
-  biome: "sunlit_shoals" | "redwake_archipelago" | "emerald_atolls" | "iron_bastion";
+  biome: RegionId;
   silhouette: "sandbar" | "watch" | "stack" | "crescent" | "ring" | "citadel";
   hillScale: number;
 }
@@ -78,12 +84,12 @@ export interface LootProp {
   x: number;
   y: number;
   gold: number;
-  kind: "crate" | "barrel";
+  kind: "crate" | "barrel" | "relic";
 }
 
 export interface NpcProp {
   id: string;
-  kind: "raider";
+  kind: "raider" | "merchant";
   x: number;
   y: number;
   heading: number;
@@ -98,6 +104,11 @@ export interface ChunkData {
   forts: FortProp[];
   loot: LootProp[];
   npcs: NpcProp[];
+}
+
+export interface VoyageMeta {
+  perks: PerkId[];
+  contract: ContractProgress | null;
 }
 
 export const MODULE_META: Record<

@@ -1,11 +1,12 @@
 import "./styles/game.css";
 import { unlockAudio } from "./audio/audio";
 import { createProfile } from "./core/economy";
+import { honestOnlineCount } from "./core/presence";
 import { loadProfile, saveProfile } from "./core/storage";
 import type { CaptainProfile, ModuleId } from "./core/types";
 import { applyUpgrade } from "./core/upgrades";
 import { Game } from "./engine/Game";
-import { applyHarborPlayer } from "./net/api";
+import { applyHarborPlayer, fetchVoyageBoard } from "./net/api";
 import {
   harbor,
   harborBank,
@@ -39,22 +40,31 @@ function applyProfile(next: CaptainProfile): void {
   game?.setProfile(next);
 }
 
+function publishLive(): void {
+  const live = honestOnlineCount(harbor.world?.live_sailors ?? seaLink.live, seaLink.connected);
+  overlay.setLive(live);
+}
+
 async function ensureGame(next: CaptainProfile, persist = true): Promise<Game> {
   if (persist) applyProfile(next);
   if (!boot) {
     boot = (async () => {
       game = new Game(canvas, next);
       overlay.attach(game);
-      game.onBank = (amount, nextProfile) => {
+      game.onBank = (amount, nextProfile, stats) => {
         applyProfile(nextProfile);
         if (amount <= 0) return;
         void harborBank(nextProfile, {
-          banked_gold: amount,
-          islands_charted: 0,
-          pvp_salvaged: game?.run.rivalsSunk ?? 0,
+          ...stats,
           discoveries: [],
           waypoint_passes: [],
-        }).then((synced) => applyProfile({ ...synced, bankedGold: Math.max(synced.bankedGold, nextProfile.bankedGold) }));
+        }).then((result) => {
+          if (result.error) overlay.setError(result.error);
+          applyProfile({
+            ...result.profile,
+            bankedGold: result.error ? nextProfile.bankedGold : result.profile.bankedGold,
+          });
+        });
       };
       game.onSink = (lost, nextProfile) => {
         applyProfile(nextProfile);
@@ -78,8 +88,7 @@ async function ensureGame(next: CaptainProfile, persist = true): Promise<Game> {
 async function startVoyage(kind: "guest" | "google"): Promise<void> {
   unlockAudio();
   if (kind === "google") await tryGoogle();
-  const handle = profile?.handle || "@sailor";
-  const next = profile?.handle ? profile : createProfile(handle);
+  const next = profile?.handle ? profile : createProfile("sailor");
   const current = await ensureGame(next);
   current.play();
   void syncCaptain(next.handle, next);
@@ -87,7 +96,10 @@ async function startVoyage(kind: "guest" | "google"): Promise<void> {
 
 async function tryGoogle(): Promise<void> {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
-  if (!clientId) return;
+  if (!clientId) {
+    overlay.setError("Google sign-in is not configured. Continuing as guest.");
+    return;
+  }
   const google = (window as unknown as {
     google?: {
       accounts: {
@@ -98,7 +110,10 @@ async function tryGoogle(): Promise<void> {
       };
     };
   }).google;
-  if (!google) return;
+  if (!google) {
+    overlay.setError("Google sign-in could not load. Continuing as guest.");
+    return;
+  }
   await new Promise<void>((resolve) => {
     google.accounts.id.initialize({
       client_id: clientId,
@@ -119,8 +134,13 @@ async function syncCaptain(handle: string, current: CaptainProfile): Promise<voi
   let next = await syncGuest(handle, current);
   next = await refreshWorld(next);
   applyProfile(next);
-  overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
+  publishLive();
   if (harbor.awake) seaLink.connect(next.handle);
+  try {
+    overlay.voyageRows = await fetchVoyageBoard();
+  } catch {
+    overlay.voyageRows = [];
+  }
 }
 
 window.addEventListener("pointerdown", () => unlockAudio());
@@ -136,14 +156,23 @@ window.addEventListener("galewake:upgrade", (event) => {
   if (!profile || !game) return;
   void (async () => {
     const remote = await harborUpgrade(module);
-    if (remote) {
-      applyProfile(applyHarborPlayer(profile!, remote));
+    if (remote.status === "ok") {
+      applyProfile(applyHarborPlayer(profile!, remote.player));
+      overlay.screen = "harbor";
+      overlay.render();
+      return;
+    }
+    if (remote.status === "rejected") {
+      overlay.setError(remote.error);
       overlay.screen = "harbor";
       overlay.render();
       return;
     }
     const result = applyUpgrade(profile!.upgrades, module, profile!.bankedGold);
-    if (!result) return;
+    if (!result) {
+      overlay.setError("Not enough banked gold for that fitting.");
+      return;
+    }
     applyProfile({ ...profile!, upgrades: result.upgrades, bankedGold: result.bankedGold });
     overlay.screen = "harbor";
     overlay.render();
@@ -151,15 +180,15 @@ window.addEventListener("galewake:upgrade", (event) => {
 });
 
 void refreshWorld(createProfile("sailor")).then(() => {
-  overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
+  publishLive();
 });
 
 startHarborWatch(() => {
-  overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
+  publishLive();
   if (profile?.handle) void syncCaptain(profile.handle, profile);
   else {
     void refreshWorld(createProfile("sailor")).then(() => {
-      overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
+      publishLive();
     });
   }
 });
@@ -179,21 +208,18 @@ function bindDebug(current: Game): void {
     dash: () => current.dash(),
     dock: () => current.dock(),
     toggleMap: () => current.toggleMap(),
-    teleport: (x: number, y: number) => current.teleport(x, y),
     play: () => current.play(),
     sailOut: () => current.sailOut(),
-    conquerNearestFort: () => current.conquerNearestFort(),
-    forceSink: () => current.forceSink(),
-    grantCarried: (gold: number) => current.grantCarried(gold),
+    getHud: () => current.getHud(),
+    chooseContract: (id: string) => current.chooseContract(id),
+    pickPerk: (id) => current.pickPerk(id),
     nearestFortPos: () => current.nearestFortPos(),
+    nearestRaiderPos: () => current.nearestRaiderPos(),
     nearestLoot: () => current.nearestLoot(),
     lootById: (id: string) => current.lootById(id),
-    nearestRaiderPos: () => current.nearestRaiderPos(),
-    clearShield: () => current.clearShield(),
-    sampleBiomes: () => current.sampleBiomes(),
-    getHud: () => current.getHud(),
-    aimAt: (x: number, y: number) => current.aimAt(x, y),
+    sampleRegions: () => current.sampleRegions(),
     worldToScreen: (x: number, y: number) => current.worldToScreen(x, y),
+    aimAt: (x: number, y: number) => current.aimAt(x, y),
   };
 }
 
@@ -206,21 +232,18 @@ declare global {
       dash: () => void;
       dock: () => boolean;
       toggleMap: () => void;
-      teleport: (x: number, y: number) => void;
       play: () => void;
       sailOut: () => void;
-      conquerNearestFort: () => boolean;
-      forceSink: () => void;
-      grantCarried: (gold: number) => void;
-      nearestFortPos: () => { x: number; y: number; hp: number; captured: boolean } | null;
-      nearestLoot: () => { id: string; x: number; y: number; gold: number } | null;
-      lootById: (id: string) => { id: string; x: number; y: number; gold: number; taken: boolean } | null;
-      nearestRaiderPos: () => { x: number; y: number } | null;
-      clearShield: () => void;
-      sampleBiomes: () => ReturnType<Game["sampleBiomes"]>;
       getHud: () => ReturnType<Game["getHud"]>;
-      aimAt: (x: number, y: number) => void;
+      chooseContract: (id: string) => void;
+      pickPerk: (id: import("./core/perks").PerkId) => void;
+      nearestFortPos: () => ReturnType<Game["nearestFortPos"]>;
+      nearestRaiderPos: () => ReturnType<Game["nearestRaiderPos"]>;
+      nearestLoot: () => ReturnType<Game["nearestLoot"]>;
+      lootById: (id: string) => ReturnType<Game["lootById"]>;
+      sampleRegions: () => ReturnType<Game["sampleRegions"]>;
       worldToScreen: (x: number, y: number) => { sx: number; sy: number };
+      aimAt: (x: number, y: number) => void;
     };
     __galewakeHarbor?: typeof harbor;
   }
