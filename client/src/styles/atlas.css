@@ -91,6 +91,7 @@ html, body, #app, #game-root { background: #0e5b8a; }
   position: absolute;
   inset: 0;
   pointer-events: none;
+  overflow: hidden;
 }
 .sail-layer button, .sail-layer .joystick, .sail-layer .atlas-mini, .sail-layer .interactive {
   pointer-events: auto;
@@ -210,6 +211,7 @@ html, body, #app, #game-root { background: #0e5b8a; }
   font-size: 12px;
   font-weight: 700;
 }
+.desktop-actions { display: none; }
 
 .overlay-screen {
   position: absolute;
@@ -618,4 +620,48 @@ html, body, #app, #game-root { background: #0e5b8a; }
 
 @media (max-width: 899px) {
   .desktop-hints, .desktop-actions { display: none !important; }
+}
+
+@media (max-width: 640px) {
+  .hud-top {
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+  .hud-left {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .hud-row {
+    flex-wrap: nowrap;
+  }
+  .hud-left .pill {
+    padding: 7px 9px;
+    font-size: 12px;
+    max-width: 100%;
+  }
+  .atlas-mini {
+    width: 102px;
+    flex: 0 0 102px;
+    padding: 6px;
+  }
+  .atlas-mini canvas { height: 86px; }
+  .atlas-mini .cap {
+    font-size: 9px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+  .toast {
+    top: auto;
+    bottom: calc(158px + var(--safe-bottom));
+    max-width: calc(100vw - 24px);
+    width: max-content;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .island-hint {
+    top: auto;
+    bottom: calc(206px + var(--safe-bottom));
+  }
 }
