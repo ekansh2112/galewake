@@ -87,7 +87,7 @@ export interface LootProp {
   x: number;
   y: number;
   gold: number;
-  kind: "crate" | "barrel" | "relic";
+  kind: "crate" | "barrel" | "relic" | "repair";
 }
 
 export interface NpcProp {

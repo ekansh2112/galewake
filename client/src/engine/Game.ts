@@ -11,6 +11,9 @@ import {
   type RegionId,
 } from "../core/archipelago";
 import { biomeAt, biomeNameAt } from "../core/biomes";
+import { displayHandle, emoteByKey, emoteByText } from "../core/emotes";
+import { shouldShowBeacon, shouldShowBossBar, targetOnScreen } from "../core/hud";
+import { streamAngle, streamLength, streamMidpoint, windBoostAt, windStreamAt } from "../core/wind";
 import {
   afterVolley,
   beginTelegraph,
@@ -106,7 +109,13 @@ import {
   makeCaptureRing,
   makeCitadelArch,
   makeCurrentRibbon,
+  makeCyanWake,
   makeDock,
+  dressRemoteSailor,
+  makeKrakenTelegraph,
+  makeKrakenTentacle,
+  makeRepairCrate,
+  makeWindStream,
   makeEmber,
   makeEnemyShot,
   makeFort,
@@ -198,6 +207,9 @@ export interface HudState {
   mapCenter: { x: number; y: number };
   beacon: { sx: number; sy: number; angle: number; dist: number; icon: string } | null;
   boss: { name: string; hp: number; maxHp: number } | null;
+  windStream: string;
+  pvp: boolean;
+  speech: { id: string; text: string; sx: number; sy: number }[];
   salvageLabel: string;
   briefing: string;
   floaters: { text: string; sx: number; sy: number; color: string }[];
@@ -267,6 +279,7 @@ interface LiveLoot extends LootProp {
   region?: RegionId;
   mesh: THREE.Object3D;
   salvageMs: number;
+  salvageFrom: number;
   ring?: THREE.Mesh;
 }
 
@@ -393,8 +406,27 @@ export class Game {
   private birds: { mesh: THREE.Object3D; cx: number; cy: number; radius: number; phase: number }[] = [];
   private mines = new Map<string, THREE.Object3D>();
   private currents: THREE.Mesh[] = [];
+  private windMeshes: THREE.Group[] = [];
   private embers: THREE.Mesh[] = [];
   private scenery: THREE.Object3D[] = [];
+  private bossEngaged = false;
+  private pvp = false;
+  private localEmote = "";
+  private localEmoteUntil = 0;
+  private remoteSpeech = new Map<string, { text: string; until: number }>();
+  private remoteWakes: THREE.Mesh[] = [];
+  private convoyAt = 0;
+  private kraken: {
+    x: number;
+    y: number;
+    until: number;
+    telegraphUntil: number;
+    hp: number;
+    alive: boolean;
+    ring: THREE.Mesh;
+    tentacles: THREE.Group[];
+  } | null = null;
+  private windToastUntil = 0;
 
   constructor(canvas: HTMLCanvasElement, profile: CaptainProfile) {
     this.canvas = canvas;
@@ -487,6 +519,8 @@ export class Game {
     this.run.startedAt = this.voyageStarted;
     this.briefingUntil = performance.now() + 3000;
     this.eventAt = performance.now() + 38000;
+    this.convoyAt = performance.now() + 16000;
+    this.bossEngaged = false;
     this.onScreen?.(this.screen);
     this.publishHud(true);
   }
@@ -717,6 +751,39 @@ export class Game {
     this.onScreen?.(this.screen);
   }
 
+  emote(text: string): void {
+    if (this.screen !== "sail" && this.screen !== "paused") return;
+    const picked = emoteByText(text);
+    const label = picked?.text ?? text.slice(0, 24);
+    this.localEmote = label;
+    this.localEmoteUntil = performance.now() + 2800;
+    seaLink.sendEmote(label);
+    this.publishHud(true);
+  }
+
+  setPvp(on: boolean): void {
+    this.pvp = on;
+    this.onToast?.(on ? "Open PvP — rival captains can duel" : "Friendly seas — co-op sailing");
+    this.publishHud(true);
+  }
+
+  grantPerk(id: PerkId): void {
+    this.perks = applyPerk(this.perks, id);
+    this.publishHud(true);
+  }
+
+  spawnConvoy(): void {
+    this.launchConvoy(performance.now());
+  }
+
+  spawnKraken(): void {
+    this.launchKraken(this.player.x + 18, this.player.y - 12, performance.now());
+  }
+
+  spawnRepairCrate(x = this.player.x + 8, y = this.player.y + 6): void {
+    this.spawnLoot({ id: `loot:repair:debug:${Math.round(performance.now())}`, x, y, gold: 0, kind: "repair" });
+  }
+
   openRanks(): void {
     this.screen = "ranks";
     this.onScreen?.(this.screen);
@@ -780,7 +847,21 @@ export class Game {
       kegs: [...this.kegs.values()].map((keg) => ({ id: keg.id, fortId: keg.fortId, x: keg.x, y: keg.y, alive: keg.alive })),
       live: seaLink.live,
       remotes: [...this.remote.keys()],
+      remoteSailors: seaLink.sailors
+        .filter((s) => !s.id.endsWith(`:${seaLink.session}`))
+        .map((s) => ({ id: s.id, handle: displayHandle(s.handle), x: s.x, y: s.y, emote: s.emote })),
       speed: Math.hypot(this.player.vx, this.player.vy),
+      inWindStream: Boolean(windStreamAt(this.player.x, this.player.y, this.world.windStreams)),
+      windBoost: windBoostAt(this.player.x, this.player.y, this.world.windStreams),
+      pvp: this.pvp,
+      localEmote: performance.now() < this.localEmoteUntil ? this.localEmote : "",
+      bossEngaged: this.bossEngaged,
+      beaconVisible: Boolean(this.contractBeacon()),
+      bossBarVisible: Boolean(this.bossHud()),
+      kraken: this.kraken ? { x: this.kraken.x, y: this.kraken.y, alive: this.kraken.alive, hp: this.kraken.hp } : null,
+      convoy: [...this.npcs.values()]
+        .filter((npc) => npc.alive && npc.id.startsWith("npc:convoy"))
+        .map((npc) => ({ id: npc.id, x: npc.x, y: npc.y, name: npc.name })),
       lastTelegraphDuration: this.lastTelegraphDuration,
       lastVolleyGap: this.lastVolleyGap,
       lastReloadMs: this.lastReloadMs,
@@ -928,6 +1009,9 @@ export class Game {
     this.voyageStarted = 0;
     this.ghostPath = [];
     this.voyageMemory = emptyVoyageMemory();
+    this.bossEngaged = false;
+    this.localEmote = "";
+    this.clearKraken();
     const spawn = spawnPoint(this.seed);
     this.player.x = spawn.x;
     this.player.y = spawn.y;
@@ -993,6 +1077,18 @@ export class Game {
       this.scene.add(ribbon);
       this.currents.push(ribbon);
       this.scenery.push(ribbon);
+    }
+    for (const stream of this.world.windStreams) {
+      const mid = streamMidpoint(stream);
+      const mesh = makeWindStream(streamLength(stream), stream.width);
+      mesh.position.set(mid.x, 0, mid.y);
+      mesh.rotation.y = -streamAngle(stream) + Math.PI / 2;
+      this.scene.add(mesh);
+      this.windMeshes.push(mesh);
+      this.scenery.push(mesh);
+    }
+    for (const mark of this.world.landmarks.filter((item) => item.kind !== "buoy")) {
+      this.spawnLoot({ id: `loot:repair:${mark.id}`, x: mark.x + 26, y: mark.y + 18, gold: 0, kind: "repair" });
     }
     for (const mine of this.world.mines) {
       const mesh = makeMine();
@@ -1087,9 +1183,10 @@ export class Game {
     for (const item of this.loot.values()) {
       item.salvageMs = 0;
       if (item.ring) item.ring.visible = true;
+      item.salvageFrom = 0;
     }
     for (const npc of [...this.npcs.values()]) {
-      if (npc.id.startsWith("npc:prowler")) {
+      if (npc.id.startsWith("npc:prowler") || npc.id.startsWith("npc:convoy") || npc.id.startsWith("npc:ambush")) {
         this.scene.remove(npc.mesh);
         this.npcs.delete(npc.id);
       }
@@ -1111,6 +1208,8 @@ export class Game {
       if (event.key === "Shift") this.tryDash(performance.now());
       if (event.key === " ") this.tryFire(performance.now());
       if (event.key.toLowerCase() === "q") this.tryGale(performance.now());
+      const emote = emoteByKey(event.key);
+      if (emote) this.emote(emote.text);
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
     this.canvas.addEventListener("pointermove", (event) => {
@@ -1181,6 +1280,9 @@ export class Game {
     this.tickMines();
     this.tickCapture(dt);
     this.tickWorldEvent(now);
+    this.tickConvoy(now);
+    this.tickKraken(now);
+    this.tickWindFx(now);
     this.tickWhirlpool(dt);
     this.tickSinking(now);
     this.noteBiome();
@@ -1211,6 +1313,7 @@ export class Game {
     let speed =
       sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * sailMultiplier(this.perks) * (dashing ? DASH_MULT : 1);
     speed *= this.currentBoost();
+    speed *= windBoostAt(this.player.x, this.player.y, this.world.windStreams);
     if (now < this.eventBoostUntil) speed *= 2;
     if (now < this.galeSurgeUntil) speed *= 1.45;
     const moving = desired !== null || dashing;
@@ -1307,6 +1410,7 @@ export class Game {
       if (shot.trail) this.scene.remove(shot.trail);
       return false;
     });
+    this.blastKraken(now);
     this.hitStop(HIT_STOP_MS + 4);
     this.punch(180, 1.15);
     this.burstBits(this.player.x, this.player.y, 10, "gold");
@@ -1548,6 +1652,20 @@ export class Game {
             }
           }
         }
+        if (!hit && this.kraken?.alive && Math.hypot(shot.x - this.kraken.x, shot.y - this.kraken.y) < 14) {
+          this.damageKraken(shot.damage, now);
+          hit = true;
+        }
+        if (!hit && this.pvp) {
+          for (const sailor of seaLink.sailors) {
+            if (sailor.id.endsWith(`:${seaLink.session}`)) continue;
+            if (Math.hypot(shot.x - sailor.x, shot.y - sailor.y) < 8) {
+              this.floater("PvP hit", sailor.x, sailor.y, "#fb7185");
+              hit = true;
+              break;
+            }
+          }
+        }
       } else if (Math.hypot(shot.x - this.player.x, shot.y - this.player.y) < PLAYER_RADIUS + 1.8) {
         hit = true;
         if (canTakeDamage(now, this.shieldUntil, this.iframeUntil) && now >= this.dashUntil) {
@@ -1598,6 +1716,7 @@ export class Game {
     npc.flashUntil = now + 140;
     if (hasPerk(this.perks, "chain_shot")) npc.slowUntil = now + 1800;
     this.galeCharge = addGaleCharge(this.galeCharge);
+    if (npc.role === "boss" || npc.bounty) this.bossEngaged = true;
     this.floater(`-${hit.removed}`, npc.x, npc.y, "#fff7d6");
     this.punch(70, 0.32);
     this.burstBits(npc.x, npc.y, 5, "wood");
@@ -1615,6 +1734,9 @@ export class Game {
     this.burstBits(npc.x, npc.y, 8, "gold");
     if (npc.role === "boss" || npc.bounty) this.hitStop(HIT_STOP_MS + 5);
     if (npc.kind === "raider") this.run.rivalsSunk += 1;
+    if (npc.role === "boss" || npc.role === "galleon" || npc.role === "captain" || npc.gold >= 80) {
+      this.spawnLoot({ id: `loot:repair:${npc.id}:${now}`, x: npc.x + 10, y: npc.y - 8, gold: 0, kind: "repair" });
+    }
     if (npc.bounty && this.contract) {
       const next = noteBounty(this.contract, npc.id);
       if (next.complete && !this.contract.complete) this.completeContract(next);
@@ -1733,8 +1855,14 @@ export class Game {
           const mat = item.ring.material as THREE.MeshBasicMaterial;
           mat.opacity = 0.45 + Math.sin(performance.now() / 180) * 0.3;
         }
-        if (dist <= 16) item.salvageMs += dt * 1000;
-        else item.salvageMs = Math.max(0, item.salvageMs - dt * 400);
+        const nowSalvage = performance.now();
+        if (dist <= 16) {
+          if (!item.salvageFrom) item.salvageFrom = nowSalvage;
+          item.salvageMs = nowSalvage - item.salvageFrom;
+        } else {
+          item.salvageFrom = 0;
+          item.salvageMs = 0;
+        }
         if (item.salvageMs < 1500) continue;
       } else {
         const pulled = magnetPull(item, this.player, dt, snap);
@@ -1750,7 +1878,11 @@ export class Game {
         item.taken = true;
         item.mesh.visible = false;
         this.voyageMemory = rememberCollected(this.voyageMemory, item.id);
-        if (item.gold > 0) {
+        if (item.kind === "repair") {
+          this.run.hull = Math.min(this.run.maxHull, this.run.hull + 1);
+          this.floater("+1 ♥", item.x, item.y, "#34d399");
+          this.burstBits(item.x, item.y, 4, "gold");
+        } else if (item.gold > 0) {
           if (item.kind === "relic" || item.gold >= 70) this.noteKill();
           const gold = applyGoldMultiplier(Math.round(item.gold * comboMultiplier(this.streak) * this.chainMult), this.elapsed());
           this.run = addGold(this.run, gold);
@@ -1779,6 +1911,7 @@ export class Game {
   private hurt(source: string): void {
     const hit = applyHeartHit(this.run.hull, 1);
     this.run.hull = hit.hull;
+    if (source === "Cannon Hit" || source === "Kraken") this.bossEngaged = true;
     this.damageText = `${source}  -${hit.removed} ♥`;
     this.damageUntil = performance.now() + 900;
     this.playerFlashUntil = performance.now() + 140;
@@ -1839,7 +1972,8 @@ export class Game {
 
   private spawnLoot(drop: LootProp, region?: RegionId): void {
     if (this.loot.has(drop.id)) return;
-    const mesh = drop.kind === "relic" ? makeBuoy() : this.models.clone(drop.kind === "barrel" ? "barrel" : "chest");
+    const mesh =
+      drop.kind === "relic" ? makeBuoy() : drop.kind === "repair" ? makeRepairCrate() : this.models.clone(drop.kind === "barrel" ? "barrel" : "chest");
     if (drop.kind === "relic") {
       mesh.traverse((child) => {
         const part = child as THREE.Mesh;
@@ -1857,7 +1991,7 @@ export class Game {
       ring.position.set(drop.x, 0.22, drop.y);
       this.scene.add(ring);
     }
-    this.loot.set(drop.id, { ...drop, taken: false, mesh, region, salvageMs: 0, ring });
+    this.loot.set(drop.id, { ...drop, taken: false, mesh, region, salvageMs: 0, salvageFrom: 0, ring });
   }
 
   private spawnKeg(id: string, fortId: string, x: number, y: number): void {
@@ -1916,6 +2050,8 @@ export class Game {
       zone: 1,
       wake: [],
       pennant: this.run.unbankedGold > 200,
+      pvp: this.pvp,
+      emote: performance.now() < this.localEmoteUntil ? this.localEmote : "",
     });
     const seen = new Set<string>();
     for (const sailor of seaLink.sailors) {
@@ -1925,12 +2061,22 @@ export class Game {
       if (!mesh) {
         mesh = this.models.clone("ship");
         brightenSails(mesh);
-        mesh.add(makeLabelSprite(sailor.handle, "#0e7490", "#ecfeff"));
+        dressRemoteSailor(mesh, sailor.id.length % 2 === 0);
+        mesh.add(makeLabelSprite(displayHandle(sailor.handle), "#0e7490", "#ecfeff"));
         this.scene.add(mesh);
         this.remote.set(sailor.id, mesh);
       }
       mesh.position.set(sailor.x, 0, sailor.y);
       mesh.rotation.y = -sailor.heading + Math.PI / 2;
+      if (sailor.speed > 4 && this.remoteWakes.length < 36) {
+        const wake = makeCyanWake();
+        wake.position.set(sailor.x - Math.cos(sailor.heading) * 8, 0.12, sailor.y - Math.sin(sailor.heading) * 8);
+        this.scene.add(wake);
+        this.remoteWakes.push(wake);
+      }
+      if (sailor.emote) {
+        this.remoteSpeech.set(sailor.id, { text: sailor.emote, until: performance.now() + 2800 });
+      }
     }
     for (const [id, mesh] of this.remote) {
       if (!seen.has(id)) {
@@ -1940,7 +2086,11 @@ export class Game {
     }
     for (const event of seaLink.takeEvents()) {
       if (event.id && event.id.endsWith(`:${seaLink.session}`)) continue;
-      if (event.type === "emote") this.onToast?.(`${event.text || "Ahoy!"}`);
+      if (event.type === "emote") {
+        const text = event.text || "Ahoy!";
+        if (event.id) this.remoteSpeech.set(event.id, { text, until: performance.now() + 2800 });
+        this.onToast?.(`${text}`);
+      }
       if (event.type === "beacon") this.onToast?.(`Beacon · ${event.island_name || "charted isle"}`);
       if (event.type === "broadside" && event.x !== undefined && event.y !== undefined) {
         this.splash(event.x, event.y);
@@ -1967,7 +2117,8 @@ export class Game {
     const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
     const short = Math.min(window.innerWidth, window.innerHeight) < 500;
     const harborView = this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
-    const view = harborView ? (short ? 176 : 214) : short ? 142 : 158;
+    const inWind = this.screen === "sail" && Boolean(windStreamAt(this.player.x, this.player.y, this.world.windStreams));
+    const view = (harborView ? (short ? 176 : 214) : short ? 142 : 158) * (inWind ? 1.12 : 1);
     this.applyView(view);
     const camX = this.screen === "title" ? 38 : harborView ? (short ? -2 : -10) : scenic ? -6 : this.player.x;
     const camY = this.screen === "title" ? 6 : harborView ? (short ? 124 : 102) : scenic ? 28 : this.player.y;
@@ -2192,10 +2343,15 @@ export class Game {
     const radar = [
       { x: 0, y: 0, kind: "harbor" },
       ...[...this.forts.values()].map((f) => ({ x: f.x, y: f.y, kind: f.captured ? "conquered" : "fort" })),
-      ...[...this.npcs.values()].filter((n) => n.alive).map((n) => ({ x: n.x, y: n.y, kind: "raider" })),
-      ...[...this.loot.values()].filter((item) => !item.taken).map((item) => ({ x: item.x, y: item.y, kind: "loot" })),
+      ...[...this.npcs.values()]
+        .filter((n) => n.alive)
+        .map((n) => ({ x: n.x, y: n.y, kind: n.id.startsWith("npc:convoy") ? "convoy" : "raider" })),
+      ...[...this.loot.values()]
+        .filter((item) => !item.taken)
+        .map((item) => ({ x: item.x, y: item.y, kind: item.kind === "repair" ? "repair" : "loot" })),
       ...seaLink.sailors.filter((s) => !s.id.endsWith(`:${seaLink.session}`)).map((s) => ({ x: s.x, y: s.y, kind: "player" })),
     ];
+    if (this.kraken?.alive) radar.push({ x: this.kraken.x, y: this.kraken.y, kind: "kraken" });
     if (this.waypoint) radar.push({ x: this.waypoint.x, y: this.waypoint.y, kind: "waypoint" });
     return {
       screen: this.screen,
@@ -2248,6 +2404,9 @@ export class Game {
       mapCenter: this.mapCenter,
       beacon: this.contractBeacon(),
       boss: this.bossHud(),
+      windStream: windStreamAt(this.player.x, this.player.y, this.world.windStreams) ? "⛵ WIND STREAM +55%" : "",
+      pvp: this.pvp,
+      speech: this.speechHud(),
       salvageLabel: this.contract?.contract.kind === "salvage" ? `Relics ${this.contract.progress}/${this.contract.contract.needed}` : "",
       briefing: now < this.briefingUntil && this.contract ? contractBriefing(this.contract.contract) : "",
       floaters: this.floaters.map((item) => ({ ...this.worldToScreenPoint(item.x, item.y), text: item.text, color: item.color })),
@@ -2283,13 +2442,16 @@ export class Game {
     const bottom = 110;
     const half = 28;
     const label = 20;
+    const dist = Math.hypot(goal.x - this.player.x, goal.y - this.player.y);
+    const onScreen = targetOnScreen(target.sx, target.sy, w, h);
+    if (!shouldShowBeacon({ dist, onScreen })) return null;
     const sx = Math.min(w - right - half, Math.max(left + half, target.sx));
     const sy = Math.min(h - bottom - half - label, Math.max(top + half, target.sy));
     return {
       sx,
       sy,
       angle,
-      dist: Math.round(Math.hypot(goal.x - this.player.x, goal.y - this.player.y)),
+      dist: Math.round(dist),
       icon: trackingBank ? "⚓" : this.contract?.contract.icon ?? "➤",
     };
   }
@@ -2298,7 +2460,27 @@ export class Game {
     if (this.contract?.contract.kind !== "bounty") return null;
     const boss = this.npcs.get(this.contract.contract.targetId);
     if (!boss || !boss.alive) return null;
+    const dist = Math.hypot(boss.x - this.player.x, boss.y - this.player.y);
+    if (!shouldShowBossBar({ dist, engaged: this.bossEngaged })) return null;
     return { name: boss.name, hp: boss.hp, maxHp: boss.maxHp };
+  }
+
+  private speechHud(): HudState["speech"] {
+    const now = performance.now();
+    const items: HudState["speech"] = [];
+    if (this.localEmote && now < this.localEmoteUntil) {
+      const point = this.worldToScreenPoint(this.player.x, this.player.y);
+      items.push({ id: "local", text: this.localEmote, sx: point.sx, sy: point.sy - 36 });
+    }
+    for (const sailor of seaLink.sailors) {
+      if (sailor.id.endsWith(`:${seaLink.session}`)) continue;
+      const bubble = this.remoteSpeech.get(sailor.id);
+      const text = bubble && now < bubble.until ? bubble.text : sailor.emote;
+      if (!text) continue;
+      const point = this.worldToScreenPoint(sailor.x, sailor.y);
+      items.push({ id: sailor.id, text, sx: point.sx, sy: point.sy - 36 });
+    }
+    return items;
   }
 
   private tickCapture(dt: number): void {
@@ -2334,6 +2516,133 @@ export class Game {
     this.regionUntil = now + 2800;
   }
 
+  private tickConvoy(now: number): void {
+    if (this.screen !== "sail") return;
+    if (!this.convoyAt) this.convoyAt = now + 16000;
+    if (now < this.convoyAt) return;
+    this.convoyAt = now + 42000;
+    this.launchConvoy(now);
+  }
+
+  private launchConvoy(now: number): void {
+    const x = this.player.x + 120;
+    const y = this.player.y - 40;
+    this.spawnNpc({
+      id: `npc:convoy:galleon:${Math.round(now)}`,
+      name: "Cursed Merchant Galleon",
+      role: "galleon",
+      region: regionAt(x, y).id,
+      x,
+      y,
+      heading: Math.PI,
+      hp: 110,
+      gold: 180,
+    });
+    this.spawnNpc({
+      id: `npc:convoy:escort-a:${Math.round(now)}`,
+      name: "Convoy Escort",
+      role: "skirmisher",
+      region: regionAt(x, y).id,
+      x: x + 28,
+      y: y + 18,
+      heading: Math.PI,
+      hp: 42,
+      gold: 40,
+    });
+    this.spawnNpc({
+      id: `npc:convoy:escort-b:${Math.round(now)}`,
+      name: "Convoy Escort",
+      role: "skirmisher",
+      region: regionAt(x, y).id,
+      x: x - 24,
+      y: y + 22,
+      heading: Math.PI,
+      hp: 42,
+      gold: 40,
+    });
+    this.onToast?.("Cursed Merchant Convoy spotted — gold on the horizon!");
+    this.regionToast = "Cursed Merchant Convoy";
+    this.regionUntil = now + 2800;
+  }
+
+  private tickKraken(now: number): void {
+    if (this.screen !== "sail") return;
+    const region = regionAt(this.player.x, this.player.y).id;
+    if (!this.kraken && (region === "storm_belt" || region === "dreadspire_atoll") && Math.random() < 0.004) {
+      this.launchKraken(this.player.x + 16, this.player.y + 10, now);
+    }
+    if (!this.kraken) return;
+    if (now > this.kraken.until) {
+      this.clearKraken();
+      return;
+    }
+    if (!this.kraken.alive || now < this.kraken.telegraphUntil) return;
+    const dist = Math.hypot(this.player.x - this.kraken.x, this.player.y - this.kraken.y);
+    if (dist < 16 && now >= this.dashUntil && canTakeDamage(now, this.shieldUntil, this.iframeUntil)) {
+      this.iframeUntil = now + 800;
+      this.hurt("Kraken");
+    }
+  }
+
+  private launchKraken(x: number, y: number, now: number): void {
+    this.clearKraken();
+    const ring = makeKrakenTelegraph();
+    ring.position.set(x, 0.2, y);
+    this.scene.add(ring);
+    const tentacles = [0, 1, 2].map((i) => {
+      const tentacle = makeKrakenTentacle();
+      tentacle.position.set(x + Math.cos(i * 2.1) * 8, 0, y + Math.sin(i * 2.1) * 8);
+      tentacle.visible = false;
+      this.scene.add(tentacle);
+      return tentacle;
+    });
+    this.kraken = { x, y, until: now + 9000, telegraphUntil: now + 1400, hp: 48, alive: true, ring, tentacles };
+    this.onToast?.("Kraken tentacles rising — Dash or Gale Burst!");
+    this.regionToast = "Kraken Ambush";
+    this.regionUntil = now + 2600;
+  }
+
+  private damageKraken(damage: number, now: number): void {
+    if (!this.kraken?.alive) return;
+    this.kraken.hp -= damage;
+    this.floater(`-${damage}`, this.kraken.x, this.kraken.y, "#ddd6fe");
+    if (this.kraken.hp > 0) return;
+    this.kraken.alive = false;
+    const gold = applyGoldMultiplier(Math.round(70 * comboMultiplier(this.streak) * this.chainMult), this.elapsed());
+    this.run = addGold(this.run, gold);
+    this.floater(`+${gold} g`, this.kraken.x, this.kraken.y, "#f5b73b");
+    this.burstBits(this.kraken.x, this.kraken.y, 8, "gold");
+    this.spawnLoot({ id: `loot:repair:kraken:${now}`, x: this.kraken.x + 8, y: this.kraken.y, gold: 0, kind: "repair" });
+    this.clearKraken();
+  }
+
+  private blastKraken(now: number): void {
+    if (!this.kraken?.alive) return;
+    if (Math.hypot(this.player.x - this.kraken.x, this.player.y - this.kraken.y) > 28) return;
+    this.damageKraken(48, now);
+  }
+
+  private clearKraken(): void {
+    if (!this.kraken) return;
+    this.scene.remove(this.kraken.ring);
+    for (const tentacle of this.kraken.tentacles) this.scene.remove(tentacle);
+    this.kraken = null;
+  }
+
+  private tickWindFx(now: number): void {
+    const stream = windStreamAt(this.player.x, this.player.y, this.world.windStreams);
+    if (!stream) return;
+    if (now > this.windToastUntil) {
+      this.windToastUntil = now + 1600;
+    }
+    if (Math.random() < 0.35) {
+      const mesh = makeCyanWake();
+      mesh.position.set(this.player.x - Math.cos(this.player.heading) * 6, 0.2, this.player.y - Math.sin(this.player.heading) * 6);
+      this.scene.add(mesh);
+      this.wakes.push(mesh);
+    }
+  }
+
   private spawnAmbush(): void {
     const id = `npc:ambush:${Math.round(performance.now())}`;
     this.spawnNpc({
@@ -2366,6 +2675,43 @@ export class Game {
     for (const ribbon of this.currents) {
       const mat = ribbon.material as THREE.MeshBasicMaterial;
       mat.opacity = 0.28 + Math.sin(now / 240) * 0.16;
+    }
+    for (const stream of this.windMeshes) {
+      stream.visible = this.screen === "sail" || this.screen === "paused" || this.screen === "map";
+      stream.traverse((node) => {
+        if (node.name === "wind-chevron") {
+          node.position.z += 0.18;
+          const parent = stream;
+          const lane = parent.children.find((child) => child.name === "wind-lane") as THREE.Mesh | undefined;
+          const length = lane ? (lane.geometry as THREE.PlaneGeometry).parameters.height : 200;
+          if (node.position.z > length / 2) node.position.z = -length / 2;
+        }
+        if (node.name === "wind-lane" && "opacity" in ((node as THREE.Mesh).material as THREE.MeshBasicMaterial)) {
+          ((node as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(now / 220) * 0.08;
+        }
+      });
+    }
+    this.scene.traverse((node) => {
+      if (node.name === "pennant-cloth") node.rotation.y = Math.sin(now / 280 + node.position.x) * 0.35;
+      if (node.name === "harbor-lantern") node.position.y = 3.5 + Math.sin(now / 360 + node.position.x) * 0.08;
+    });
+    this.remoteWakes = this.remoteWakes.filter((wake) => {
+      const mat = wake.material as THREE.MeshBasicMaterial;
+      mat.opacity *= 0.95;
+      if (mat.opacity < 0.05) {
+        this.scene.remove(wake);
+        return false;
+      }
+      return true;
+    });
+    if (this.kraken) {
+      const pulse = 0.45 + Math.sin(now / 140) * 0.25;
+      (this.kraken.ring.material as THREE.MeshBasicMaterial).opacity = this.kraken.alive ? pulse : 0;
+      for (const tentacle of this.kraken.tentacles) {
+        tentacle.visible = this.kraken.alive && now > this.kraken.telegraphUntil;
+        tentacle.position.y = Math.sin(now / 180) * 0.6;
+        tentacle.rotation.y = now / 700;
+      }
     }
     const pulse = 0.5 + Math.sin(now / 280) * 0.18;
     for (const isle of this.isles.values()) {

@@ -18,5 +18,8 @@ export function radarBlipColor(kind: string): string {
   if (kind === "loot") return "#f5b73b";
   if (kind === "rival" || kind === "raider") return "#fb7185";
   if (kind === "player") return "#67e8f9";
+  if (kind === "convoy") return "#f5b73b";
+  if (kind === "repair") return "#34d399";
+  if (kind === "kraken") return "#a78bfa";
   return "#e2e8f0";
 }

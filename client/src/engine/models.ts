@@ -194,6 +194,8 @@ export function makeIsland(
       tree(-radius * 0.3, -radius * 0.12, 0.75 * hillScale, pine),
     );
     if (pine) group.add(tree(radius * 0.05, -radius * 0.28, 1.05, true));
+    group.add(makeHarborLantern(radius * 0.42, radius * 0.38), makePennant(-radius * 0.18, radius * 0.46, 0xf5b73b));
+    if (!reef) group.add(makePier(radius));
   } else {
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.42, 0), mat(0x8b93a0, 0.86));
     rock.position.y = 2.1;
@@ -201,7 +203,7 @@ export function makeIsland(
     const rockB = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.26, 0), mat(0x6b7280, 0.86));
     rockB.position.set(radius * 0.28, 1.6, radius * 0.1);
     rockB.castShadow = true;
-    group.add(rock, rockB);
+    group.add(rock, rockB, makeHarborLantern(radius * 0.36, -radius * 0.28), makePennant(radius * 0.12, radius * 0.4, 0x67e8f9));
     if (silhouette === "stack") {
       const arch = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.28, radius * 0.08, 6, 10, Math.PI), mat(0x9aa3ad, 0.8));
       arch.position.set(-radius * 0.1, 2.4, radius * 0.18);
@@ -230,7 +232,19 @@ export function makeHarbor(): THREE.Group {
   const dock = new THREE.Mesh(new THREE.BoxGeometry(12, 0.6, 3.4), mat(0x8a5a2b, 0.8));
   dock.position.set(18, 1.1, 12);
   dock.castShadow = true;
-  group.add(tower, stripe, cap, lamp, dock, tree(8, -8, 1.05), tree(-2, -10, 0.85));
+  group.add(
+    tower,
+    stripe,
+    cap,
+    lamp,
+    dock,
+    tree(8, -8, 1.05),
+    tree(-2, -10, 0.85),
+    makeHarborLantern(14, 16),
+    makeHarborLantern(-12, 14),
+    makePennant(4, 18, 0xf5b73b),
+    makePennant(-16, 8, 0x67e8f9),
+  );
   return group;
 }
 
@@ -498,13 +512,22 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
         vec3 col = mix(uDeep, uShallow, clamp(depthMix, 0.0, 1.0));
         vec3 n = normalize(vNormalW);
         vec3 sun = normalize(uSun);
-        float spec = pow(max(dot(reflect(-sun, n), vec3(0.0, 1.0, 0.0)), 0.0), 48.0);
-        float sparkleSeed = hash(floor(vWorld.xz * 1.7) + floor(uTime * 7.0));
-        float sparkle = step(0.986, sparkleSeed) * (0.35 + spec * 1.4);
-        col += vec3(1.0, 0.96, 0.82) * (spec * 0.22 + sparkle * 0.55);
-        float cloud = noise(vWorld.xz * 0.012 + vec2(uTime * 0.018, uTime * 0.011));
-        cloud = smoothstep(0.52, 0.78, cloud);
-        col *= 1.0 - cloud * 0.16;
+        float spec = pow(max(dot(reflect(-sun, n), vec3(0.0, 1.0, 0.0)), 0.0), 42.0);
+        vec2 waveDir = normalize(vec2(0.86, 0.38));
+        vec2 across = vec2(-waveDir.y, waveDir.x);
+        float along = dot(vWorld.xz, waveDir);
+        float side = dot(vWorld.xz, across);
+        float band = sin(along * 0.11 + uTime * 0.62);
+        float thin = exp(-pow(side * 0.085 + sin(along * 0.07 + uTime * 0.4) * 0.35, 2.0) * 18.0);
+        float shimmer = 0.55 + 0.45 * sin(along * 0.33 - uTime * 1.4);
+        float glint = smoothstep(0.62, 0.94, band) * thin * shimmer;
+        col += vec3(1.0, 0.95, 0.78) * (spec * 0.12 + glint * 0.2);
+        vec2 cloudUv = vWorld.xz * 0.006 + vec2(uTime * 0.01, uTime * 0.006);
+        float c1 = noise(cloudUv);
+        float c2 = noise(cloudUv * 1.55 + vec2(3.1, 1.4));
+        float silhouette = smoothstep(0.6, 0.78, c1) * smoothstep(0.46, 0.72, c2);
+        float lobe = smoothstep(0.54, 0.8, noise(cloudUv * 0.5 + vec2(8.0, 2.0)));
+        col *= 1.0 - (silhouette * 0.7 + lobe * 0.25) * 0.14;
         float crest = smoothstep(0.78, 0.96, waveA * 0.5 + 0.5) * 0.07 * uChop;
         col = mix(col, uFoam, crest);
         col += vec3(0.18, 0.07, 0.02) * uWarmth * (0.18 + facet * 0.12);
@@ -776,6 +799,158 @@ export function makeCurrentRibbon(length: number): THREE.Mesh {
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.18;
+  return mesh;
+}
+
+export function makeWindStream(length: number, width: number): THREE.Group {
+  const group = new THREE.Group();
+  const lane = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, length),
+    new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  lane.rotation.x = -Math.PI / 2;
+  lane.position.y = 0.16;
+  lane.name = "wind-lane";
+  const core = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 0.28, length),
+    new THREE.MeshBasicMaterial({ color: 0xecfeff, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  core.rotation.x = -Math.PI / 2;
+  core.position.y = 0.18;
+  core.name = "wind-core";
+  group.add(lane, core);
+  const chevronMat = new THREE.MeshBasicMaterial({
+    color: 0xf0fdff,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const count = Math.max(5, Math.round(length / 42));
+  for (let i = 0; i < count; i += 1) {
+    const chevron = new THREE.Mesh(new THREE.ConeGeometry(width * 0.11, width * 0.24, 3), chevronMat.clone());
+    chevron.rotation.x = Math.PI / 2;
+    chevron.position.set(0, 0.22, -length / 2 + (i + 0.5) * (length / count));
+    chevron.name = "wind-chevron";
+    group.add(chevron);
+  }
+  return group;
+}
+
+export function makeHarborLantern(x: number, z: number): THREE.Group {
+  const group = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.4, 6), mat(0x6b4423, 0.82));
+  post.position.y = 1.7;
+  const lamp = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 1.15, roughness: 0.35 }),
+  );
+  lamp.position.y = 3.5;
+  lamp.name = "harbor-lantern";
+  group.add(post, lamp);
+  group.position.set(x, 1.2, z);
+  return group;
+}
+
+export function makePennant(x: number, z: number, color: number): THREE.Group {
+  const group = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.4, 5), mat(0x7c5a32, 0.8));
+  pole.position.y = 2.2;
+  const cloth = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.8, 0.9),
+    new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, flatShading: true }),
+  );
+  cloth.position.set(0.95, 3.7, 0);
+  cloth.name = "pennant-cloth";
+  group.add(pole, cloth);
+  group.position.set(x, 1.2, z);
+  return group;
+}
+
+export function makePier(radius: number): THREE.Group {
+  const group = new THREE.Group();
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.9, 0.45, 2.4), mat(0x8a5a2b, 0.82));
+  plank.position.set(radius * 0.72, 1.05, radius * 0.18);
+  const postA = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 2.4, 6), mat(0x6b4423, 0.85));
+  postA.position.set(radius * 0.42, 0.5, radius * 0.18);
+  const postB = postA.clone();
+  postB.position.x = radius * 1.02;
+  group.add(plank, postA, postB);
+  group.name = "isle-pier";
+  return group;
+}
+
+export function makeRepairCrate(): THREE.Group {
+  const group = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 3.2), mat(0x8a5a2b, 0.78));
+  box.position.y = 1.2;
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.35, 3.4), mat(0xa16207, 0.7));
+  lid.position.y = 2.4;
+  const crossV = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 1.3, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x059669, emissiveIntensity: 0.55 }),
+  );
+  crossV.position.set(0, 1.3, 1.66);
+  const crossH = new THREE.Mesh(
+    new THREE.BoxGeometry(1.3, 0.42, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x059669, emissiveIntensity: 0.55 }),
+  );
+  crossH.position.set(0, 1.3, 1.66);
+  group.add(box, lid, crossV, crossH);
+  return group;
+}
+
+export function makeKrakenTelegraph(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(10, 16, 28),
+    new THREE.MeshBasicMaterial({ color: 0x1e1b4b, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.2;
+  mesh.name = "kraken-telegraph";
+  return mesh;
+}
+
+export function makeKrakenTentacle(): THREE.Group {
+  const group = new THREE.Group();
+  const flesh = new THREE.MeshStandardMaterial({ color: 0x4c1d95, roughness: 0.62, flatShading: true });
+  const sucker = new THREE.MeshStandardMaterial({ color: 0xc4b5fd, roughness: 0.5, flatShading: true });
+  for (let i = 0; i < 5; i += 1) {
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(1.5 - i * 0.18, 1.7 - i * 0.16, 3.4, 7), flesh);
+    seg.position.set(Math.sin(i * 0.4) * 1.2, 1.6 + i * 2.6, Math.cos(i * 0.35) * 0.8);
+    seg.rotation.z = 0.18 * (i % 2 === 0 ? 1 : -1);
+    group.add(seg);
+    const cup = new THREE.Mesh(new THREE.SphereGeometry(0.38, 6, 6), sucker);
+    cup.position.set(seg.position.x + 1.1, seg.position.y, seg.position.z);
+    group.add(cup);
+  }
+  group.name = "kraken-tentacle";
+  return group;
+}
+
+export function makeSpeechSprite(text: string): THREE.Sprite {
+  return makeLabelSprite(text, "#ecfeff", "#0f172a");
+}
+
+export function dressRemoteSailor(root: THREE.Object3D, gold: boolean): void {
+  const sail = gold ? 0xf5b73b : 0x2dd4bf;
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = mesh.material;
+    if (Array.isArray(material) || !("color" in material)) return;
+    const cloned = (material as THREE.MeshStandardMaterial).clone();
+    const hsl = { h: 0, s: 0, l: 0 };
+    cloned.color.getHSL(hsl);
+    if (hsl.l > 0.28) cloned.color.setHex(sail);
+    mesh.material = cloned;
+  });
+}
+
+export function makeCyanWake(): THREE.Mesh {
+  const mesh = makeWake();
+  (mesh.material as THREE.MeshBasicMaterial).color.set("#67e8f9");
+  (mesh.material as THREE.MeshBasicMaterial).opacity = 0.8;
   return mesh;
 }
 

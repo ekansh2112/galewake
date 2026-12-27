@@ -57,6 +57,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - Left-click or `Space` — broadside along the aim line
 - `Shift` — dash
 - `Q` or right-click — Gale Burst when the charge meter is full
+- `1` `2` `3` — Ahoy! / Follow! / Attack!
 - `M` — Sea Chart
 - `E` — dock at Safe Harbor while inside the harbor ring
 
@@ -64,6 +65,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 - Floating left thumbstick to sail
 - **FIRE**, **DASH**, **BURST**, **MAP**
+- Compact emote button for Ahoy! / Follow! / Attack!
 - **DOCK AT PORT** when inside the harbor ring
 
 ## How a voyage works

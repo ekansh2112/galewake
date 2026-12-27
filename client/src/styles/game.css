@@ -62,8 +62,8 @@ html, body, #game-root {
 .hud-top {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
-  left: 12px;
-  right: 12px;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
   display: flex;
   gap: 8px;
   align-items: flex-start;
@@ -79,7 +79,7 @@ html, body, #game-root {
 }
 #radar { margin-left: 4px; }
 .hud-left-stack {
-  position: absolute; top: 62px; left: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+  position: absolute; top: 62px; left: max(12px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
 }
 .gold-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .gold { padding: 7px 12px; border-radius: 999px; color: var(--gold); font-weight: 800; }
@@ -87,7 +87,34 @@ html, body, #game-root {
 .gold.dim { color: #86efac; }
 .harbor-pill { padding: 7px 12px; border-radius: 999px; color: #a7f3d0; font-weight: 700; }
 .time-pill, .perk-row { padding: 7px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
-.perk-row { color: #a5f3fc; font-size: 12px; }
+.perk-row {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 0; background: transparent; border: 0; box-shadow: none;
+}
+.perk-pill {
+  background: #0f172a; border: 2px solid #67e8f9; box-shadow: 0 2px 0 #020617;
+  padding: 5px 10px; border-radius: 999px; color: #a5f3fc; font-size: 12px; font-weight: 800;
+}
+.wind-pill { padding: 7px 12px; border-radius: 999px; color: #99f6e4; font-weight: 800; border-color: #2dd4bf; }
+.speech-layer { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
+.speech-bubble {
+  position: absolute; transform: translate(-50%, -120%);
+  background: #ecfeff; color: #0f172a; border: 2px solid #67e8f9; border-radius: 14px;
+  padding: 6px 10px; font-weight: 800; font-size: 13px; white-space: nowrap;
+  box-shadow: 0 2px 0 #0e7490;
+}
+.emote-bar {
+  position: absolute; left: 50%; bottom: max(86px, calc(env(safe-area-inset-bottom) + 86px));
+  transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; z-index: 6;
+}
+.emote-btn, .emote-toggle, .pvp-toggle {
+  border: 0; border-radius: 12px; padding: 8px 10px; font-weight: 800; cursor: pointer;
+  background: rgba(15,23,42,0.88); color: #f8fafc;
+}
+.emote-btn kbd { color: #67e8f9; margin-right: 4px; }
+.emote-toggle { display: none; position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(168px, calc(env(safe-area-inset-bottom) + 168px)); width: 44px; height: 44px; border-radius: 50%; pointer-events: auto; z-index: 6; }
+.pvp-toggle { width: 100%; margin-top: 8px; background: #134e4a; color: #ccfbf1; }
+.pvp-toggle.pvp-on { background: #7f1d1d; color: #fecdd3; }
+.forts-chart { display: inline-block; margin: 10px 0; padding: 7px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
 .combat-feed {
   position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
   background: rgba(127, 29, 29, 0.86); padding: 8px 14px; border-radius: 999px; font-weight: 800;
@@ -413,7 +440,7 @@ html, body, #game-root {
 .gold-help { display: block; margin-top: 6px; color: #a7f3d0; font-size: 12px; }
 .sunk-help { color: #cbd5e1; font-size: 13px; margin: 0 8px 8px; }
 .controls-pill {
-  position: absolute; left: 50%; bottom: max(92px, calc(env(safe-area-inset-bottom) + 92px));
+  position: absolute; left: 50%; bottom: max(132px, calc(env(safe-area-inset-bottom) + 132px));
   transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
   background: rgba(15,23,42,0.88); border-radius: 999px; padding: 8px 12px; font-weight: 800; pointer-events: auto;
 }
@@ -462,15 +489,23 @@ html, body, #game-root {
   .ship-class-grid { grid-template-columns: 1fr 1fr 1fr; }
   .harbor-screen, .map-screen { padding-left: max(24px, calc(50% - 380px)); padding-right: max(24px, calc(50% - 380px)); }
 }
-@media (max-height: 430px) {
-  .hud-left-stack { top: 108px; }
+@media (max-height: 440px) {
+  .hud-left-stack { top: 58px; gap: 4px; }
+  .forts-pill { display: none !important; }
+  .gold { padding: 4px 8px; font-size: 12px; }
+  .gold-row { gap: 4px; }
+  .emote-bar { display: none; bottom: max(150px, calc(env(safe-area-inset-bottom) + 150px)); }
+  .emote-bar.open { display: flex; }
+  .emote-toggle { display: grid; place-items: center; }
+  .perk-row { display: flex; }
+  .time-pill { display: none; }
   .boss-bar { top: 50px; width: min(280px, 42vw); }
   .salvage-pill { top: 50px; }
   .contract-brief { top: 86px; font-size: 11px; padding: 6px 10px; }
   .region-toast { top: 124px; }
   .fs-btn { width: 34px; height: 34px; font-size: 14px; padding: 0; }
   .gold span { display: none; }
-  .time-pill, .perk-row { display: none; }
+  .time-pill { display: none; }
   .stick { width: 96px; height: 96px; }
   .knob { width: 42px; height: 42px; }
   .controls-pill { bottom: max(78px, calc(env(safe-area-inset-bottom) + 78px)); font-size: 12px; }

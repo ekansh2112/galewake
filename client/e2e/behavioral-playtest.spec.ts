@@ -619,7 +619,7 @@ test.describe("behavioral playtest", () => {
     await page.evaluate(() => window.__galewake!.teleport(590, -590));
     await page.waitForTimeout(300);
     await expect(page.locator("#boss-bar")).toBeVisible();
-    await expect(page.locator("#contract-beacon")).toBeVisible();
+    await expect(page.locator("#contract-beacon")).toBeHidden();
     const bounty = await page.evaluate(() => window.__galewake!.getState());
     expect(bounty.npcs.some((npc) => npc.id === "npc:redwake" && npc.role === "boss")).toBe(true);
     await shot(page, "c1_desktop_bounty_boss.png");
@@ -645,7 +645,7 @@ test.describe("behavioral playtest", () => {
     const relic = (await page.evaluate(() => window.__galewake!.getState())).relics.find((item) => item.id === "relic:wreck-1");
     expect(relic).toBeTruthy();
     await page.evaluate(({ x, y }) => window.__galewake!.teleport(x, y), { x: relic!.x, y: relic!.y });
-    await page.waitForTimeout(1700);
+    await page.waitForTimeout(2200);
     const salvage = await page.evaluate(() => window.__galewake!.getState());
     expect(salvage.contract?.progress ?? 0).toBeGreaterThanOrEqual(1);
     await expect(page.locator("#salvage-pill")).toContainText("1/3");

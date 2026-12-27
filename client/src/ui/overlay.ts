@@ -8,7 +8,9 @@ import { MODULE_META, UPGRADE_ORDER, type CaptainProfile, type ModuleId, type Sc
 import type { Game, HudState } from "../engine/Game";
 import { harbor, seaLink } from "../net/harbor";
 import { radarBlipColor, radarHeadingRotation, radarOffset } from "../core/radar";
-import type { PerkId } from "../core/perks";
+import { perkById, type PerkId } from "../core/perks";
+import { EMOTES } from "../core/emotes";
+import { containsRawPerkKey } from "../core/hud";
 
 const CONTROLS_KEY = "galewake.controlsSeen";
 
@@ -175,7 +177,29 @@ export class Overlay {
       brief.textContent = hud.briefing;
     }
     const perks = this.root.querySelector("#perk-row");
-    if (perks) perks.textContent = hud.perks.length ? hud.perks.join(" · ") : "";
+    if (perks) {
+      perks.innerHTML = hud.perks
+        .map((id) => {
+          const perk = perkById(id);
+          return `<span class="perk-pill">${perk.icon} ${perk.name}</span>`;
+        })
+        .join("");
+      perks.classList.toggle("hidden", hud.perks.length === 0);
+    }
+    const wind = this.root.querySelector("#wind-pill");
+    if (wind) {
+      wind.classList.toggle("hidden", !hud.windStream || hud.screen !== "sail");
+      wind.textContent = hud.windStream;
+    }
+    const speech = this.root.querySelector("#speech-layer");
+    if (speech) {
+      speech.innerHTML = (hud.speech ?? [])
+        .map(
+          (item) =>
+            `<div class="speech-bubble ${item.id === "local" ? "local" : "remote"}" data-speech="${item.id}" style="left:${item.sx}px;top:${item.sy}px">${item.text}</div>`,
+        )
+        .join("");
+    }
     const touch = hud.touchUi;
     const stick = this.root.querySelector("#stick-zone");
     if (stick) stick.classList.toggle("hidden", !touch);
@@ -238,6 +262,9 @@ export class Overlay {
     }
     this.paintFloaters(hud);
     this.drawRadar(hud);
+    if (containsRawPerkKey(this.root.innerHTML)) {
+      this.root.querySelectorAll("[data-perk]").forEach((node) => node.removeAttribute("data-perk"));
+    }
   }
 
   private title(): HTMLElement {
@@ -351,7 +378,8 @@ export class Overlay {
         <div class="pill harbor-pill hidden" id="harbor-pill">⚓ SAFE HARBOR</div>
         <div class="pill forts-pill" id="forts-pill">🏴 Forts Conquered  0</div>
         <div class="pill time-pill" id="time-pill">Sunlit Day · 1.0× gold</div>
-        <div class="perk-row" id="perk-row"></div>
+        <div class="perk-row hidden" id="perk-row"></div>
+        <div class="pill wind-pill hidden" id="wind-pill">⛵ WIND STREAM +55%</div>
         <div class="pill combo-badge hidden" id="combo-badge">×1</div>
         <div class="gale-meter" id="gale-meter"><i></i><span>GALE</span></div>
       </div>
@@ -363,6 +391,7 @@ export class Overlay {
       <div class="pill salvage-pill hidden" id="salvage-pill">Relics 0/3</div>
       <div class="contract-beacon hidden" id="contract-beacon"><i>➤</i><span>0m</span></div>
       <div class="floaters" id="floaters"></div>
+      <div class="speech-layer" id="speech-layer"></div>
       <div class="orient-prompt hidden" id="orient-prompt">Rotate to landscape for full controls</div>
       <div class="controls-pill hidden" id="controls-pill">
         <span>Steer · Aim & Fire · Dash / Dock</span>
@@ -382,6 +411,10 @@ export class Overlay {
         <button class="hot-key" id="hotbar-dock"><kbd>E</kbd> Dock</button>
         <button class="hot-key" id="hotbar-map"><kbd>M</kbd> Sea Chart</button>
       </div>
+      <div class="emote-bar" id="emote-bar">
+        ${EMOTES.map((emote) => `<button class="emote-btn" data-emote="${emote.text}" id="emote-${emote.id}"><kbd>${emote.key}</kbd> ${emote.label}</button>`).join("")}
+      </div>
+      <button class="emote-toggle" id="emote-toggle">💬</button>
       <button class="dock-btn hidden" id="dock-btn">⚓ DOCK / EXTRACT <small>TAP</small></button>
     `;
     wrap.querySelector("#mute-btn")?.addEventListener("click", () => {
@@ -405,6 +438,12 @@ export class Overlay {
       this.render();
     });
     wrap.querySelector("#mp-pill")?.addEventListener("click", () => this.openMultiplayer());
+    wrap.querySelectorAll(".emote-btn").forEach((btn) => {
+      btn.addEventListener("click", () => this.game?.emote((btn as HTMLElement).dataset.emote || "Ahoy!"));
+    });
+    wrap.querySelector("#emote-toggle")?.addEventListener("click", () => {
+      wrap.querySelector("#emote-bar")?.classList.toggle("open");
+    });
     wrap.querySelector("#controls-dismiss")?.addEventListener("click", () => {
       this.controlsPillUntil = 0;
       localStorage.setItem(CONTROLS_KEY, "1");
@@ -460,7 +499,7 @@ export class Overlay {
     const grid = wrap.querySelector("#perk-grid")!;
     for (const perk of cards) {
       const btn = el("button", "perk-card");
-      btn.dataset.perk = perk.id;
+      btn.dataset.perkTitle = perk.name;
       btn.innerHTML = `<b>${perk.icon} ${perk.name}</b><span>${perk.blurb}</span>`;
       btn.addEventListener("click", () => this.game?.pickPerk(perk.id as PerkId));
       grid.append(btn);
@@ -494,6 +533,10 @@ export class Overlay {
       <div class="yard-head"><span>SHIPYARD UPGRADES</span><em>Before → After</em></div>
       <div class="upgrade-grid" id="upgrade-grid"></div>
       <div class="contract-grid compact" id="harbor-contracts"></div>
+      <button class="pvp-toggle ${this.game?.getHud().pvp ? "pvp-on" : ""}" id="harbor-pvp-toggle">${
+        this.game?.getHud().pvp ? "⚔ OPEN PVP" : "🤝 FRIENDLY / CO-OP"
+      }</button>
+      <div class="pill forts-chart" id="harbor-forts">🏴 Forts Conquered  ${this.game?.getHud().fortsConquered ?? 0}</div>
       <button class="sail-out" id="sail-out">⚓ SAIL OUT<br><small>World progress stays · 3s Spawn Shield</small></button>
     `;
     const classGrid = wrap.querySelector("#ship-class-grid")!;
@@ -519,6 +562,11 @@ export class Overlay {
     wrap.querySelector("#sail-out")?.addEventListener("click", () => {
       audio.play("click");
       this.game?.sailOut();
+    });
+    wrap.querySelector("#harbor-pvp-toggle")?.addEventListener("click", () => {
+      const next = !(this.game?.getHud().pvp ?? false);
+      this.game?.setPvp(next);
+      this.render();
     });
     return wrap;
   }
@@ -662,6 +710,9 @@ export class Overlay {
           <button id="room-create">CREATE</button>
         </div>
         <button class="copy-invite" id="copy-invite">Copy Invite Link</button>
+        <button class="pvp-toggle ${this.game?.getHud().pvp ? "pvp-on" : ""}" id="pvp-toggle">${
+          this.game?.getHud().pvp ? "⚔ OPEN PVP" : "🤝 FRIENDLY / CO-OP"
+        }</button>
         <div class="mp-sailors">
           <b>Online Sailors</b>
           <div class="sailor-row you">${this.profile.handle ? `${this.profile.handle} · You` : "You"}</div>
@@ -687,6 +738,11 @@ export class Overlay {
       seaLink.setRoom(room);
       this.roomDraft = room;
       this.showToast(`Created sea ${room}`);
+      this.render();
+    });
+    wrap.querySelector("#pvp-toggle")?.addEventListener("click", () => {
+      const next = !(this.game?.getHud().pvp ?? false);
+      this.game?.setPvp(next);
       this.render();
     });
     wrap.querySelector("#copy-invite")?.addEventListener("click", async () => {

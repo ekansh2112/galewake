@@ -252,6 +252,12 @@ function bindDebug(current: Game): void {
     forceCombo: (streak: number) => current.forceCombo(streak),
     completeActiveContract: () => current.completeActiveContract(),
     visitShipyard: () => current.visitShipyard(),
+    emote: (text: string) => current.emote(text),
+    setPvp: (on: boolean) => current.setPvp(on),
+    grantPerk: (id: import("./core/perks").PerkId) => current.grantPerk(id),
+    spawnConvoy: () => current.spawnConvoy(),
+    spawnKraken: () => current.spawnKraken(),
+    spawnRepairCrate: (x?: number, y?: number) => current.spawnRepairCrate(x, y),
   };
 }
 
@@ -288,6 +294,12 @@ declare global {
       forceCombo: (streak: number) => void;
       completeActiveContract: () => void;
       visitShipyard: () => void;
+      emote: (text: string) => void;
+      setPvp: (on: boolean) => void;
+      grantPerk: (id: import("./core/perks").PerkId) => void;
+      spawnConvoy: () => void;
+      spawnKraken: () => void;
+      spawnRepairCrate: (x?: number, y?: number) => void;
     };
     __galewakeHarbor?: typeof harbor;
   }
