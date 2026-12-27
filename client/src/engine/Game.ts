@@ -416,6 +416,8 @@ export class Game {
   private remoteSpeech = new Map<string, { text: string; until: number }>();
   private remoteWakes: THREE.Mesh[] = [];
   private convoyAt = 0;
+  private convoyLane = 0;
+  private galeBursting = false;
   private kraken: {
     x: number;
     y: number;
@@ -519,7 +521,7 @@ export class Game {
     this.run.startedAt = this.voyageStarted;
     this.briefingUntil = performance.now() + 3000;
     this.eventAt = performance.now() + 38000;
-    this.convoyAt = performance.now() + 16000;
+    this.convoyAt = performance.now() + 28000;
     this.bossEngaged = false;
     this.onScreen?.(this.screen);
     this.publishHud(true);
@@ -875,7 +877,7 @@ export class Game {
       chainMult: this.chainMult,
       unlockedShips: this.profile.unlockedShips ?? ["sloop"],
       maxHull: this.run.maxHull,
-      loot: [...this.loot.values()].filter((item) => !item.taken).map((item) => ({ id: item.id, x: item.x, y: item.y, gold: item.gold })),
+      loot: [...this.loot.values()].filter((item) => !item.taken).map((item) => ({ id: item.id, x: item.x, y: item.y, gold: item.gold, kind: item.kind })),
       forts: [...this.forts.values()].map((fort) => ({
         id: fort.id,
         name: fort.name,
@@ -958,6 +960,7 @@ export class Game {
   nearestRaiderPos(): { id: string; x: number; y: number; hp: number } | null {
     const npc = [...this.npcs.values()]
       .filter((item) => item.alive && item.kind === "raider")
+      .filter((item) => !item.id.startsWith("npc:convoy") || Math.hypot(item.x - this.player.x, item.y - this.player.y) < 110)
       .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
     return npc ? { id: npc.id, x: npc.x, y: npc.y, hp: npc.hp } : null;
   }
@@ -1388,6 +1391,7 @@ export class Game {
   private tryGale(now: number): void {
     if (this.screen !== "sail" || !galeReady(this.galeCharge)) return;
     this.galeCharge = spendGale(this.galeCharge);
+    this.galeBursting = true;
     this.galeSurgeUntil = now + GALE_SURGE_MS;
     const ring = makeGaleRing();
     ring.position.set(this.player.x, 0.32, this.player.y);
@@ -1411,6 +1415,7 @@ export class Game {
       return false;
     });
     this.blastKraken(now);
+    this.galeBursting = false;
     this.hitStop(HIT_STOP_MS + 4);
     this.punch(180, 1.15);
     this.burstBits(this.player.x, this.player.y, 10, "gold");
@@ -1459,12 +1464,19 @@ export class Game {
       const dist = Math.hypot(this.player.x - npc.x, this.player.y - npc.y);
       const fromHome = Math.hypot(this.player.x - npc.homeX, this.player.y - npc.homeY);
       const leash = npc.role === "prowler" ? 280 : 190;
-      const aggroRange = npc.role === "skirmisher" ? 140 : npc.role === "patrol" ? 96 : 120;
-      const aggro = npc.kind === "raider" && dist < aggroRange && fromHome < leash;
+      const convoy = npc.id.startsWith("npc:convoy");
+      const aggroRange = convoy ? 72 : npc.role === "skirmisher" ? 140 : npc.role === "patrol" ? 96 : 120;
+      const aggro = npc.kind === "raider" && dist < aggroRange && (convoy || fromHome < leash);
       if (aggro) {
         npc.heading = Math.atan2(this.player.y - npc.y, this.player.x - npc.x);
         const range = npc.role === "galleon" || npc.role === "boss" ? RAIDER_FIRE_RANGE + 12 : RAIDER_FIRE_RANGE;
         this.tickEnemyFire(npc, npc.x, npc.y, dist < range, now, npc.role === "boss" ? 3 : 1, npc.id);
+      } else if (convoy) {
+        if (npc.cycle.phase === "telegraph") npc.cycle = idleCycle();
+        if (Math.hypot(npc.x, npc.y) > 1120) {
+          npc.alive = false;
+          npc.mesh.visible = false;
+        }
       } else {
         const homeDist = Math.hypot(npc.x - npc.homeX, npc.y - npc.homeY);
         if (homeDist > 36) npc.heading = Math.atan2(npc.homeY - npc.y, npc.homeX - npc.x);
@@ -1715,7 +1727,7 @@ export class Game {
     npc.hp = hit.hp;
     npc.flashUntil = now + 140;
     if (hasPerk(this.perks, "chain_shot")) npc.slowUntil = now + 1800;
-    this.galeCharge = addGaleCharge(this.galeCharge);
+    if (!this.galeBursting) this.galeCharge = addGaleCharge(this.galeCharge);
     if (npc.role === "boss" || npc.bounty) this.bossEngaged = true;
     this.floater(`-${hit.removed}`, npc.x, npc.y, "#fff7d6");
     this.punch(70, 0.32);
@@ -2005,13 +2017,15 @@ export class Game {
   private spawnNpc(npc: ArchipelagoWorld["npcs"][number]): void {
     if (this.npcs.has(npc.id)) return;
     const mesh = this.models.clone("ship");
-    const tint = npc.role === "merchant" ? 0x0f766e : npc.role === "boss" || npc.bounty ? 0x7f1d1d : npc.role === "fireship" ? 0x9a3412 : 0x7f1d1d;
+    const convoy = npc.id.startsWith("npc:convoy");
+    const tint = convoy ? 0xb45309 : npc.role === "merchant" ? 0x0f766e : npc.role === "boss" || npc.bounty ? 0x7f1d1d : npc.role === "fireship" ? 0x9a3412 : 0x7f1d1d;
     tintShip(mesh, tint);
     if (npc.role === "boss") {
       mesh.scale.multiplyScalar(1.45);
       mesh.add(makeBossAura());
     }
-    if (npc.role !== "merchant") mesh.add(makeLabelSprite(npc.name, "#7f1d1d", "#fff1f2"));
+    if (convoy) mesh.add(makeLabelSprite(npc.name, "#b45309", "#fff7d6"));
+    else if (npc.role !== "merchant") mesh.add(makeLabelSprite(npc.name, "#7f1d1d", "#fff1f2"));
     else mesh.add(makeLabelSprite(npc.name, "#0f766e", "#ecfeff"));
     mesh.position.set(npc.x, 0, npc.y);
     this.scene.add(mesh);
@@ -2295,8 +2309,8 @@ export class Game {
       name: "Night Prowler",
       role: "prowler",
       region: regionAt(this.player.x, this.player.y).id,
-      x: this.player.x + 160,
-      y: this.player.y - 110,
+      x: this.player.x + 260,
+      y: this.player.y - 190,
       heading: 0,
       hp: 80,
       gold: 90,
@@ -2436,10 +2450,11 @@ export class Game {
     const dx = target.sx - w / 2;
     const dy = target.sy - h / 2;
     const angle = Math.atan2(dy, dx);
-    const left = 96;
-    const right = 120;
-    const top = 96;
-    const bottom = 110;
+    const compact = h <= 440;
+    const left = compact ? 168 : 228;
+    const right = 128;
+    const top = compact ? 168 : 228;
+    const bottom = 118;
     const half = 28;
     const label = 20;
     const dist = Math.hypot(goal.x - this.player.x, goal.y - this.player.y);
@@ -2518,15 +2533,24 @@ export class Game {
 
   private tickConvoy(now: number): void {
     if (this.screen !== "sail") return;
-    if (!this.convoyAt) this.convoyAt = now + 16000;
+    if (!this.convoyAt) this.convoyAt = now + 28000;
     if (now < this.convoyAt) return;
-    this.convoyAt = now + 42000;
+    this.convoyAt = now + 48000;
     this.launchConvoy(now);
   }
 
   private launchConvoy(now: number): void {
-    const x = this.player.x + 120;
-    const y = this.player.y - 40;
+    const lanes = [
+      { x: -240, y: 60, heading: -0.28 },
+      { x: 40, y: -260, heading: 2.35 },
+      { x: 280, y: 140, heading: 3.42 },
+      { x: -80, y: 300, heading: 1.18 },
+    ];
+    const lane = lanes[this.convoyLane % lanes.length]!;
+    this.convoyLane += 1;
+    const x = lane.x;
+    const y = lane.y;
+    const heading = lane.heading;
     this.spawnNpc({
       id: `npc:convoy:galleon:${Math.round(now)}`,
       name: "Cursed Merchant Galleon",
@@ -2534,7 +2558,7 @@ export class Game {
       region: regionAt(x, y).id,
       x,
       y,
-      heading: Math.PI,
+      heading,
       hp: 110,
       gold: 180,
     });
@@ -2545,7 +2569,7 @@ export class Game {
       region: regionAt(x, y).id,
       x: x + 28,
       y: y + 18,
-      heading: Math.PI,
+      heading,
       hp: 42,
       gold: 40,
     });
@@ -2556,7 +2580,7 @@ export class Game {
       region: regionAt(x, y).id,
       x: x - 24,
       y: y + 22,
-      heading: Math.PI,
+      heading,
       hp: 42,
       gold: 40,
     });
@@ -2650,8 +2674,8 @@ export class Game {
       name: "Skirmisher Ambush",
       role: "skirmisher",
       region: regionAt(this.player.x, this.player.y).id,
-      x: this.player.x + 92,
-      y: this.player.y - 78,
+      x: this.player.x + 186,
+      y: this.player.y - 148,
       heading: Math.PI,
       hp: 40,
       gold: 36,

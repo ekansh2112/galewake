@@ -89,6 +89,13 @@ async function sailToward(page: Page, mobile: boolean, tx: number, ty: number, t
     }
     const dashed = await dodgeThreats(page, mobile);
     if (dashed) stickHeld = false;
+    if (state.hull <= 2) {
+      const repair = (state.loot ?? []).find((item) => item.kind === "repair" && Math.hypot(item.x - state.x, item.y - state.y) < 90);
+      if (repair) {
+        tx = repair.x;
+        ty = repair.y;
+      }
+    }
     const threat = await page.evaluate(() => window.__galewake!.nearestRaiderPos());
     if (threat && Math.hypot(threat.x - state.x, threat.y - state.y) < 110 && Date.now() - lastFire > 450) {
       if (mobile) await releaseSteer(page, mobile);
@@ -345,7 +352,7 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
   const perkVisible = (await page.locator("#perk-draft").count()) > 0;
   if (tag === "desktop" && perkVisible) await shot(page, "04_perk_draft.png");
   if (perkVisible) {
-    const patch = page.locator('.perk-card[data-perk="emergency_patch"]');
+    const patch = page.locator(".perk-card").filter({ hasText: "Emergency Patch" });
     if (await patch.count()) await patch.click();
     else await page.locator(".perk-card").first().click();
   }
@@ -381,6 +388,8 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
   });
 
   await page.keyboard.press("Escape");
+  const beforePause = await page.evaluate(() => window.__galewake!.getState());
+  if (beforePause.screen === "sunk") throw new Error(`${tag}: ship sank before pause`);
   await page.waitForSelector("#pause-overlay", { timeout: 4000 });
   const pauseText = await page.locator("#pause-overlay").innerText();
   await page.click("#resume-btn");
@@ -400,6 +409,7 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
 
   const reachedEmber = await sailToward(page, mobile, 470, -400, 90000);
   const ember = await page.evaluate(() => window.__galewake!.getState());
+  if (ember.screen === "sunk") throw new Error(`${tag}: ship sank before Ember Caldera`);
   const oceanB = await sampleOcean(page);
   if (tag === "desktop") await shot(page, "03_gameplay_ember_caldera.png");
   await sailToward(page, mobile, 90, 20, 90000);
@@ -431,8 +441,16 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
     const threat = await page.evaluate(() => window.__galewake!.nearestRaiderPos());
     if (threat && Math.hypot(threat.x - live.x, threat.y - live.y) < 140) {
       await fireAt(page, mobile, threat.x, threat.y);
+      if (live.galeReady) {
+        if (mobile) await page.click("#burst-btn", { timeout: 800, force: true }).catch(() => undefined);
+        else await page.keyboard.press("q");
+      }
     }
-    if (live.hull <= 2) await sailToward(page, mobile, -480, -480, 8000, 18);
+    if (live.hull <= 2) {
+      const repair = (live.loot ?? []).find((item) => item.kind === "repair" && Math.hypot(item.x - live.x, item.y - live.y) < 120);
+      if (repair) await sailToward(page, mobile, repair.x, repair.y, 8000, 6);
+      else await sailToward(page, mobile, -480, -480, 8000, 18);
+    }
     await page.waitForTimeout(1000);
   }
   if (tag === "desktop") await shot(page, "05_dusk_banking.png");
@@ -456,7 +474,9 @@ async function runViewport(page: Page, tag: string, mobile: boolean): Promise<vo
   if ((await page.locator("#harbor-sheet").count()) > 0) {
     const upgrade = page.locator(".upgrade-card").nth(1).locator("button");
     if (await upgrade.count()) await upgrade.click();
-    await page.waitForTimeout(400);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__galewake!.getState())).cannonDamage, { timeout: 8000 })
+      .toBeGreaterThan(lv1);
     await page.click("#sail-out");
     await page.waitForSelector("#sail-hud", { timeout: 8000 });
   }

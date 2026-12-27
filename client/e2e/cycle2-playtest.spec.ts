@@ -176,8 +176,14 @@ test("cycle 2 desktop juice, shipyard, push deeper, and HUD layout", async ({ br
   expect(yard).toContain("Galewind Frigate");
   await shot(page, "c2_shipyard_classes.png");
   const beforeHull = (await page.evaluate(() => window.__galewake!.getState())).maxHull;
-  await page.locator('.ship-class-card[data-ship="brig"] button').click();
-  await page.waitForTimeout(200);
+  await expect
+    .poll(async () => {
+      const current = await page.evaluate(() => window.__galewake!.getState());
+      if (current.shipClass === "brig") return current.shipClass;
+      await page.locator('.ship-class-card[data-ship="brig"] button').click();
+      return (await page.evaluate(() => window.__galewake!.getState())).shipClass;
+    }, { timeout: 6000 })
+    .toBe("brig");
   const brig = await page.evaluate(() => window.__galewake!.getState());
   expect(brig.shipClass).toBe("brig");
   expect(brig.maxHull).toBeGreaterThan(beforeHull);

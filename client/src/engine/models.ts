@@ -512,23 +512,29 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
         vec3 col = mix(uDeep, uShallow, clamp(depthMix, 0.0, 1.0));
         vec3 n = normalize(vNormalW);
         vec3 sun = normalize(uSun);
-        float spec = pow(max(dot(reflect(-sun, n), vec3(0.0, 1.0, 0.0)), 0.0), 42.0);
-        vec2 waveDir = normalize(vec2(0.86, 0.38));
+        float spec = pow(max(dot(reflect(-sun, n), vec3(0.0, 1.0, 0.0)), 0.0), 64.0);
+        vec2 waveDir = normalize(vec2(0.94, 0.18));
         vec2 across = vec2(-waveDir.y, waveDir.x);
         float along = dot(vWorld.xz, waveDir);
         float side = dot(vWorld.xz, across);
-        float band = sin(along * 0.11 + uTime * 0.62);
-        float thin = exp(-pow(side * 0.085 + sin(along * 0.07 + uTime * 0.4) * 0.35, 2.0) * 18.0);
-        float shimmer = 0.55 + 0.45 * sin(along * 0.33 - uTime * 1.4);
-        float glint = smoothstep(0.62, 0.94, band) * thin * shimmer;
-        col += vec3(1.0, 0.95, 0.78) * (spec * 0.12 + glint * 0.2);
-        vec2 cloudUv = vWorld.xz * 0.006 + vec2(uTime * 0.01, uTime * 0.006);
-        float c1 = noise(cloudUv);
-        float c2 = noise(cloudUv * 1.55 + vec2(3.1, 1.4));
-        float silhouette = smoothstep(0.6, 0.78, c1) * smoothstep(0.46, 0.72, c2);
-        float lobe = smoothstep(0.54, 0.8, noise(cloudUv * 0.5 + vec2(8.0, 2.0)));
-        col *= 1.0 - (silhouette * 0.7 + lobe * 0.25) * 0.14;
-        float crest = smoothstep(0.78, 0.96, waveA * 0.5 + 0.5) * 0.07 * uChop;
+        float waveCrest = smoothstep(0.42, 0.88, waveA * 0.5 + 0.5);
+        float lane = abs(fract(side * 0.031 + sin(along * 0.018 + uTime * 0.16) * 0.07) - 0.5);
+        float streak = 1.0 - smoothstep(0.01, 0.034, lane);
+        float dash = smoothstep(0.42, 0.9, sin(along * 0.085 - uTime * 0.95) * 0.5 + 0.5);
+        float shimmer = 0.62 + 0.38 * sin(along * 0.28 - uTime * 1.4);
+        float glint = waveCrest * streak * dash * shimmer;
+        col += vec3(1.0, 0.97, 0.86) * (spec * 0.06 + glint * 0.2);
+        vec2 cloudUv = vWorld.xz * 0.0064 + vec2(uTime * 0.006, uTime * 0.0025);
+        cloudUv.x *= 0.62;
+        float n1 = noise(cloudUv);
+        float n2 = noise(cloudUv * 1.85 + vec2(3.6, 2.1));
+        float body = smoothstep(0.6, 0.73, n1) * smoothstep(0.46, 0.66, n2);
+        float poly = floor(body * 4.0 + 0.001) / 4.0;
+        float lobe = smoothstep(0.58, 0.72, noise(cloudUv * vec2(1.15, 0.72) + vec2(6.4, 1.9)));
+        float silhouette = max(poly, floor(lobe * 3.0 + 0.001) / 3.0 * 0.7);
+        col *= 1.0 - silhouette * 0.3;
+        col = mix(col, col * vec3(0.72, 0.82, 0.9), silhouette * 0.42);
+        float crest = smoothstep(0.84, 0.98, waveA * 0.5 + 0.5) * 0.045 * uChop;
         col = mix(col, uFoam, crest);
         col += vec3(0.18, 0.07, 0.02) * uWarmth * (0.18 + facet * 0.12);
         gl_FragColor = vec4(col, 1.0);
@@ -842,8 +848,8 @@ export function makeHarborLantern(x: number, z: number): THREE.Group {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.4, 6), mat(0x6b4423, 0.82));
   post.position.y = 1.7;
   const lamp = new THREE.Mesh(
-    new THREE.SphereGeometry(0.42, 8, 8),
-    new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 1.15, roughness: 0.35 }),
+    new THREE.SphereGeometry(0.72, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 1.55, roughness: 0.28 }),
   );
   lamp.position.y = 3.5;
   lamp.name = "harbor-lantern";
@@ -869,12 +875,12 @@ export function makePennant(x: number, z: number, color: number): THREE.Group {
 
 export function makePier(radius: number): THREE.Group {
   const group = new THREE.Group();
-  const plank = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.9, 0.45, 2.4), mat(0x8a5a2b, 0.82));
-  plank.position.set(radius * 0.72, 1.05, radius * 0.18);
-  const postA = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 2.4, 6), mat(0x6b4423, 0.85));
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.15, 0.5, 3.1), mat(0x8a5a2b, 0.82));
+  plank.position.set(radius * 0.82, 1.05, radius * 0.18);
+  const postA = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 2.4, 6), mat(0x6b4423, 0.85));
   postA.position.set(radius * 0.42, 0.5, radius * 0.18);
   const postB = postA.clone();
-  postB.position.x = radius * 1.02;
+  postB.position.x = radius * 1.18;
   group.add(plank, postA, postB);
   group.name = "isle-pier";
   return group;

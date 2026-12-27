@@ -8,8 +8,8 @@ export function shouldShowBeacon(opts: {
   onScreen: boolean;
 }): boolean {
   if (opts.dist <= BEACON_HIDE_DIST) return false;
-  if (opts.onScreen && opts.dist <= 140) return false;
-  return opts.dist > BEACON_SHOW_DIST || !opts.onScreen;
+  if (opts.onScreen) return false;
+  return true;
 }
 
 export function targetOnScreen(
@@ -17,7 +17,7 @@ export function targetOnScreen(
   sy: number,
   width: number,
   height: number,
-  margin = 36,
+  margin = -72,
 ): boolean {
   return sx >= margin && sy >= margin && sx <= width - margin && sy <= height - margin;
 }

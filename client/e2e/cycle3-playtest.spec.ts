@@ -139,6 +139,7 @@ test("cycle 3 desktop HUD, wind stream, boss beacon, kraken perks", async ({ bro
   expect(kraken.screen).toBe("sail");
   expect(kraken.kraken?.alive).toBeTruthy();
   await expect(page.locator("#perk-row")).toContainText("Powder Kegs");
+  await expect(page.locator("#contract-beacon")).toBeHidden();
   await shot(page, "c3_kraken_or_convoy_event.png");
 
   expect(errors, errors.join(" | ")).toEqual([]);
@@ -170,6 +171,13 @@ test("cycle 3 mobile app-grade HUD has no distant boss bar or joystick overlap",
 
   await page.locator("#emote-toggle").click();
   await expect(page.locator("#emote-bar")).toBeVisible();
+  const emoteBar = await page.locator("#emote-bar").boundingBox();
+  expect(emoteBar).toBeTruthy();
+  expect(emoteBar!.x).toBeGreaterThan(844 * 0.55);
+  expect(emoteBar!.x + emoteBar!.width).toBeLessThanOrEqual(844 - 8);
+  expect(await boxesOverlap(page, "#emote-bar", "#stick")).toBe(false);
+  expect(await boxesOverlap(page, "#emote-bar", "#emote-toggle")).toBe(false);
+  await expect(page.locator("#emote-attack")).toContainText("Attack!");
   await shot(page, "c3_mobile_app_grade_hud.png");
   await context.close();
 });

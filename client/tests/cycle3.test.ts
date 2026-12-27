@@ -18,8 +18,12 @@ describe("cycle 3 HUD gating and perk labels", () => {
     expect(shouldShowBeacon({ dist: 0, onScreen: true })).toBe(false);
     expect(shouldShowBeacon({ dist: 40, onScreen: true })).toBe(false);
     expect(shouldShowBeacon({ dist: 90, onScreen: false })).toBe(false);
+    expect(shouldShowBeacon({ dist: 136, onScreen: true })).toBe(false);
+    expect(shouldShowBeacon({ dist: 420, onScreen: true })).toBe(false);
     expect(shouldShowBeacon({ dist: 420, onScreen: false })).toBe(true);
     expect(targetOnScreen(200, 200, 1280, 720)).toBe(true);
+    expect(targetOnScreen(-40, 200, 1280, 720)).toBe(true);
+    expect(targetOnScreen(-90, 200, 1280, 720)).toBe(false);
   });
 
   it("gates the boss HP bar until the player is nearby or engaged", () => {
