@@ -1,0 +1,15 @@
+Kenney.nl asset packs bundled with Galewake
+==========================================
+
+Pirate Pack, UI Pack Adventure, and Particle Pack
+by Kenney (www.kenney.nl)
+
+License: Creative Commons Zero (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Attribution is not required, but appreciated:
+  Kenney.nl / www.kenney.nl
+
+These packs are used as stylized base sprites. Galewake hero art
+(The Albatross fittings, Sun-Mist, Wind Ribbons, Chart Beacons,
+biomes, hazards, and HUD chrome) is original to this project.

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 168" role="img" aria-label="The Albatross">
+  <ellipse cx="64" cy="106" rx="34" ry="52" fill="rgba(14,91,138,0.18)"/>
+  <path d="M60 16 C88 40 90 80 90 80 C92 130 78 150 60 162 C42 150 28 130 30 80 C30 80 32 40 60 16 Z" fill="#C47A3A" stroke="#8A4E22" stroke-width="4"/>
+  <path d="M60 30 C78 48 80 80 80 82 C80 122 72 136 60 146 C48 136 40 122 40 82 C40 80 42 48 60 30 Z" fill="#E8C48A"/>
+  <rect x="57" y="38" width="6" height="96" fill="#C8923B"/>
+  <path d="M60 42 L86 80 L60 116 Z" fill="#FFF6E3" stroke="#F2E6CC" stroke-width="2"/>
+  <path d="M60 42 L42 82 L60 110 Z" fill="#F2E6CC"/>
+  <path d="M63 38 L78 44 L63 50 Z" fill="#E85D3F"/>
+  <circle cx="60" cy="24" r="9" fill="#F2B705" stroke="#C8923B" stroke-width="2"/>
+  <path d="M60 16 V32 M52 24 H68" stroke="#183244" stroke-width="2"/>
+</svg>
