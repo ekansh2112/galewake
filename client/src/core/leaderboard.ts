@@ -1,8 +1,3 @@
-import {
-  SAMPLE_ALLTIME,
-  SAMPLE_CHARTED,
-  SAMPLE_WEEKLY,
-} from "./constants";
 import { beaconCount } from "./beacons";
 import type { CaptainProfile, RankRow } from "./types";
 
@@ -15,39 +10,30 @@ function withYou(rows: RankRow[], you: RankRow): RankRow[] {
 }
 
 export function weeklyRanks(profile: CaptainProfile, weeklyGold: number): RankRow[] {
-  return withYou(
-    SAMPLE_WEEKLY.map((r) => ({ ...r })),
-    {
-      handle: profile.handle,
-      gold: weeklyGold,
-      note: `${beaconCount(profile)} Beacons · The Albatross`,
-      you: true,
-    },
-  );
+  return withYou([], {
+    handle: profile.handle,
+    gold: weeklyGold,
+    note: `${beaconCount(profile)} Beacons · The Albatross`,
+    you: true,
+  });
 }
 
 export function allTimeRanks(profile: CaptainProfile): RankRow[] {
-  return withYou(
-    SAMPLE_ALLTIME.map((r) => ({ ...r })),
-    {
-      handle: profile.handle,
-      gold: profile.lifetimeBanked,
-      note: "Lifetime banked Gold",
-      you: true,
-    },
-  );
+  return withYou([], {
+    handle: profile.handle,
+    gold: profile.lifetimeBanked,
+    note: "Lifetime banked Gold",
+    you: true,
+  });
 }
 
 export function chartedRanks(profile: CaptainProfile): RankRow[] {
-  return withYou(
-    SAMPLE_CHARTED.map((r) => ({ ...r })),
-    {
-      handle: profile.handle,
-      gold: beaconCount(profile),
-      note: `${beaconCount(profile)} landmarks this voyage`,
-      you: true,
-    },
-  );
+  return withYou([], {
+    handle: profile.handle,
+    gold: beaconCount(profile),
+    note: `${beaconCount(profile)} landmarks this voyage`,
+    you: true,
+  });
 }
 
 export function ranksFor(tab: RankTab, profile: CaptainProfile, weeklyGold: number): RankRow[] {

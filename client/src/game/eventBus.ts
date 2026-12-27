@@ -21,6 +21,9 @@ export type GameEvents = {
   "ui:google": void;
   "ui:joystick": { x: number; y: number };
   "ui:ranksTab": RankTab;
+  "ui:mute": void;
+  "ui:bankDock": void;
+  "ui:repairDock": void;
   profile: CaptainProfile;
   harbor: { awake: boolean };
 };
@@ -56,6 +59,12 @@ export interface HudSnapshot {
   atlasRange: number;
   mapOpen: boolean;
   mobile: boolean;
+  muted: boolean;
+  compass: string;
+  combatFeed: string;
+  damageFlash: boolean;
+  outpostPrompt: string;
+  gustRatio: number;
 }
 
 export interface DiscoveryPayload {

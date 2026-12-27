@@ -19,6 +19,7 @@ import {
 } from "./net/harbor";
 import { applyHarborPlayer } from "./net/api";
 import { Overlay } from "./ui/overlay";
+import { unlockAudio } from "./game/audio";
 
 const uiRoot = document.getElementById("ui-root");
 if (!uiRoot) throw new Error("UI root missing");
@@ -40,24 +41,41 @@ function applyProfile(next: CaptainProfile): void {
   bus.emit("profile", next);
 }
 
+function deviceRatio(): number {
+  return Math.min(window.devicePixelRatio || 1, 2.5);
+}
+
+function crispCanvas(target: Phaser.Game): void {
+  const dpr = deviceRatio();
+  const width = Math.max(2, Math.round(window.innerWidth * dpr));
+  const height = Math.max(2, Math.round(window.innerHeight * dpr));
+  target.scale.resize(width, height);
+  target.scale.setZoom(1 / dpr);
+  target.canvas.style.width = `${window.innerWidth}px`;
+  target.canvas.style.height = `${window.innerHeight}px`;
+}
+
 function startGame(next: CaptainProfile): void {
   applyProfile(next);
   if (game) {
     game.destroy(true);
     game = null;
   }
+  const dpr = deviceRatio();
   game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: "game-root",
     backgroundColor: "#28c7d4",
+    width: Math.round(window.innerWidth * dpr),
+    height: Math.round(window.innerHeight * dpr),
     scale: {
-      mode: Phaser.Scale.RESIZE,
+      mode: Phaser.Scale.NONE,
       autoCenter: Phaser.Scale.CENTER_BOTH,
-      width: window.innerWidth,
-      height: window.innerHeight,
+      zoom: 1 / dpr,
     },
     render: {
       antialias: true,
+      pixelArt: false,
       roundPixels: false,
       preserveDrawingBuffer: true,
     },
@@ -67,6 +85,10 @@ function startGame(next: CaptainProfile): void {
         booting.registry.set("profile", next);
       },
     },
+  });
+  crispCanvas(game);
+  window.addEventListener("resize", () => {
+    if (game) crispCanvas(game);
   });
 }
 
@@ -79,7 +101,11 @@ async function syncCaptain(handle: string, current: CaptainProfile): Promise<voi
   if (harbor.awake) seaLink.connect(next.handle);
 }
 
+window.addEventListener("pointerdown", () => unlockAudio(), { once: false });
+window.addEventListener("keydown", () => unlockAudio(), { once: false });
+
 bus.on("ui:guest", (handle) => {
+  unlockAudio();
   const next = profile?.handle ? { ...profile, handle: createProfile(handle).handle } : createProfile(handle);
   startGame(next);
   bus.emit("screen", "port");

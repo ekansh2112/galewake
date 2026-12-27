@@ -191,12 +191,20 @@ export class Overlay {
             <div class="pill" id="gold-pill"><span class="gold-coin"></span> <span id="gold-val">0 G</span></div>
             <div class="pill" id="cargo-pill">▣ Cargo 0/5</div>
           </div>
-          <div class="pill gust-meter" id="gust-meter"><span>Gust Surge</span><span class="gust-track"><span id="gust-fill"></span></span></div>
+          <div class="pill gust-meter" id="gust-meter"><span>Gust Dash · SPACE</span><span class="gust-track"><span id="gust-fill"></span></span></div>
+          <button class="btn btn-cream mute-btn interactive" id="mute-btn">🔊</button>
         </div>
         <div class="atlas-mini interactive" id="atlas-mini">
           <canvas id="atlas-canvas" width="220" height="220"></canvas>
-          <div class="cap" id="atlas-cap">SEA ATLAS · Astrolabe Lv 1</div>
+          <div class="cap" id="atlas-cap">SEA MAP · tap for full chart</div>
         </div>
+      </div>
+      <div class="compass-arrow hidden" id="compass-arrow">⚔️ Fort · 180m</div>
+      <div class="damage-vignette hidden" id="damage-vignette"></div>
+      <div class="combat-feed hidden" id="combat-feed"></div>
+      <div class="outpost-prompt hidden interactive" id="outpost-prompt">
+        <button class="btn btn-amber" id="bank-dock">Bank Gold</button>
+        <button class="btn btn-emerald" id="repair-dock">Repair 1 ♥ · 50 G</button>
       </div>
       <div class="island-hint hidden" id="island-hint"></div>
       <div class="banner hidden" id="draft-banner"></div>
@@ -205,15 +213,15 @@ export class Overlay {
         <div class="action-col">
           <div class="action-row">
             <button class="btn btn-cream" id="emote-btn">Ahoy!</button>
-            <button class="btn btn-emerald" id="gust-btn">GUST!</button>
+            <button class="btn btn-emerald" id="gust-btn">GUST DASH</button>
           </div>
           <button class="btn btn-coral claim-btn" id="claim-btn">GRAB LOOT!</button>
         </div>
       </div>
-      <div class="desktop-hints">WASD Sail · SPACE Gust Surge · F Broadside · E Grab / Hook Tow · M Full Map</div>
+      <div class="desktop-hints">WASD 360° Sail · SPACE Gust Dash · F / Click Broadside · E Claim · M Full Map</div>
       <div class="desktop-actions">
         <button class="btn btn-cream" id="port-btn">Home Port</button>
-        <button class="btn btn-emerald" id="gust-desk">GUST SURGE</button>
+        <button class="btn btn-emerald" id="gust-desk">GUST DASH</button>
         <button class="btn btn-coral" id="broadside-btn">BROADSIDE</button>
       </div>
     `;
@@ -224,6 +232,9 @@ export class Overlay {
     wrap.querySelector("#claim-btn")?.addEventListener("click", () => bus.emit("ui:claim", undefined));
     wrap.querySelector("#broadside-btn")?.addEventListener("click", () => bus.emit("ui:broadside", undefined));
     wrap.querySelector("#port-btn")?.addEventListener("click", () => bus.emit("ui:homePort", undefined));
+    wrap.querySelector("#mute-btn")?.addEventListener("click", () => bus.emit("ui:mute", undefined));
+    wrap.querySelector("#bank-dock")?.addEventListener("click", () => bus.emit("ui:bankDock", undefined));
+    wrap.querySelector("#repair-dock")?.addEventListener("click", () => bus.emit("ui:repairDock", undefined));
     this.bindJoystick(wrap);
     if (this.hud?.mapOpen) wrap.append(this.fullMap());
     return wrap;
@@ -276,6 +287,11 @@ export class Overlay {
     const claim = document.getElementById("claim-btn");
     const hint = document.getElementById("island-hint");
     const gustFill = document.getElementById("gust-fill");
+    const mute = document.getElementById("mute-btn");
+    const compass = document.getElementById("compass-arrow");
+    const feed = document.getElementById("combat-feed");
+    const vignette = document.getElementById("damage-vignette");
+    const outpost = document.getElementById("outpost-prompt");
     if (zone) {
       const label = this.hud.pvp
         ? `GALEWAKE · Zone 4: ${this.hud.zoneName} (PvP) · ${this.hud.liveSailors} live`
@@ -298,11 +314,22 @@ export class Overlay {
       hint.classList.toggle("hidden", !this.hud.islandHint);
     }
     if (gustFill) gustFill.style.width = `${Math.max(8, Math.min(100, this.hud.gust))}%`;
+    if (mute) mute.textContent = this.hud.muted ? "🔇" : "🔊";
+    if (compass) {
+      compass.textContent = this.hud.compass;
+      compass.classList.toggle("hidden", !this.hud.compass);
+    }
+    if (feed) {
+      feed.textContent = this.hud.combatFeed;
+      feed.classList.toggle("hidden", !this.hud.combatFeed);
+    }
+    if (vignette) vignette.classList.toggle("hidden", !this.hud.damageFlash);
+    if (outpost) outpost.classList.toggle("hidden", !this.hud.outpostPrompt);
     if (banner) {
       banner.textContent = this.hud.draftLabel;
       banner.classList.toggle("hidden", !this.hud.draftLabel);
     }
-    if (cap) cap.textContent = `SEA ATLAS · Astrolabe Lv ${this.hud.astrolabeLevel}`;
+    if (cap) cap.textContent = "SEA MAP · tap for full chart";
     if (claim) claim.textContent = this.hud.nearIsland ? "GRAB LOOT!" : this.hud.towing ? "TOWING SALVAGE" : "GRAB LOOT!";
     const existing = document.querySelector(".fullmap");
     if (this.hud.mapOpen && !existing) this.root.append(this.fullMap());
@@ -320,7 +347,7 @@ export class Overlay {
 
   fullMap(): HTMLElement {
     const wrap = el("div", "fullmap");
-    wrap.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><strong>Sea Atlas</strong><button class="btn btn-cream" id="close-map">Close</button></div><canvas id="fullmap-canvas" width="900" height="700"></canvas>`;
+    wrap.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><strong>Sea Map</strong><button class="btn btn-cream" id="close-map">Close</button></div><canvas id="fullmap-canvas" width="900" height="700"></canvas><div class="map-legend">⚓ Home Port · ⚔️ Pirate Fort · 💰 Outpost Dock · ☠️ Raider · 🟢 Live Player</div>`;
     wrap.querySelector("#close-map")?.addEventListener("click", () => bus.emit("ui:toggleMap", undefined));
     return wrap;
   }
@@ -422,14 +449,13 @@ export class Overlay {
 
 interface AtlasData {
   world: {
-    islands: { id: string; x: number; y: number; biome: string; zone: number }[];
-    cutters: { cx: number; cy: number }[];
+    islands: { id: string; x: number; y: number; biome: string; zone: number; radius?: number }[];
   };
-  revealed: Set<string>;
   player: { x: number; y: number; heading: number };
-  bots: { x: number; y: number; handle: string }[];
-  beacons: Record<string, unknown>;
-  astrolabe: number;
+  forts: { x: number; y: number; captured: boolean; name: string }[];
+  docks: { x: number; y: number; name: string }[];
+  raiders: { x: number; y: number }[];
+  live: { x: number; y: number; handle: string }[];
 }
 
 function drawAtlas(canvas: HTMLCanvasElement, data: AtlasData, full: boolean): void {
@@ -438,11 +464,11 @@ function drawAtlas(canvas: HTMLCanvasElement, data: AtlasData, full: boolean): v
   const w = canvas.width;
   const h = canvas.height;
   g.clearRect(0, 0, w, h);
-  g.fillStyle = "#1689b8";
+  g.fillStyle = "#1ec4d4";
   g.beginPath();
   g.arc(w / 2, h / 2, Math.min(w, h) / 2 - 4, 0, Math.PI * 2);
   g.fill();
-  const scale = ((Math.min(w, h) / 2 - 10) / WORLD_RADIUS) * (full ? 1 : 1);
+  const scale = (Math.min(w, h) / 2 - 10) / WORLD_RADIUS;
   const tx = (x: number) => w / 2 + x * scale;
   const ty = (y: number) => h / 2 + y * scale;
   g.strokeStyle = "rgba(255,246,227,0.35)";
@@ -451,30 +477,68 @@ function drawAtlas(canvas: HTMLCanvasElement, data: AtlasData, full: boolean): v
     g.arc(w / 2, h / 2, r * scale, 0, Math.PI * 2);
     g.stroke();
   });
-  g.fillStyle = "#f2b705";
-  g.beginPath();
-  g.arc(tx(0), ty(0), 4, 0, Math.PI * 2);
-  g.fill();
   for (const island of data.world.islands) {
-    const known = data.astrolabe >= 2 || Boolean(data.beacons[island.id]);
-    if (!known && !full) continue;
     g.fillStyle = island.biome === "glacier_spire" ? "#d7f4fa" : island.biome === "obsidian_caldera" ? "#3a3330" : "#f3e2b8";
     g.beginPath();
-    g.arc(tx(island.x), ty(island.y), full ? 5 : 3, 0, Math.PI * 2);
+    g.ellipse(tx(island.x), ty(island.y), full ? 8 : 5, full ? 6 : 4, 0, 0, Math.PI * 2);
     g.fill();
   }
-  for (const bot of data.bots) {
-    g.fillStyle = "#e85d3f";
-    g.fillRect(tx(bot.x) - 2, ty(bot.y) - 2, 4, 4);
+  g.fillStyle = "#f2b705";
+  g.beginPath();
+  g.arc(tx(0), ty(0), full ? 9 : 6, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#183244";
+  g.font = full ? "bold 16px sans-serif" : "bold 11px sans-serif";
+  g.fillText("⚓", tx(0) - 8, ty(0) - 10);
+  if (full) g.fillText("Home Port", tx(0) + 12, ty(0) - 12);
+  for (const fort of data.forts ?? []) {
+    g.fillStyle = fort.captured ? "#1fa97c" : "#d63b3b";
+    g.beginPath();
+    g.arc(tx(fort.x), ty(fort.y), full ? 8 : 5, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#183244";
+    g.font = full ? "bold 15px sans-serif" : "bold 10px sans-serif";
+    g.fillText(fort.captured ? "⚑" : "⚔️", tx(fort.x) - 8, ty(fort.y) - 8);
+    if (full) g.fillText(fort.name, tx(fort.x) + 10, ty(fort.y) + 14);
+  }
+  for (const dock of data.docks ?? []) {
+    g.fillStyle = "#f2b705";
+    g.fillRect(tx(dock.x) - 5, ty(dock.y) - 5, 10, 10);
+    g.fillStyle = "#183244";
+    g.font = full ? "bold 15px sans-serif" : "bold 10px sans-serif";
+    g.fillText("💰", tx(dock.x) - 8, ty(dock.y) - 8);
+    if (full) g.fillText(dock.name, tx(dock.x) + 10, ty(dock.y) - 10);
+  }
+  for (const raider of data.raiders ?? []) {
+    g.fillStyle = "#8b1e2d";
+    g.beginPath();
+    g.arc(tx(raider.x), ty(raider.y), full ? 6 : 3.5, 0, Math.PI * 2);
+    g.fill();
+    if (full) {
+      g.fillStyle = "#183244";
+      g.font = "bold 13px sans-serif";
+      g.fillText("☠️", tx(raider.x) - 8, ty(raider.y) - 8);
+    }
+  }
+  for (const live of data.live ?? []) {
+    g.fillStyle = "#1fa97c";
+    g.beginPath();
+    g.arc(tx(live.x), ty(live.y), full ? 6 : 3.5, 0, Math.PI * 2);
+    g.fill();
+    if (full) {
+      g.fillStyle = "#183244";
+      g.font = "bold 12px sans-serif";
+      g.fillText(`🟢 ${live.handle}`, tx(live.x) + 8, ty(live.y) + 4);
+    }
   }
   g.save();
   g.translate(tx(data.player.x), ty(data.player.y));
   g.rotate(data.player.heading);
   g.fillStyle = "#fff6e3";
   g.beginPath();
-  g.moveTo(7, 0);
-  g.lineTo(-5, 4);
-  g.lineTo(-5, -4);
+  g.moveTo(8, 0);
+  g.lineTo(-6, 5);
+  g.lineTo(-6, -5);
   g.closePath();
   g.fill();
   g.restore();

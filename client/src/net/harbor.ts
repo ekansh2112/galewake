@@ -1,5 +1,4 @@
 import { beaconCount } from "../core/beacons";
-import { SAMPLE_ALLTIME, SAMPLE_CHARTED, SAMPLE_WEEKLY } from "../core/constants";
 import { ranksFor, type RankTab } from "../core/leaderboard";
 import type { CaptainProfile, RankRow } from "../core/types";
 import {
@@ -107,9 +106,9 @@ export async function refreshRanks(profile: CaptainProfile, weeklyGold: number):
       fetchLeaderboard("beacons"),
       fetchLeaderboard("all_time"),
     ]);
-    harbor.ranks.weekly = fillFlavor(markYou(weekly, profile, weeklyGold || profile.lifetimeBanked), SAMPLE_WEEKLY, profile);
-    harbor.ranks.charted = fillFlavor(markYou(beacons, profile, beaconCount(profile)), SAMPLE_CHARTED, profile);
-    harbor.ranks.alltime = fillFlavor(markYou(allTime, profile, profile.bankedGold), SAMPLE_ALLTIME, profile);
+    harbor.ranks.weekly = markYou(weekly, profile, weeklyGold || profile.lifetimeBanked);
+    harbor.ranks.charted = markYou(beacons, profile, beaconCount(profile));
+    harbor.ranks.alltime = markYou(allTime, profile, profile.bankedGold);
   } catch {
     harbor.ranks.weekly = ranksFor("weekly", profile, weeklyGold);
     harbor.ranks.charted = ranksFor("charted", profile, weeklyGold);
@@ -133,17 +132,6 @@ function markYou(rows: RankRow[], profile: CaptainProfile, fallbackGold: number)
     });
   }
   return mapped.sort((a, b) => b.gold - a.gold);
-}
-
-function fillFlavor(live: RankRow[], flavor: RankRow[], profile: CaptainProfile): RankRow[] {
-  const seen = new Set(live.map((row) => row.handle));
-  const extra = flavor
-    .filter((row) => !seen.has(row.handle) && row.handle !== profile.handle)
-    .map((row) => ({ ...row, you: false }));
-  return [...live, ...extra].sort((a, b) => b.gold - a.gold).map((row) => ({
-    ...row,
-    you: row.handle === profile.handle,
-  }));
 }
 
 export async function harborBank(

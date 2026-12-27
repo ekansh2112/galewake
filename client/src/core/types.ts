@@ -89,6 +89,64 @@ export interface WindRibbon {
   zone: ZoneId;
 }
 
+export interface FortTower {
+  id: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+}
+
+export interface PirateFort {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  towers: FortTower[];
+  vaultGold: number;
+}
+
+export interface OutpostDock {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+}
+
+export interface TreasureCove {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  gold: number;
+}
+
+export interface SeaCrate {
+  id: string;
+  x: number;
+  y: number;
+  gold: number;
+  kind: "crate" | "barrel";
+}
+
+export interface WindRing {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export interface NpcSpawn {
+  id: string;
+  kind: "raider" | "merchant";
+  x: number;
+  y: number;
+  heading: number;
+  hp: number;
+  gold: number;
+}
+
 export interface World {
   seed: number;
   seasonId: string;
@@ -102,6 +160,12 @@ export interface World {
   squalls: Squall[];
   cutters: CutterPatrol[];
   ribbons: WindRibbon[];
+  forts: PirateFort[];
+  outposts: OutpostDock[];
+  coves: TreasureCove[];
+  crates: SeaCrate[];
+  rings: WindRing[];
+  npcs: NpcSpawn[];
 }
 
 export interface Upgrades {

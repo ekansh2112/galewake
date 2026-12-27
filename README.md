@@ -1,8 +1,8 @@
 # Galewake
 
-Bright, sunlit 2D ocean exploration and treasure hunting for web and mobile. Captain **The Albatross**, part the pearl-gold **Sun-Mist**, ride **Wind Ribbons**, plant **Chart Beacons**, and bank Gold at **Home Port**.
+Bright, sunlit 2D ocean action for web and mobile. Captain **The Albatross** with crisp 360° sailing, auto-broadsides, Gust Dash, pirate forts, raiders, and Home Port upgrades.
 
-Phase 1 is the playable ocean. Phase 2 adds the FastAPI harbor with Neon Postgres, Upstash Redis, and Guest/Google JWT auth. Phase 3 opens live WebSocket sea shards with wake-drafting and Corsair Reach PvP.
+Galewake 2.0 Core Feel keeps the FastAPI harbor (Neon Postgres, Upstash Redis, Guest/Google JWT) and live WebSocket sea shards. Fake named bots are gone: live captains show as `@handle`, while NPC ships are labeled **Raider Sloop** or **Merchant**.
 
 ## Monorepo
 

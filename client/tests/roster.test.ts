@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { rivalRoster } from "../src/core/roster";
 import { generateWorld } from "../src/core/world";
 
-describe("rival roster and island names", () => {
-  it("never assigns the local captain handle to an AI sailor", () => {
-    const roster = rivalRoster("@kairo");
-    expect(roster).not.toContain("@kairo");
-    expect(new Set(roster).size).toBe(roster.length);
-    expect(roster.length).toBeGreaterThanOrEqual(6);
+describe("honest NPC labels and island names", () => {
+  it("spawns Raider Sloop and Merchant NPCs instead of fake human handles", () => {
+    const world = generateWorld(424242);
+    expect(world.npcs.some((npc) => npc.kind === "raider")).toBe(true);
+    expect(world.npcs.some((npc) => npc.kind === "merchant")).toBe(true);
+    expect(world.npcs.every((npc) => !npc.id.includes("@"))).toBe(true);
+    const fake = ["@mira", "@tala", "@solen", "@renji", "@nora", "@veyra", "@bryn"];
+    expect(world.npcs.some((npc) => fake.includes(npc.id))).toBe(false);
   });
 
   it("gives every island a unique poetic name", () => {
