@@ -51,6 +51,10 @@ export function applyGoldMultiplier(gold: number, elapsedMs: number): number {
   return Math.round(gold * timeOfDay(elapsedMs).multiplier);
 }
 
+export function mixPalette(a: string, b: string, t: number): string {
+  return mixHex(a, b, t);
+}
+
 function mixHex(a: string, b: string, t: number): string {
   const pa = hex(a);
   const pb = hex(b);

@@ -28,7 +28,12 @@ async function waitLive(page: Page, count: number): Promise<string> {
 test("two real clients show 2 online and share ship movement", async ({ browser }: { browser: Browser }) => {
   const errors: string[] = [];
   const ctxA = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-  const ctxB = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctxB = await browser.newContext({
+    viewport: { width: 844, height: 390 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 2,
+  });
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
   for (const page of [a, b]) {
@@ -64,6 +69,12 @@ test("two real clients show 2 online and share ship movement", async ({ browser 
   const rowsB = await b.locator("#mp-modal .sailor-row").count();
   expect(rowsA).toBeGreaterThanOrEqual(2);
   expect(rowsB).toBeGreaterThanOrEqual(2);
+  expect(modalA).toMatch(/@sailor_[a-z0-9]+/i);
+  expect(modalB).toMatch(/@sailor_[a-z0-9]+/i);
+  const handlesA = [...modalA.matchAll(/@sailor_[a-z0-9]+/gi)].map((match) => match[0].toLowerCase());
+  const handlesB = [...modalB.matchAll(/@sailor_[a-z0-9]+/gi)].map((match) => match[0].toLowerCase());
+  expect(new Set(handlesA).size).toBeGreaterThanOrEqual(2);
+  expect(new Set(handlesB).size).toBeGreaterThanOrEqual(2);
 
   await a.screenshot({ path: path.join(ARTIFACTS, "c1_multiplayer_two_clients.png"), fullPage: true });
   await a.click("#mp-close");

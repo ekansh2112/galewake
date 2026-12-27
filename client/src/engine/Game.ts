@@ -61,7 +61,7 @@ import {
   type ContractProgress,
 } from "../core/contracts";
 import { applyCannonHit, applyHeartHit } from "../core/damage";
-import { applyGoldMultiplier, timeOfDay } from "../core/daynight";
+import { applyGoldMultiplier, mixPalette, timeOfDay } from "../core/daynight";
 import { desktopAim, mobileAim, symmetricVolley } from "../core/aiming";
 import { flashing, resolveObstacleHit, type Obstacle } from "../core/collision";
 import { dashCooldownRatio, dashReady, headingFromInput, steerToward } from "../core/combat";
@@ -1260,6 +1260,12 @@ export class Game {
     for (const npc of this.npcs.values()) {
       if (npc.alive && npc.kind === "raider") list.push({ id: npc.id, x: npc.x, y: npc.y });
     }
+    for (const keg of this.kegs.values()) {
+      if (keg.alive) list.push({ id: keg.id, x: keg.x, y: keg.y });
+    }
+    for (const mine of this.world.mines) {
+      if (this.mines.has(mine.id)) list.push({ id: mine.id, x: mine.x, y: mine.y });
+    }
     return list;
   }
 
@@ -1958,12 +1964,16 @@ export class Game {
     if (chop) chop.value = region.id === "storm_belt" ? 1.7 : 1;
     const shallow = this.oceanMat.uniforms.uShallow;
     const deep = this.oceanMat.uniforms.uDeep;
-    if (shallow) shallow.value.set(tod.phase === "day" ? region.shallow : tod.shallow);
-    if (deep) deep.value.set(tod.phase === "day" ? region.deep : tod.deep);
+    const duskMix = tod.phase === "day" ? 0 : tod.phase === "dusk" ? 0.38 : 0.5;
+    const shallowHex = duskMix ? mixPalette(region.shallow, tod.shallow, duskMix) : region.shallow;
+    const deepHex = duskMix ? mixPalette(region.deep, tod.deep, duskMix) : region.deep;
+    const skyHex = duskMix ? mixPalette(region.shallow, tod.sky, duskMix) : region.shallow;
+    if (shallow) shallow.value.set(shallowHex);
+    if (deep) deep.value.set(deepHex);
     const warmth = this.oceanMat.uniforms.uWarmth;
-    if (warmth) warmth.value = region.id === "ember_caldera" && tod.phase === "day" ? 0.55 : 0;
+    if (warmth) warmth.value = region.id === "ember_caldera" && tod.phase !== "night" ? 0.55 : 0;
     this.hemi.intensity = tod.light;
-    this.renderer.setClearColor(new THREE.Color(tod.phase === "day" ? region.shallow : tod.sky), 1);
+    this.renderer.setClearColor(new THREE.Color(skyHex), 1);
     const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
     const short = Math.min(window.innerWidth, window.innerHeight) < 500;
     const harborView = this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";

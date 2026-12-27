@@ -33,7 +33,7 @@ app = FastAPI(title="Galewake API", version="0.3.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -138,6 +138,7 @@ def on_startup() -> None:
 
 
 @app.get("/health")
+@app.get("/api/health")
 def health() -> dict[str, str]:
     return {
         "status": "ok",
@@ -198,10 +199,15 @@ def world_current(session: Session = Depends(get_session)) -> dict[str, Any]:
     info = ensure_season(session)
     discoveries = session.query(Discovery).filter(Discovery.week_key == info["week_key"]).all()
     live = 0
+    room = 0
     try:
         live = global_online_count()
+        room = room_online_count("default")
     except Exception:
         live = 0
+        room = 0
+    live = max(live, HUB.online_count())
+    room = max(room, HUB.online_count("default"))
     owners = {
         player.id: player.handle
         for player in session.query(Player).filter(
@@ -211,7 +217,7 @@ def world_current(session: Session = Depends(get_session)) -> dict[str, Any]:
     return {
         **info,
         "live_sailors": live,
-        "room_sailors": room_online_count("default"),
+        "room_sailors": room,
         "discoveries": [
             {
                 "island_id": row.island_id,
@@ -433,21 +439,22 @@ def leaderboard(
 
 async def live_snapshot(shard) -> dict[str, Any]:
     snap = await shard.snapshot()
-    live = max(int(snap.get("live") or 0), len(shard.clients), len(shard.sailors))
+    live = max(int(snap.get("live") or 0), len(shard.clients), len(shard.sailors), HUB.online_count(shard.shard_id))
     snap["live"] = live
     snap["online_count"] = live
-    snap["global_live"] = live
+    snap["global_live"] = max(live, HUB.online_count())
     return snap
 
 
-@app.websocket("/ws/sea/{shard_id}")
-async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
+async def handle_sea_socket(websocket: WebSocket, shard_id: str) -> None:
     await websocket.accept()
     session_id = ""
     shard = HUB.get(shard_id or "default")
+    heartbeat: asyncio.Task | None = None
+    last_broadcast = 0.0
     try:
-        hello = await websocket.receive_json()
-        token = str(hello.get("token") or "")
+        hello = await asyncio.wait_for(websocket.receive_json(), timeout=8.0)
+        token = str(hello.get("token") or websocket.query_params.get("token") or "")
         handle = str(hello.get("handle") or "")
         session = str(hello.get("session") or "").strip() or uuid.uuid4().hex
         if token:
@@ -466,15 +473,19 @@ async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
         await sync_presence_off_loop(shard.shard_id, session_id, shard.sailors.get(session_id), force=True)
         snap = await live_snapshot(shard)
         await shard.broadcast(snap)
+        last_broadcast = asyncio.get_running_loop().time()
+
+        async def keep_alive() -> None:
+            while True:
+                await asyncio.sleep(3.0)
+                try:
+                    await sync_presence_off_loop(shard.shard_id, session_id, shard.sailors.get(session_id))
+                except Exception:
+                    break
+
+        heartbeat = asyncio.create_task(keep_alive())
         while True:
-            try:
-                message = await asyncio.wait_for(websocket.receive_json(), timeout=1.0)
-            except asyncio.TimeoutError:
-                asyncio.create_task(
-                    sync_presence_off_loop(shard.shard_id, session_id, shard.sailors.get(session_id))
-                )
-                await websocket.send_json(await live_snapshot(shard))
-                continue
+            message = await websocket.receive_json()
             kind = message.get("type")
             if kind == "state":
                 sailor = await shard.update_state(session_id, message)
@@ -494,12 +505,17 @@ async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
             else:
                 sailor = shard.sailors.get(session_id)
             asyncio.create_task(sync_presence_off_loop(shard.shard_id, session_id, sailor))
+            now = asyncio.get_running_loop().time()
             snap = await live_snapshot(shard)
             if kind == "state":
-                await shard.broadcast(snap)
+                if now - last_broadcast >= 0.12:
+                    await shard.broadcast(snap)
+                    last_broadcast = now
+                else:
+                    await websocket.send_json(snap)
             else:
                 await websocket.send_json(snap)
-    except (WebSocketDisconnect, RuntimeError):
+    except (WebSocketDisconnect, asyncio.TimeoutError, RuntimeError):
         pass
     except HTTPException:
         try:
@@ -507,14 +523,27 @@ async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
         except Exception:
             pass
     finally:
+        if heartbeat:
+            heartbeat.cancel()
         if session_id:
             sailor = shard.sailors.get(session_id)
-            await shard.leave(session_id)
-            await sync_presence_off_loop(shard.shard_id, session_id, sailor, force=True, drop=True)
-            try:
-                await shard.broadcast(await live_snapshot(shard))
-            except Exception:
-                pass
+            left = await shard.leave(session_id, websocket)
+            if left:
+                await sync_presence_off_loop(shard.shard_id, session_id, sailor, force=True, drop=True)
+                try:
+                    await shard.broadcast(await live_snapshot(shard))
+                except Exception:
+                    pass
+
+
+@app.websocket("/ws/sea/{shard_id}")
+async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
+    await handle_sea_socket(websocket, shard_id)
+
+
+@app.websocket("/ws")
+async def legacy_sea(websocket: WebSocket) -> None:
+    await handle_sea_socket(websocket, "default")
 
 
 if __name__ == "__main__":

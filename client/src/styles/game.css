@@ -67,12 +67,13 @@ html, body, #game-root {
   display: flex;
   gap: 8px;
   align-items: flex-start;
+  flex-wrap: wrap;
 }
-.hearts { display: flex; gap: 3px; padding: 8px 10px; border-radius: 999px; }
+.hearts { display: flex; gap: 3px; padding: 8px 10px; border-radius: 999px; flex-shrink: 0; }
 .heart { color: #475569; }
 .heart.on { color: var(--heart); }
-.shield { color: #67e8f9; padding: 8px 12px; border-radius: 999px; font-weight: 700; letter-spacing: 0.04em; }
-.objective { margin-left: auto; padding: 8px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
+.shield { color: #67e8f9; padding: 8px 12px; border-radius: 999px; font-weight: 700; letter-spacing: 0.04em; flex-shrink: 0; }
+.objective { margin-left: auto; padding: 8px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; max-width: min(420px, 42vw); }
 .hud-tools { display: flex; gap: 6px; }
 .icon-btn {
   width: 40px; height: 40px; border-radius: 50%; color: white; border: 0; font-size: 16px;
@@ -372,18 +373,18 @@ html, body, #game-root {
   font-weight: 800; pointer-events: none; z-index: 6;
 }
 .contract-brief {
-  top: max(118px, calc(env(safe-area-inset-top) + 108px));
+  top: max(156px, calc(env(safe-area-inset-top) + 146px));
   width: min(640px, 92vw); padding: 8px 14px; border-radius: 14px; text-align: center;
 }
 .boss-bar {
-  top: max(54px, calc(env(safe-area-inset-top) + 48px));
+  top: max(96px, calc(env(safe-area-inset-top) + 88px));
   width: min(320px, 46vw); padding: 6px 10px; border-radius: 12px; border-color: #fb7185;
 }
 .boss-bar b { display: block; color: #fecdd3; font-size: 12px; margin-bottom: 4px; }
 .boss-track { height: 10px; background: #1e293b; border-radius: 99px; overflow: hidden; }
 .boss-track i { display: block; height: 100%; background: linear-gradient(#fb7185, #f5b73b); }
 .salvage-pill {
-  top: max(58px, calc(env(safe-area-inset-top) + 50px));
+  top: max(96px, calc(env(safe-area-inset-top) + 88px));
   padding: 6px 12px; border-radius: 999px; border-color: #22d3ee; color: #a5f3fc;
 }
 .contract-beacon {
@@ -464,9 +465,10 @@ html, body, #game-root {
 }
 @media (max-height: 430px) {
   .hud-left-stack { top: 108px; }
-  .boss-bar { top: 50px; width: min(280px, 42vw); }
-  .salvage-pill { top: 50px; }
-  .contract-brief { top: 86px; font-size: 11px; padding: 6px 10px; }
+  .boss-bar { top: 78px; width: min(280px, 42vw); }
+  .salvage-pill { top: 78px; }
+  .contract-brief { top: 118px; font-size: 11px; padding: 6px 10px; }
+  .objective { max-width: min(280px, 36vw); font-size: 12px; }
   .region-toast { top: 124px; }
   .fs-btn { width: 34px; height: 34px; font-size: 14px; padding: 0; }
   .gold span { display: none; }

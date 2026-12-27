@@ -54,6 +54,9 @@ export class SeaLink {
   onPresence: ((live: number) => void) | null = null;
   private retryTimer = 0;
   private heartbeat = 0;
+  private snapshotWatch = 0;
+  private lastStateAt = 0;
+  private gotSnapshot = false;
 
   statusLabel(): string {
     if (this.connected) return "Connected to Live Sea";
@@ -62,11 +65,14 @@ export class SeaLink {
   }
 
   connect(handle: string, room = this.room): void {
+    const sameSession =
+      this.handle === handle &&
+      this.room === room &&
+      this.socket &&
+      (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING);
+    if (sameSession) return;
     this.handle = handle;
     this.room = room;
-    if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
-      return;
-    }
     this.close(false);
     this.connecting = true;
     const base = wsBase();
@@ -84,10 +90,13 @@ export class SeaLink {
     this.socket.addEventListener("open", () => {
       this.connected = true;
       this.connecting = false;
+      this.gotSnapshot = false;
       this.socket?.send(
         JSON.stringify({ type: "hello", token: loadToken(), handle, room: this.room, session: this.session }),
       );
       this.startHeartbeat();
+      this.watchSnapshot();
+      this.onPresence?.(Math.max(this.live, 1));
     });
     this.socket.addEventListener("message", (event) => {
       const data = JSON.parse(String(event.data)) as SeaEvent & {
@@ -97,7 +106,9 @@ export class SeaLink {
       };
       if (data.type === "snapshot") {
         this.sailors = data.players ?? [];
-        this.live = data.live ?? this.sailors.length;
+        this.live = Math.max(data.live ?? 0, this.sailors.length);
+        this.gotSnapshot = true;
+        this.clearSnapshotWatch();
         this.onPresence?.(this.live);
         return;
       }
@@ -127,9 +138,11 @@ export class SeaLink {
   }
 
   sendState(state: Record<string, unknown>): void {
-    if (this.socket?.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({ type: "state", ...state }));
-    }
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    const now = typeof performance === "undefined" ? Date.now() : performance.now();
+    if (now - this.lastStateAt < 90) return;
+    this.lastStateAt = now;
+    this.socket.send(JSON.stringify({ type: "state", ...state }));
   }
 
   sendPing(): void {
@@ -162,10 +175,26 @@ export class SeaLink {
       this.retryTimer = 0;
     }
     this.stopHeartbeat();
+    this.clearSnapshotWatch();
     this.socket?.close();
     this.socket = null;
     this.connected = false;
     this.connecting = false;
+  }
+
+  private watchSnapshot(): void {
+    this.clearSnapshotWatch();
+    this.snapshotWatch = window.setTimeout(() => {
+      this.snapshotWatch = 0;
+      if (!this.gotSnapshot) this.socket?.close();
+    }, 4500);
+  }
+
+  private clearSnapshotWatch(): void {
+    if (this.snapshotWatch) {
+      window.clearTimeout(this.snapshotWatch);
+      this.snapshotWatch = 0;
+    }
   }
 
   private startHeartbeat(): void {

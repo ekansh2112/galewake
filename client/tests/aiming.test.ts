@@ -11,6 +11,11 @@ describe("consistent aiming", () => {
     const aim = mobileAim({ x: 0, y: 0 }, 0, [{ id: "fort", x: 0, y: 40 }]);
     expect(aim).toBeCloseTo(Math.PI / 2);
     expect(mobileAim({ x: 0, y: 0 }, 1.2, [])).toBeCloseTo(1.2);
+    const keg = mobileAim({ x: 0, y: 0 }, 0, [
+      { id: "fort", x: 80, y: 0 },
+      { id: "keg", x: 0, y: 18 },
+    ]);
+    expect(keg).toBeCloseTo(Math.PI / 2);
   });
 
   it("fires a symmetric volley along one aim line", () => {

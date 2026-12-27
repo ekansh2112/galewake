@@ -45,18 +45,14 @@ export async function wakeHarbor(): Promise<boolean> {
 export function startHarborWatch(onAwake: () => void): void {
   const tick = async () => {
     const awake = await wakeHarbor();
-    if (awake) {
-      onAwake();
-      window.setTimeout(() => void tick(), 4000);
-      return;
-    }
-    window.setTimeout(() => void tick(), 2500);
+    onAwake();
+    window.setTimeout(() => void tick(), awake ? 8000 : 2500);
   };
   void tick();
 }
 
 export async function syncGuest(handle: string, profile: CaptainProfile): Promise<CaptainProfile> {
-  if (!(await wakeHarbor())) return profile;
+  await wakeHarbor();
   try {
     const player = loadToken() ? await fetchMe().catch(() => guestSignIn(handle)) : await guestSignIn();
     harbor.synced = true;
@@ -68,7 +64,7 @@ export async function syncGuest(handle: string, profile: CaptainProfile): Promis
 }
 
 export async function syncGoogle(idToken: string, profile: CaptainProfile): Promise<CaptainProfile> {
-  if (!(await wakeHarbor())) return profile;
+  await wakeHarbor();
   const player = await googleSignIn(idToken, profile.handle);
   harbor.synced = true;
   publish();
@@ -76,6 +72,7 @@ export async function syncGoogle(idToken: string, profile: CaptainProfile): Prom
 }
 
 export async function refreshWorld(profile: CaptainProfile): Promise<CaptainProfile> {
+  if (!harbor.awake) await wakeHarbor();
   if (!harbor.awake) return profile;
   try {
     harbor.world = await fetchWorld();

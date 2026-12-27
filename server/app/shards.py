@@ -50,10 +50,14 @@ class SeaShard:
         note_local_presence(self.shard_id, session_id)
         return True
 
-    async def leave(self, session_id: str) -> None:
+    async def leave(self, session_id: str, websocket: WebSocket | None = None) -> bool:
         async with self.lock:
+            current = self.clients.get(session_id)
+            if websocket is not None and current is not websocket:
+                return False
             self.clients.pop(session_id, None)
             self.sailors.pop(session_id, None)
+            return True
 
     async def update_state(self, session_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
         async with self.lock:
@@ -121,6 +125,12 @@ class ShardHub:
         if shard_id not in self.shards:
             self.shards[shard_id] = SeaShard(shard_id)
         return self.shards[shard_id]
+
+    def online_count(self, shard_id: str | None = None) -> int:
+        if shard_id:
+            shard = self.shards.get(shard_id)
+            return len(shard.clients) if shard else 0
+        return sum(len(shard.clients) for shard in self.shards.values())
 
 
 HUB = ShardHub()

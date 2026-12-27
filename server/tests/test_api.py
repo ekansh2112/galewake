@@ -11,6 +11,9 @@ def test_health(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    alias = client.get("/api/health")
+    assert alias.status_code == 200
+    assert alias.json()["status"] == "ok"
 
 
 def test_guest_auth_and_me(client: TestClient) -> None:
