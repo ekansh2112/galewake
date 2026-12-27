@@ -41,7 +41,9 @@ function applyProfile(next: CaptainProfile): void {
 }
 
 function publishLive(): void {
-  const live = honestOnlineCount(harbor.world?.live_sailors ?? seaLink.live, seaLink.connected);
+  const wsLive = seaLink.connected ? seaLink.live : 0;
+  const restLive = harbor.world?.live_sailors ?? 0;
+  const live = honestOnlineCount(Math.max(wsLive, restLive), seaLink.connected);
   overlay.setLive(live);
 }
 
@@ -134,8 +136,8 @@ async function syncCaptain(handle: string, current: CaptainProfile): Promise<voi
   let next = await syncGuest(handle, current);
   next = await refreshWorld(next);
   applyProfile(next);
+  if (harbor.awake) seaLink.connect(next.handle || handle);
   publishLive();
-  if (harbor.awake) seaLink.connect(next.handle);
   try {
     overlay.voyageRows = await fetchVoyageBoard();
   } catch {
@@ -179,9 +181,16 @@ window.addEventListener("galewake:upgrade", (event) => {
   })();
 });
 
-void refreshWorld(createProfile("sailor")).then(() => {
+seaLink.onPresence = () => publishLive();
+
+void (async () => {
+  const guest = profile ?? createProfile("sailor");
+  const next = await syncGuest(guest.handle || "sailor", guest);
+  applyProfile(next);
+  await refreshWorld(next);
+  if (harbor.awake) seaLink.connect(next.handle || guest.handle || "@sailor");
   publishLive();
-});
+})();
 
 startHarborWatch(() => {
   publishLive();
@@ -220,6 +229,8 @@ function bindDebug(current: Game): void {
     sampleRegions: () => current.sampleRegions(),
     worldToScreen: (x: number, y: number) => current.worldToScreen(x, y),
     aimAt: (x: number, y: number) => current.aimAt(x, y),
+    teleport: (x: number, y: number) => current.teleport(x, y),
+    clearShield: () => current.clearShield(),
   };
 }
 
@@ -244,6 +255,8 @@ declare global {
       sampleRegions: () => ReturnType<Game["sampleRegions"]>;
       worldToScreen: (x: number, y: number) => { sx: number; sy: number };
       aimAt: (x: number, y: number) => void;
+      teleport: (x: number, y: number) => void;
+      clearShield: () => void;
     };
     __galewakeHarbor?: typeof harbor;
   }

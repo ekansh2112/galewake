@@ -3,6 +3,7 @@ import { roomFromSearch, shardForRoom } from "../core/rooms";
 
 export interface LiveSailor {
   id: string;
+  player_id?: string;
   handle: string;
   x: number;
   y: number;
@@ -26,6 +27,20 @@ export interface SeaEvent {
   y?: number;
 }
 
+const SESSION_KEY = "galewake.session";
+
+export function loadSessionId(): string {
+  try {
+    const existing = sessionStorage.getItem(SESSION_KEY);
+    if (existing) return existing;
+    const next = crypto.randomUUID();
+    sessionStorage.setItem(SESSION_KEY, next);
+    return next;
+  } catch {
+    return `sess-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
 export class SeaLink {
   socket: WebSocket | null = null;
   sailors: LiveSailor[] = [];
@@ -35,7 +50,10 @@ export class SeaLink {
   events: SeaEvent[] = [];
   room = roomFromSearch(typeof location === "undefined" ? "" : location.search);
   handle = "";
+  session = loadSessionId();
+  onPresence: ((live: number) => void) | null = null;
   private retryTimer = 0;
+  private heartbeat = 0;
 
   statusLabel(): string {
     if (this.connected) return "Connected to Live Sea";
@@ -66,13 +84,21 @@ export class SeaLink {
     this.socket.addEventListener("open", () => {
       this.connected = true;
       this.connecting = false;
-      this.socket?.send(JSON.stringify({ type: "hello", token: loadToken(), handle, room: this.room }));
+      this.socket?.send(
+        JSON.stringify({ type: "hello", token: loadToken(), handle, room: this.room, session: this.session }),
+      );
+      this.startHeartbeat();
     });
     this.socket.addEventListener("message", (event) => {
-      const data = JSON.parse(String(event.data)) as SeaEvent & { players?: LiveSailor[]; live?: number };
+      const data = JSON.parse(String(event.data)) as SeaEvent & {
+        players?: LiveSailor[];
+        live?: number;
+        global_live?: number;
+      };
       if (data.type === "snapshot") {
         this.sailors = data.players ?? [];
         this.live = data.live ?? this.sailors.length;
+        this.onPresence?.(this.live);
         return;
       }
       this.events.push(data);
@@ -80,6 +106,7 @@ export class SeaLink {
     this.socket.addEventListener("close", () => {
       this.connected = false;
       this.connecting = false;
+      this.stopHeartbeat();
       this.scheduleRetry();
     });
     this.socket.addEventListener("error", () => {
@@ -102,6 +129,12 @@ export class SeaLink {
   sendState(state: Record<string, unknown>): void {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({ type: "state", ...state }));
+    }
+  }
+
+  sendPing(): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type: "ping" }));
     }
   }
 
@@ -128,10 +161,23 @@ export class SeaLink {
       window.clearTimeout(this.retryTimer);
       this.retryTimer = 0;
     }
+    this.stopHeartbeat();
     this.socket?.close();
     this.socket = null;
     this.connected = false;
     this.connecting = false;
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeat = window.setInterval(() => this.sendPing(), 4000);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeat) {
+      window.clearInterval(this.heartbeat);
+      this.heartbeat = 0;
+    }
   }
 
   private scheduleRetry(): void {
@@ -140,6 +186,6 @@ export class SeaLink {
     this.retryTimer = window.setTimeout(() => {
       this.retryTimer = 0;
       this.connect(this.handle, this.room);
-    }, 2500);
+    }, 1800);
   }
 }

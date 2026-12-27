@@ -5,7 +5,6 @@ import { inviteUrl, normalizeRoom, randomRoomCode } from "../core/rooms";
 import { boatPower, upgradeCost, upgradePreview } from "../core/upgrades";
 import { MODULE_META, UPGRADE_ORDER, type CaptainProfile, type ModuleId, type ScreenId } from "../core/types";
 import type { Game, HudState } from "../engine/Game";
-import { loadPlayerId } from "../net/api";
 import { harbor, seaLink } from "../net/harbor";
 import { radarBlipColor, radarHeadingRotation, radarOffset } from "../core/radar";
 import type { PerkId } from "../core/perks";
@@ -17,7 +16,7 @@ export class Overlay {
   profile: CaptainProfile;
   game: Game | null = null;
   screen: ScreenId = "title";
-  live = 1;
+  live = 0;
   multiplayerOpen = false;
   controlsOpen = false;
   ranksOpen = false;
@@ -47,7 +46,7 @@ export class Overlay {
   }
 
   setLive(live: number): void {
-    this.live = Math.max(1, Math.floor(live || 1));
+    this.live = Math.max(0, Math.floor(live || 0));
     const pill = this.root.querySelector("#live-pill");
     if (pill) pill.textContent = titleLiveLabel(this.live);
     const hudLive = this.root.querySelector("#mp-pill");
@@ -133,6 +132,40 @@ export class Overlay {
     if (harborPill) harborPill.classList.toggle("hidden", !hud.nearHarbor);
     const time = this.root.querySelector("#time-pill");
     if (time) time.textContent = hud.timeLabel;
+    const liveHud = this.root.querySelector("#mp-pill");
+    if (liveHud) liveHud.textContent = `● ${onlineLabel(Math.max(this.live, hud.live))}`;
+    const beacon = this.root.querySelector("#contract-beacon") as HTMLElement | null;
+    if (beacon) {
+      const show = Boolean(hud.beacon) && hud.screen === "sail";
+      beacon.classList.toggle("hidden", !show);
+      if (hud.beacon) {
+        beacon.style.left = `${hud.beacon.sx}px`;
+        beacon.style.top = `${hud.beacon.sy}px`;
+        beacon.style.transform = `translate(-50%, -50%) rotate(${hud.beacon.angle}rad)`;
+        const label = beacon.querySelector("span");
+        if (label) label.textContent = `${hud.beacon.icon} ${hud.beacon.dist}m`;
+      }
+    }
+    const boss = this.root.querySelector("#boss-bar");
+    if (boss) {
+      boss.classList.toggle("hidden", !hud.boss || hud.screen !== "sail");
+      if (hud.boss) {
+        const fill = boss.querySelector("i") as HTMLElement | null;
+        const name = boss.querySelector("b");
+        if (name) name.textContent = hud.boss.name;
+        if (fill) fill.style.width = `${Math.max(4, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100)}%`;
+      }
+    }
+    const salvage = this.root.querySelector("#salvage-pill");
+    if (salvage) {
+      salvage.classList.toggle("hidden", !hud.salvageLabel);
+      salvage.textContent = hud.salvageLabel;
+    }
+    const brief = this.root.querySelector("#contract-brief");
+    if (brief) {
+      brief.classList.toggle("hidden", !hud.briefing);
+      brief.textContent = hud.briefing;
+    }
     const perks = this.root.querySelector("#perk-row");
     if (perks) perks.textContent = hud.perks.length ? hud.perks.join(" · ") : "";
     const stick = this.root.querySelector("#stick-zone");
@@ -143,7 +176,7 @@ export class Overlay {
     const region = this.root.querySelector("#region-toast");
     if (region) {
       region.textContent = hud.regionToast;
-      region.classList.toggle("hidden", !hud.regionToast);
+      region.classList.toggle("hidden", !hud.regionToast || Boolean(hud.briefing));
     }
     const conquer = this.root.querySelector("#conquer-banner");
     if (conquer) {
@@ -154,6 +187,16 @@ export class Overlay {
     if (pill) {
       const show = performance.now() < this.controlsPillUntil && hud.screen === "sail";
       pill.classList.toggle("hidden", !show);
+    }
+    const orient = this.root.querySelector("#orient-prompt");
+    if (orient) {
+      const portrait = window.innerHeight > window.innerWidth && window.innerWidth < 700;
+      orient.classList.toggle("hidden", !portrait || hud.screen !== "sail");
+    }
+    const fsBtn = this.root.querySelector("#fs-btn");
+    if (fsBtn) {
+      const mobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900;
+      fsBtn.classList.toggle("hidden", !mobile);
     }
     this.paintFloaters(hud);
     this.drawRadar(hud);
@@ -234,7 +277,11 @@ export class Overlay {
     for (const contract of contracts) {
       const card = el("button", "contract-card");
       card.id = `contract-${contract.kind}`;
-      card.innerHTML = `<b>${contract.icon} ${contract.title}</b><span>${contract.targetName} · ${contract.regionName}</span><em>${contract.reward} g</em>`;
+      card.innerHTML = `<b>${contract.icon} ${contract.title}</b>
+        <span class="brief-line"><strong>Objective</strong> ${contract.objective}</span>
+        <span class="brief-line"><strong>How to win</strong> ${contract.howTo}</span>
+        <span class="brief-line"><strong>Reward</strong> ${contract.reward} g · ${contract.regionName}</span>
+        <em>${contract.targetName}</em>`;
       card.addEventListener("click", () => this.game?.chooseContract(contract.id));
       grid.append(card);
     }
@@ -270,7 +317,13 @@ export class Overlay {
       <div class="combat-feed hidden" id="combat-feed"></div>
       <div class="region-toast hidden" id="region-toast"></div>
       <div class="conquer-banner hidden" id="conquer-banner"></div>
+      <div class="contract-brief hidden" id="contract-brief"></div>
+      <div class="boss-bar hidden" id="boss-bar"><b>Boss</b><div class="boss-track"><i></i></div></div>
+      <div class="pill salvage-pill hidden" id="salvage-pill">Relics 0/3</div>
+      <div class="contract-beacon hidden" id="contract-beacon"><i>➤</i><span>0m</span></div>
       <div class="floaters" id="floaters"></div>
+      <button class="fs-btn" id="fs-btn">Enter Fullscreen</button>
+      <div class="orient-prompt hidden" id="orient-prompt">Rotate to landscape for full controls</div>
       <div class="controls-pill hidden" id="controls-pill">
         <span>Steer · Aim & Fire · Dash / Dock</span>
         <button id="controls-dismiss">✕</button>
@@ -288,10 +341,11 @@ export class Overlay {
       audio.toggleMute();
     });
     wrap.querySelector("#pause-btn")?.addEventListener("click", () => this.game?.togglePause());
-    wrap.querySelector("#map-btn")?.addEventListener("click", () => this.game?.toggleMap());
-    wrap.querySelector("#dash-btn")?.addEventListener("click", () => this.game?.dash());
-    wrap.querySelector("#fire-btn")?.addEventListener("click", () => this.game?.fire());
-    wrap.querySelector("#dock-btn")?.addEventListener("click", () => this.game?.dock());
+    this.bindAction(wrap.querySelector("#dash-btn"), () => this.game?.dash());
+    this.bindAction(wrap.querySelector("#fire-btn"), () => this.game?.fire());
+    this.bindAction(wrap.querySelector("#map-btn"), () => this.game?.toggleMap());
+    this.bindAction(wrap.querySelector("#dock-btn"), () => this.game?.dock());
+    wrap.querySelector("#fs-btn")?.addEventListener("click", () => this.toggleFullscreen());
     wrap.querySelector("#controls-btn")?.addEventListener("click", () => {
       this.controlsOpen = !this.controlsOpen;
       this.render();
@@ -373,7 +427,10 @@ export class Overlay {
     const board = wrap.querySelector("#harbor-contracts")!;
     for (const contract of this.game?.getHud().contracts ?? []) {
       const card = el("button", "contract-card");
-      card.innerHTML = `<b>${contract.icon} ${contract.title}</b><span>${contract.reward} g · ${contract.regionName}</span>`;
+      card.innerHTML = `<b>${contract.icon} ${contract.title}</b>
+        <span class="brief-line"><strong>Objective</strong> ${contract.objective}</span>
+        <span class="brief-line"><strong>How to win</strong> ${contract.howTo}</span>
+        <span class="brief-line"><strong>Reward</strong> ${contract.reward} g</span>`;
       card.addEventListener("click", () => this.game?.chooseContract(contract.id));
       board.append(card);
     }
@@ -491,8 +548,7 @@ export class Overlay {
   private multiplayerModal(): HTMLElement {
     const wrap = el("div", "modal-layer");
     wrap.id = "mp-modal";
-    const myId = loadPlayerId();
-    const others = seaLink.sailors.filter((s) => (myId ? s.id !== myId : s.handle !== this.profile.handle));
+    const others = seaLink.sailors.filter((s) => !s.id.endsWith(`:${seaLink.session}`));
     const empty = others.length === 0;
     wrap.innerHTML = `
       <div class="mp-card">
@@ -500,7 +556,7 @@ export class Overlay {
           <h2>🌐 MULTIPLAYER</h2>
           <button class="icon-btn" id="mp-close">✕</button>
         </div>
-        <div class="mp-status" id="mp-status">${seaLink.statusLabel()}</div>
+        <div class="mp-status" id="mp-status">${seaLink.statusLabel()} · ${onlineLabel(Math.max(this.live, seaLink.live))}</div>
         <label>Room / Sea Code</label>
         <div class="mp-room-row">
           <input id="room-input" maxlength="6" value="${seaLink.room}" />
@@ -572,12 +628,29 @@ export class Overlay {
     this.render();
   }
 
+  private bindAction(node: Element | null, action: () => void): void {
+    if (!node) return;
+    const fire = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      action();
+    };
+    node.addEventListener("pointerdown", fire);
+  }
+
+  private toggleFullscreen(): void {
+    const root = document.documentElement;
+    if (!document.fullscreenElement) void root.requestFullscreen?.().catch(() => undefined);
+    else void document.exitFullscreen?.().catch(() => undefined);
+  }
+
   private bindStick(wrap: HTMLElement): void {
     const zone = wrap.querySelector("#stick-zone") as HTMLElement | null;
     const knob = wrap.querySelector("#knob") as HTMLElement | null;
     const stick = wrap.querySelector("#stick") as HTMLElement | null;
     if (!zone || !knob || !stick) return;
     let origin = { x: 0, y: 0 };
+    let stickPointerId: number | null = null;
     const set = (event: PointerEvent, active: boolean) => {
       let dx = event.clientX - origin.x;
       let dy = event.clientY - origin.y;
@@ -591,7 +664,10 @@ export class Overlay {
       this.game?.setStick(dx / max, dy / max, active);
     };
     zone.addEventListener("pointerdown", (event) => {
+      if (stickPointerId !== null) return;
+      event.preventDefault();
       this.game?.setPointerMode(event.pointerType === "touch");
+      stickPointerId = event.pointerId;
       zone.setPointerCapture(event.pointerId);
       origin = { x: event.clientX, y: event.clientY };
       stick.style.left = `${event.clientX - zone.getBoundingClientRect().left - 64}px`;
@@ -599,9 +675,12 @@ export class Overlay {
       set(event, true);
     });
     zone.addEventListener("pointermove", (event) => {
-      if (event.buttons || event.pressure > 0) set(event, true);
+      if (stickPointerId !== event.pointerId) return;
+      set(event, true);
     });
-    const end = () => {
+    const end = (event: PointerEvent) => {
+      if (stickPointerId !== event.pointerId) return;
+      stickPointerId = null;
       knob.style.transform = "translate(0,0)";
       this.game?.setStick(0, 0, false);
     };

@@ -15,6 +15,8 @@ export interface ContractDef {
   x: number;
   y: number;
   needed: number;
+  objective: string;
+  howTo: string;
 }
 
 export interface ContractProgress {
@@ -38,6 +40,8 @@ export function harborContracts(): ContractDef[] {
       x: 610,
       y: -610,
       needed: 1,
+      objective: "Sink Captain Redwake's boss galleon in Ember Caldera.",
+      howTo: "Follow the beacon, dodge the 3-shot fan volley, and sink the boss.",
     },
     {
       id: "contract:galehold",
@@ -52,6 +56,8 @@ export function harborContracts(): ContractDef[] {
       x: -700,
       y: 560,
       needed: 1,
+      objective: "Break Galehold in the Storm Belt and hoist your flag.",
+      howTo: "Shoot the 3 powder kegs, drain fort HP, then hold the capture ring.",
     },
     {
       id: "contract:relics",
@@ -66,6 +72,8 @@ export function harborContracts(): ContractDef[] {
       x: -640,
       y: -640,
       needed: 3,
+      objective: "Haul 3 glowing relics from Wreckers' Graveyard.",
+      howTo: "Sail into each cyan sonar ring for 1.5s, then survive the ambush.",
     },
   ];
 }
@@ -90,12 +98,19 @@ export function noteRelic(progress: ContractProgress, region: RegionId): Contrac
   return { ...progress, progress: next, complete: next >= progress.contract.needed };
 }
 
+export function contractBriefing(contract: ContractDef): string {
+  return `${contract.icon} ${contract.title}: ${contract.objective} → ${contract.howTo} → ${contract.reward} g`;
+}
+
 export function contractObjective(progress: ContractProgress | null, x: number, y: number): string {
   if (!progress) return "⚓ Choose a contract at Safe Harbor";
   if (progress.complete) return `✅ ${progress.contract.title} complete · bank or chain another`;
   const dist = Math.round(Math.hypot(progress.contract.x - x, progress.contract.y - y));
   if (progress.contract.kind === "salvage") {
-    return `${progress.contract.icon} ${progress.contract.title} ${progress.progress}/${progress.contract.needed} · ${dist}m`;
+    return `${progress.contract.icon} Salvage ${progress.progress}/${progress.contract.needed} · ${dist}m`;
   }
-  return `${progress.contract.icon} ${progress.contract.targetName} · ${dist}m`;
+  if (progress.contract.kind === "siege") {
+    return `${progress.contract.icon} Siege ${progress.contract.targetName} · ${dist}m`;
+  }
+  return `${progress.contract.icon} Hunt ${progress.contract.targetName} · ${dist}m`;
 }

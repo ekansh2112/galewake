@@ -44,6 +44,7 @@ import {
   TURN_RATE,
 } from "../core/constants";
 import {
+  contractBriefing,
   contractObjective,
   harborContracts,
   noteBounty,
@@ -88,24 +89,37 @@ import {
   type VoyageMemory,
 } from "../core/voyage";
 import { seaLink } from "../net/harbor";
-import { loadPlayerId } from "../net/api";
 import {
   ModelBank,
   brightenSails,
   flashWhite,
   makeAimLine,
+  makeBird,
+  makeBossAura,
+  makeBrazier,
   makeBuoy,
+  makeCaptureRing,
+  makeCitadelArch,
   makeCurrentRibbon,
+  makeDock,
+  makeEmber,
   makeEnemyShot,
   makeFort,
   makeHarbor,
   makeIsland,
   makeKeg,
   makeLabelSprite,
+  makeLighthouseBeam,
+  makeMine,
+  makeMistRing,
   makeMortarTarget,
   makeOceanMaterial,
+  makePalmCluster,
   makePlayerShot,
+  makeRelicRing,
+  makeSeaStack,
   makeShieldRing,
+  makeSkullBanner,
   makeSplashBurst,
   makeTelegraph,
   makeVolcano,
@@ -164,6 +178,10 @@ export interface HudState {
   activeContract: ContractProgress | null;
   waypoint: { x: number; y: number; name: string } | null;
   mapCenter: { x: number; y: number };
+  beacon: { sx: number; sy: number; angle: number; dist: number; icon: string } | null;
+  boss: { name: string; hp: number; maxHp: number } | null;
+  salvageLabel: string;
+  briefing: string;
   floaters: { text: string; sx: number; sy: number; color: string }[];
   radar: { x: number; y: number; kind: string }[];
   chart: {
@@ -215,17 +233,22 @@ interface LiveNpc {
 interface LiveFort extends FortProp {
   region: RegionId;
   captured: boolean;
+  breached: boolean;
+  captureMs: number;
   mesh: THREE.Group;
   cycle: FireCycle;
   flashUntil: number;
   flagFlip: number;
   lastFireAt: number;
+  captureRing?: THREE.Mesh;
 }
 
 interface LiveLoot extends LootProp {
   taken: boolean;
   region?: RegionId;
   mesh: THREE.Object3D;
+  salvageMs: number;
+  ring?: THREE.Mesh;
 }
 
 interface LiveIsle extends IslandProp {
@@ -335,6 +358,16 @@ export class Game {
   private hemi: THREE.HemisphereLight;
   private sun: THREE.DirectionalLight;
   private mortarAt = 0;
+  private shotsFired = 0;
+  private dashCount = 0;
+  private briefingUntil = 0;
+  private eventAt = 0;
+  private eventBoostUntil = 0;
+  private birds: { mesh: THREE.Object3D; cx: number; cy: number; radius: number; phase: number }[] = [];
+  private mines = new Map<string, THREE.Object3D>();
+  private currents: THREE.Mesh[] = [];
+  private embers: THREE.Mesh[] = [];
+  private scenery: THREE.Object3D[] = [];
 
   constructor(canvas: HTMLCanvasElement, profile: CaptainProfile) {
     this.canvas = canvas;
@@ -422,6 +455,8 @@ export class Game {
     this.shieldUntil = grantSpawnShield(performance.now());
     this.voyageStarted = Date.now();
     this.run.startedAt = this.voyageStarted;
+    this.briefingUntil = performance.now() + 3000;
+    this.eventAt = performance.now() + 38000;
     this.onScreen?.(this.screen);
     this.publishHud(true);
   }
@@ -578,7 +613,7 @@ export class Game {
     const vessels = [
       { role: "player", label: this.profile.handle },
       ...[...this.npcs.values()].filter((npc) => npc.alive).map((npc) => ({ role: "raider", label: npc.name })),
-      ...seaLink.sailors.filter((s) => s.id !== loadPlayerId()).map((s) => ({ role: "player-remote", label: s.handle })),
+      ...seaLink.sailors.filter((s) => !s.id.endsWith(`:${seaLink.session}`)).map((s) => ({ role: "player-remote", label: s.handle })),
     ];
     return {
       screen: this.screen,
@@ -595,6 +630,9 @@ export class Game {
       nearHarbor: Math.hypot(this.player.x, this.player.y) <= HARBOR_NEAR_RADIUS,
       dashReady: dashReady(performance.now(), this.dashReadyAt),
       shots: this.shots.length,
+      shotsFired: this.shotsFired,
+      dashCount: this.dashCount,
+      stickActive: this.stick.active,
       enemyShots: this.shots.filter((shot) => shot.enemy).length,
       telegraphing:
         [...this.npcs.values()].some((npc) => isTelegraphing(npc.cycle, performance.now())) ||
@@ -611,7 +649,20 @@ export class Game {
         forts: this.forts.size,
         loot: [...this.loot.values()].filter((item) => !item.taken).length,
         npcs: [...this.npcs.values()].filter((npc) => npc.alive).length,
+        landmarks: this.world.landmarks.length + this.scenery.length,
+        birds: this.birds.length,
+        mines: this.mines.size,
       },
+      canvas: {
+        width: this.canvas.width,
+        height: this.canvas.height,
+        clientWidth: this.canvas.clientWidth,
+        clientHeight: this.canvas.clientHeight,
+        pixelRatio: this.renderer.getPixelRatio(),
+      },
+      kegs: [...this.kegs.values()].map((keg) => ({ id: keg.id, fortId: keg.fortId, x: keg.x, y: keg.y, alive: keg.alive })),
+      live: seaLink.live,
+      remotes: [...this.remote.keys()],
       speed: Math.hypot(this.player.vx, this.player.vy),
       lastTelegraphDuration: this.lastTelegraphDuration,
       lastVolleyGap: this.lastVolleyGap,
@@ -625,12 +676,22 @@ export class Game {
         hp: fort.hp,
         maxHp: fort.maxHp,
         captured: fort.captured,
+        breached: fort.breached,
         visible: fort.mesh.visible,
         vaultGold: fort.vaultGold,
       })),
       npcs: [...this.npcs.values()]
         .filter((npc) => npc.alive)
-        .map((npc) => ({ id: npc.id, name: npc.name, x: npc.x, y: npc.y, hp: npc.hp, maxHp: npc.maxHp, kind: npc.kind })),
+        .map((npc) => ({
+          id: npc.id,
+          name: npc.name,
+          x: npc.x,
+          y: npc.y,
+          hp: npc.hp,
+          maxHp: npc.maxHp,
+          kind: npc.kind,
+          role: npc.role,
+        })),
       relics: [...this.loot.values()]
         .filter((item) => item.kind === "relic")
         .map((item) => ({ id: item.id, x: item.x, y: item.y, taken: item.taken })),
@@ -762,20 +823,97 @@ export class Game {
     const volcano = makeVolcano();
     volcano.position.set(640, 0, -640);
     this.scene.add(volcano);
+    this.scenery.push(volcano);
     const wreck = makeWreckRibs();
     wreck.position.set(-640, 0, -640);
+    wreck.scale.set(1.6, 1.6, 1.6);
     this.scene.add(wreck);
+    this.scenery.push(wreck);
+    const mist = makeMistRing();
+    mist.position.set(-640, 0.3, -640);
+    this.scene.add(mist);
+    this.scenery.push(mist);
+    const beam = makeLighthouseBeam();
+    this.harborMesh.add(beam);
+    this.scenery.push(this.harborMesh);
+    const dock = makeDock();
+    dock.position.set(28, 0, 22);
+    this.scene.add(dock);
+    this.scenery.push(dock);
+    for (const palm of [makePalmCluster(-22, 18), makePalmCluster(18, -16), makePalmCluster(-48, -8)]) {
+      this.scene.add(palm);
+      this.scenery.push(palm);
+    }
     for (const mark of this.world.landmarks.filter((item) => item.kind === "buoy")) {
       const buoy = makeBuoy();
       buoy.position.set(mark.x, 0, mark.y);
       this.scene.add(buoy);
+      this.scenery.push(buoy);
     }
     for (const current of this.world.currents) {
       const ribbon = makeCurrentRibbon(current.length);
       ribbon.position.set(current.x, 0.18, current.y);
       ribbon.rotation.z = current.angle;
       this.scene.add(ribbon);
+      this.currents.push(ribbon);
+      this.scenery.push(ribbon);
     }
+    for (const mine of this.world.mines) {
+      const mesh = makeMine();
+      mesh.position.set(mine.x, 0, mine.y);
+      this.scene.add(mesh);
+      this.mines.set(mine.id, mesh);
+      this.scenery.push(mesh);
+    }
+    for (const stack of [
+      [700, -700],
+      [560, -700],
+      [-760, 620],
+      [760, 700],
+    ] as const) {
+      const mesh = makeSeaStack();
+      mesh.position.set(stack[0], 8, stack[1]);
+      this.scene.add(mesh);
+      this.scenery.push(mesh);
+    }
+    const arch = makeCitadelArch();
+    arch.position.set(640, 0, 640);
+    this.scene.add(arch);
+    this.scenery.push(arch);
+    for (const pos of [
+      [668, 608],
+      [732, 648],
+      [690, 668],
+    ] as const) {
+      const brazier = makeBrazier();
+      brazier.position.set(pos[0], 0, pos[1]);
+      this.scene.add(brazier);
+      this.scenery.push(brazier);
+    }
+    const banner = makeSkullBanner();
+    banner.position.set(652, 0, 592);
+    this.scene.add(banner);
+    this.scenery.push(banner);
+    for (let i = 0; i < 10; i += 1) {
+      const ember = makeEmber();
+      ember.position.set(640 + (i % 5) * 2 - 4, 34 + i, -640);
+      this.scene.add(ember);
+      this.embers.push(ember);
+    }
+    const birdHomes = [
+      { x: 0, y: 0 },
+      { x: 640, y: -640 },
+      { x: -640, y: -640 },
+      { x: -640, y: 640 },
+      { x: 640, y: 640 },
+    ];
+    birdHomes.forEach((home, index) => {
+      for (let i = 0; i < 3; i += 1) {
+        const mesh = makeBird();
+        this.scene.add(mesh);
+        this.birds.push({ mesh, cx: home.x, cy: home.y, radius: 28 + i * 6, phase: index + i * 0.7 });
+      }
+    });
     this.worldReady = true;
   }
 
@@ -803,6 +941,15 @@ export class Game {
       keg.alive = true;
       keg.mesh.visible = true;
     }
+    for (const fort of this.forts.values()) {
+      fort.breached = false;
+      fort.captureMs = 0;
+      if (fort.captureRing) fort.captureRing.visible = false;
+    }
+    for (const item of this.loot.values()) {
+      item.salvageMs = 0;
+      if (item.ring) item.ring.visible = true;
+    }
     for (const npc of [...this.npcs.values()]) {
       if (npc.id.startsWith("npc:prowler")) {
         this.scene.remove(npc.mesh);
@@ -813,6 +960,8 @@ export class Game {
 
   private bind(): void {
     window.addEventListener("resize", () => this.resize());
+    window.addEventListener("orientationchange", () => this.resize());
+    window.visualViewport?.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
       this.keys.add(event.key.toLowerCase());
       if (event.key === " " || event.key.toLowerCase() === "e" || event.key.toLowerCase() === "m") event.preventDefault();
@@ -842,16 +991,25 @@ export class Game {
     });
   }
 
+  private viewSize(): { w: number; h: number } {
+    const vv = window.visualViewport;
+    return {
+      w: Math.max(1, Math.round(vv?.width ?? window.innerWidth)),
+      h: Math.max(1, Math.round(vv?.height ?? window.innerHeight)),
+    };
+  }
+
   private resize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { w, h } = this.viewSize();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
     this.applyView(Math.min(w, h) < 500 ? 142 : 158);
   }
 
   private applyView(view: number): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { w, h } = this.viewSize();
     const aspect = w / Math.max(1, h);
     this.camera.left = (-view * aspect) / 2;
     this.camera.right = (view * aspect) / 2;
@@ -864,6 +1022,7 @@ export class Game {
     requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta());
     if (this.ready && this.screen === "sail" && !this.paused) this.tick(dt);
+    if (this.ready) this.syncMultiplayer();
     this.draw();
     this.publishHud(false);
   };
@@ -876,7 +1035,8 @@ export class Game {
     this.collectLoot(dt);
     this.tickMortars(now);
     this.tickMines();
-    this.syncMultiplayer();
+    this.tickCapture(dt);
+    this.tickWorldEvent(now);
     this.noteBiome();
     this.noteNight();
     this.samplePath();
@@ -904,6 +1064,7 @@ export class Game {
     let speed =
       sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * sailMultiplier(this.perks) * (dashing ? DASH_MULT : 1);
     speed *= this.currentBoost();
+    if (now < this.eventBoostUntil) speed *= 2;
     const moving = desired !== null || dashing;
     const targetVx = moving ? Math.cos(this.player.heading) * speed : 0;
     const targetVy = moving ? Math.sin(this.player.heading) * speed : 0;
@@ -957,6 +1118,7 @@ export class Game {
   private tryFire(now: number): void {
     if (this.screen !== "sail" || now < this.fireReadyAt) return;
     this.fireReadyAt = now + FIRE_COOLDOWN_MS;
+    this.shotsFired += 1;
     const damage = cannonStats(this.profile.upgrades.vane).damage;
     for (const shot of symmetricVolley(this.player, this.aim, SHOT_SPEED, volleyCount(this.perks))) {
       const mesh = makePlayerShot();
@@ -972,6 +1134,7 @@ export class Game {
   private tryDash(now: number): void {
     if (this.screen !== "sail" || !dashReady(now, this.dashReadyAt)) return;
     this.dashUntil = now + DASH_DURATION_MS;
+    this.dashCount += 1;
     this.dashReadyAt = now + dashCooldownMs(DASH_COOLDOWN_MS, this.perks);
     this.iframeUntil = Math.max(this.iframeUntil, now + DASH_IFRAMES_MS);
     const speed = sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * DASH_MULT * sailMultiplier(this.perks);
@@ -1014,7 +1177,7 @@ export class Game {
       if (aggro) {
         npc.heading = Math.atan2(this.player.y - npc.y, this.player.x - npc.x);
         const range = npc.role === "galleon" || npc.role === "boss" ? RAIDER_FIRE_RANGE + 12 : RAIDER_FIRE_RANGE;
-        this.tickEnemyFire(npc, npc.x, npc.y, dist < range, now, npc.role === "boss" ? 1 : 1, npc.id);
+        this.tickEnemyFire(npc, npc.x, npc.y, dist < range, now, npc.role === "boss" ? 3 : 1, npc.id);
       } else {
         const homeDist = Math.hypot(npc.x - npc.homeX, npc.y - npc.homeY);
         if (homeDist > 36) npc.heading = Math.atan2(npc.homeY - npc.y, npc.homeX - npc.x);
@@ -1064,8 +1227,9 @@ export class Game {
       this.lastTelegraphDuration = Math.max(0, now - (actor.cycle.until - TELEGRAPH_MS));
       if (actor.lastFireAt > 0) this.lastVolleyGap = now - actor.lastFireAt;
       actor.lastFireAt = now;
-      for (let i = 0; i < shots; i += 1) {
-        const spread = (i - (shots - 1) / 2) * 4;
+      const fan = _damage >= 3 ? 3 : shots;
+      for (let i = 0; i < fan; i += 1) {
+        const spread = (i - (fan - 1) / 2) * 8;
         this.enemyShot(x, y, actor.cycle.aimX + spread, actor.cycle.aimY - spread);
       }
       const reload = reloadDuration(seedKey.length * 31 + Math.floor(now / 100));
@@ -1134,6 +1298,8 @@ export class Game {
         const now = performance.now();
         if (canTakeDamage(now, this.shieldUntil, this.iframeUntil) && now >= this.dashUntil) this.hurt("Sea Mine");
         mine.x = 9999;
+        const mesh = this.mines.get(mine.id);
+        if (mesh) mesh.visible = false;
       }
     }
   }
@@ -1192,7 +1358,7 @@ export class Game {
         if (!hit) {
           for (const npc of this.npcs.values()) {
             if (!npc.alive) continue;
-            if (Math.hypot(shot.x - npc.x, shot.y - npc.y) < 7) {
+            if (Math.hypot(shot.x - npc.x, shot.y - npc.y) < (npc.role === "boss" ? 11 : 7)) {
               this.damageNpc(npc, shot.damage, now);
               hit = true;
               break;
@@ -1224,7 +1390,20 @@ export class Game {
     fort.flashUntil = now + 140;
     this.floater(`-${hit.removed}`, fort.x, fort.y, "#fff7d6");
     this.punch(70, 0.35);
-    if (hit.sunk) this.finishConquer(fort);
+    if (!hit.sunk) return;
+    if (this.contract?.contract.kind === "siege" && this.contract.contract.targetId === fort.id) {
+      fort.hp = 0;
+      fort.breached = true;
+      if (!fort.captureRing) {
+        fort.captureRing = makeCaptureRing();
+        fort.captureRing.position.set(fort.x, 0.28, fort.y);
+        this.scene.add(fort.captureRing);
+      }
+      fort.captureRing.visible = true;
+      this.onToast?.("Fort breached · hold the capture ring");
+      return;
+    }
+    this.finishConquer(fort);
   }
 
   private damageNpc(npc: LiveNpc, damage: number, now: number): void {
@@ -1259,10 +1438,10 @@ export class Game {
     keg.mesh.visible = false;
     this.celebrate(keg.x, keg.y);
     const fort = this.forts.get(keg.fortId);
-    if (fort && !fort.captured) this.damageFort(fort, 48, now);
+    if (fort && !fort.captured && !fort.breached) this.damageFort(fort, Math.round(fort.maxHp * 0.3), now);
     for (const other of this.kegs.values()) {
       if (!other.alive || other.id === keg.id) continue;
-      if (Math.hypot(other.x - keg.x, other.y - keg.y) < 22) this.explodeKeg(other, now);
+      if (Math.hypot(other.x - keg.x, other.y - keg.y) < 80) this.explodeKeg(other, now);
     }
   }
 
@@ -1349,11 +1528,27 @@ export class Game {
     const reach = pickupRadius(level) + pickupBonus(this.perks);
     for (const item of this.loot.values()) {
       if (item.taken) continue;
-      const pulled = magnetPull(item, this.player, dt, snap);
-      item.x = pulled.x;
-      item.y = pulled.y;
-      item.mesh.position.set(item.x, 0, item.y);
-      if (Math.hypot(item.x - this.player.x, item.y - this.player.y) <= reach || canCollect(item, this.player, level)) {
+      if (item.kind === "relic") {
+        const dist = Math.hypot(item.x - this.player.x, item.y - this.player.y);
+        if (item.ring) {
+          item.ring.position.set(item.x, 0.22, item.y);
+          const mat = item.ring.material as THREE.MeshBasicMaterial;
+          mat.opacity = 0.45 + Math.sin(performance.now() / 180) * 0.3;
+        }
+        if (dist <= 16) item.salvageMs += dt * 1000;
+        else item.salvageMs = Math.max(0, item.salvageMs - dt * 400);
+        if (item.salvageMs < 1500) continue;
+      } else {
+        const pulled = magnetPull(item, this.player, dt, snap);
+        item.x = pulled.x;
+        item.y = pulled.y;
+        item.mesh.position.set(item.x, 0, item.y);
+      }
+      if (
+        item.kind === "relic" ||
+        Math.hypot(item.x - this.player.x, item.y - this.player.y) <= reach ||
+        canCollect(item, this.player, level)
+      ) {
         item.taken = true;
         item.mesh.visible = false;
         this.voyageMemory = rememberCollected(this.voyageMemory, item.id);
@@ -1368,6 +1563,8 @@ export class Game {
         }
         if (item.kind === "relic") {
           this.run.relicsCollected += 1;
+          if (item.ring) item.ring.visible = false;
+          this.spawnAmbush();
           if (this.contract && item.region) {
             const noted = noteRelic(this.contract, item.region);
             if (noted.complete && !this.contract.complete) this.completeContract(noted);
@@ -1430,6 +1627,8 @@ export class Game {
       maxHp: fort.hp,
       region: fort.region,
       captured: false,
+      breached: false,
+      captureMs: 0,
       mesh,
       cycle: idleCycle(),
       flashUntil: 0,
@@ -1440,10 +1639,25 @@ export class Game {
 
   private spawnLoot(drop: LootProp, region?: RegionId): void {
     if (this.loot.has(drop.id)) return;
-    const mesh = this.models.clone(drop.kind === "barrel" ? "barrel" : "chest");
+    const mesh = drop.kind === "relic" ? makeBuoy() : this.models.clone(drop.kind === "barrel" ? "barrel" : "chest");
+    if (drop.kind === "relic") {
+      mesh.traverse((child) => {
+        const part = child as THREE.Mesh;
+        if (part.isMesh && !Array.isArray(part.material) && "color" in part.material) {
+          (part.material as THREE.MeshStandardMaterial).color.set("#22d3ee");
+          if ("emissive" in part.material) (part.material as THREE.MeshStandardMaterial).emissive.set("#0891b2");
+        }
+      });
+    }
     mesh.position.set(drop.x, 0, drop.y);
     this.scene.add(mesh);
-    this.loot.set(drop.id, { ...drop, taken: false, mesh, region });
+    let ring: THREE.Mesh | undefined;
+    if (drop.kind === "relic") {
+      ring = makeRelicRing();
+      ring.position.set(drop.x, 0.22, drop.y);
+      this.scene.add(ring);
+    }
+    this.loot.set(drop.id, { ...drop, taken: false, mesh, region, salvageMs: 0, ring });
   }
 
   private spawnKeg(id: string, fortId: string, x: number, y: number): void {
@@ -1459,6 +1673,10 @@ export class Game {
     const mesh = this.models.clone("ship");
     const tint = npc.role === "merchant" ? 0x0f766e : npc.role === "boss" || npc.bounty ? 0x7f1d1d : npc.role === "fireship" ? 0x9a3412 : 0x7f1d1d;
     tintShip(mesh, tint);
+    if (npc.role === "boss") {
+      mesh.scale.multiplyScalar(1.45);
+      mesh.add(makeBossAura());
+    }
     if (npc.role !== "merchant") mesh.add(makeLabelSprite(npc.name, "#7f1d1d", "#fff1f2"));
     else mesh.add(makeLabelSprite(npc.name, "#0f766e", "#ecfeff"));
     mesh.position.set(npc.x, 0, npc.y);
@@ -1498,10 +1716,9 @@ export class Game {
       wake: [],
       pennant: this.run.unbankedGold > 200,
     });
-    const myId = loadPlayerId();
     const seen = new Set<string>();
     for (const sailor of seaLink.sailors) {
-      if (sailor.id === myId) continue;
+      if (sailor.id.endsWith(`:${seaLink.session}`)) continue;
       seen.add(sailor.id);
       let mesh = this.remote.get(sailor.id);
       if (!mesh) {
@@ -1521,7 +1738,7 @@ export class Game {
       }
     }
     for (const event of seaLink.takeEvents()) {
-      if (event.id && event.id === myId) continue;
+      if (event.id && event.id.endsWith(`:${seaLink.session}`)) continue;
       if (event.type === "emote") this.onToast?.(`${event.text || "Ahoy!"}`);
       if (event.type === "beacon") this.onToast?.(`Beacon · ${event.island_name || "charted isle"}`);
       if (event.type === "broadside" && event.x !== undefined && event.y !== undefined) {
@@ -1573,6 +1790,7 @@ export class Game {
         bar.scale.x = Math.max(0.08, fort.hp / Math.max(1, fort.maxHp));
       }
     }
+    this.animateWorld(now);
     this.drawTelegraphs(now);
     this.shieldRing.position.set(this.player.x, 0.3, this.player.y);
     this.shieldRing.visible = spawnShieldActive(now, this.shieldUntil) && this.screen === "sail";
@@ -1742,7 +1960,8 @@ export class Game {
   }
 
   private screenToWorld(cx: number, cy: number): { x: number; y: number } {
-    const ndc = new THREE.Vector2((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
+    const { w, h } = this.viewSize();
+    const ndc = new THREE.Vector2((cx / w) * 2 - 1, -(cy / h) * 2 + 1);
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1754,8 +1973,8 @@ export class Game {
   private worldToScreenPoint(x: number, y: number): { sx: number; sy: number } {
     const v = new THREE.Vector3(x, 4, y).project(this.camera);
     return {
-      sx: (v.x * 0.5 + 0.5) * window.innerWidth,
-      sy: (-v.y * 0.5 + 0.5) * window.innerHeight,
+      sx: (v.x * 0.5 + 0.5) * this.viewSize().w,
+      sy: (-v.y * 0.5 + 0.5) * this.viewSize().h,
     };
   }
 
@@ -1767,7 +1986,7 @@ export class Game {
       ...[...this.forts.values()].map((f) => ({ x: f.x, y: f.y, kind: f.captured ? "conquered" : "fort" })),
       ...[...this.npcs.values()].filter((n) => n.alive).map((n) => ({ x: n.x, y: n.y, kind: "raider" })),
       ...[...this.loot.values()].filter((item) => !item.taken).map((item) => ({ x: item.x, y: item.y, kind: "loot" })),
-      ...seaLink.sailors.filter((s) => s.id !== loadPlayerId()).map((s) => ({ x: s.x, y: s.y, kind: "player" })),
+      ...seaLink.sailors.filter((s) => !s.id.endsWith(`:${seaLink.session}`)).map((s) => ({ x: s.x, y: s.y, kind: "player" })),
     ];
     if (this.waypoint) radar.push({ x: this.waypoint.x, y: this.waypoint.y, kind: "waypoint" });
     return {
@@ -1791,7 +2010,7 @@ export class Game {
       y: this.player.y,
       heading: this.player.heading,
       aim: this.aim,
-      live: Math.max(seaLink.live, 1),
+      live: seaLink.live,
       damageText: now < this.damageUntil ? this.damageText : "",
       sunkLost: this.sunkLost,
       runMs: this.elapsed(),
@@ -1812,18 +2031,116 @@ export class Game {
       activeContract: this.contract,
       waypoint: this.waypoint,
       mapCenter: this.mapCenter,
+      beacon: this.contractBeacon(),
+      boss: this.bossHud(),
+      salvageLabel: this.contract?.contract.kind === "salvage" ? `Relics ${this.contract.progress}/${this.contract.contract.needed}` : "",
+      briefing: now < this.briefingUntil && this.contract ? contractBriefing(this.contract.contract) : "",
       floaters: this.floaters.map((item) => ({ ...this.worldToScreenPoint(item.x, item.y), text: item.text, color: item.color })),
       radar,
       chart: {
         forts: [...this.forts.values()],
         rivals: [
           ...[...this.npcs.values()].filter((n) => n.alive && n.kind === "raider").map((n) => ({ x: n.x, y: n.y })),
-          ...seaLink.sailors.filter((s) => s.id !== loadPlayerId()).map((s) => ({ x: s.x, y: s.y })),
+          ...seaLink.sailors.filter((s) => !s.id.endsWith(`:${seaLink.session}`)).map((s) => ({ x: s.x, y: s.y })),
         ],
         loot: [...this.loot.values()].filter((item) => !item.taken).map((item) => ({ x: item.x, y: item.y })),
         landmarks: this.world.landmarks.map((mark) => ({ x: mark.x, y: mark.y, name: mark.name, kind: mark.kind })),
       },
     };
+  }
+
+  private contractBeacon(): HudState["beacon"] {
+    if (!this.contract || this.contract.complete || this.screen !== "sail") return null;
+    const { w, h } = this.viewSize();
+    const target = this.worldToScreenPoint(this.contract.contract.x, this.contract.contract.y);
+    const dx = target.sx - w / 2;
+    const dy = target.sy - h / 2;
+    const angle = Math.atan2(dy, dx);
+    const margin = 42;
+    const sx = Math.min(w - margin, Math.max(margin, target.sx));
+    const sy = Math.min(h - margin, Math.max(margin, target.sy));
+    return {
+      sx,
+      sy,
+      angle,
+      dist: Math.round(Math.hypot(this.contract.contract.x - this.player.x, this.contract.contract.y - this.player.y)),
+      icon: this.contract.contract.icon,
+    };
+  }
+
+  private bossHud(): HudState["boss"] {
+    if (this.contract?.contract.kind !== "bounty") return null;
+    const boss = this.npcs.get(this.contract.contract.targetId);
+    if (!boss || !boss.alive) return null;
+    return { name: boss.name, hp: boss.hp, maxHp: boss.maxHp };
+  }
+
+  private tickCapture(dt: number): void {
+    for (const fort of this.forts.values()) {
+      if (!fort.breached || fort.captured) continue;
+      const inside = Math.hypot(this.player.x - fort.x, this.player.y - fort.y) < fort.radius + 12;
+      fort.captureMs = inside ? fort.captureMs + dt * 1000 : 0;
+      if (fort.captureRing) fort.captureRing.visible = true;
+      if (fort.captureMs >= 2000) this.finishConquer(fort);
+    }
+  }
+
+  private tickWorldEvent(now: number): void {
+    if (!this.eventAt || now < this.eventAt || this.screen !== "sail") return;
+    this.eventAt = now + 38000 + Math.random() * 7000;
+    const roll = Math.random();
+    if (roll < 0.34) {
+      const x = this.player.x + 70;
+      const y = this.player.y - 40;
+      this.spawnLoot({ id: `loot:event:${now}`, x, y, gold: 64, kind: "crate" });
+      this.waypoint = { x, y, name: "Treasure Barge" };
+      this.onToast?.("Treasure Barge Spotted Nearby!");
+      this.regionToast = "Treasure Barge Spotted Nearby!";
+    } else if (roll < 0.67) {
+      this.eventBoostUntil = now + 8000;
+      this.onToast?.("Storm Squall Approaching — 2× Speed!");
+      this.regionToast = "Storm Squall Approaching — 2× Speed!";
+    } else {
+      this.spawnAmbush();
+      this.onToast?.("Rival Raider Ambush!");
+      this.regionToast = "Rival Raider Ambush!";
+    }
+    this.regionUntil = now + 2800;
+  }
+
+  private spawnAmbush(): void {
+    const id = `npc:ambush:${Math.round(performance.now())}`;
+    this.spawnNpc({
+      id,
+      name: "Skirmisher Ambush",
+      role: "skirmisher",
+      region: regionAt(this.player.x, this.player.y).id,
+      x: this.player.x + 92,
+      y: this.player.y - 78,
+      heading: Math.PI,
+      hp: 40,
+      gold: 36,
+    });
+  }
+
+  private animateWorld(now: number): void {
+    const beam = this.harborMesh.getObjectByName("lighthouse-beam");
+    if (beam) beam.rotation.y = now / 900;
+    const t = now / 1000;
+    for (const bird of this.birds) {
+      const ang = t * 0.7 + bird.phase;
+      bird.mesh.position.set(bird.cx + Math.cos(ang) * bird.radius, 16 + Math.sin(ang * 2) * 1.4, bird.cy + Math.sin(ang) * bird.radius);
+      bird.mesh.rotation.y = -ang;
+    }
+    for (let i = 0; i < this.embers.length; i += 1) {
+      const ember = this.embers[i]!;
+      ember.position.y = 34 + ((t * 6 + i * 1.7) % 16);
+      ember.position.x = 640 + Math.sin(t + i) * 4;
+    }
+    for (const ribbon of this.currents) {
+      const mat = ribbon.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.28 + Math.sin(now / 240) * 0.16;
+    }
   }
 
   private publishHud(force: boolean): void {

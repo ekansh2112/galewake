@@ -14,21 +14,27 @@ html, body, #game-root {
   margin: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: #1494B4;
   color: #f8fafc;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 #app, #ui-root {
   margin: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: transparent;
   color: #f8fafc;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 #game-root, canvas#sea {
   position: absolute;
@@ -37,6 +43,7 @@ html, body, #game-root {
   height: 100%;
   display: block;
   touch-action: none;
+  image-rendering: auto;
 }
 #ui-root { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
 #game-root { z-index: 1; }
@@ -45,10 +52,9 @@ html, body, #game-root {
 .hidden { display: none !important; }
 
 .pill, .icon-btn, .upgrade-card, .sunk-card, .waypoint-card, .cargo-banner, .ship-card {
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(2, 8, 23, 0.28);
+  background: #0f172a;
+  border: 2px solid #94a3b8;
+  box-shadow: 0 2px 0 #020617;
 }
 
 .hud { position: absolute; inset: 0; pointer-events: none; }
@@ -89,6 +95,10 @@ html, body, #game-root {
 .stick-zone {
   position: absolute; left: 0; bottom: 0;
   width: 46%; height: 52%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .stick-zone.floating .stick { position: absolute; left: 18px; bottom: max(18px, env(safe-area-inset-bottom)); }
 .stick {
@@ -104,8 +114,10 @@ html, body, #game-root {
   position: absolute; right: 16px; bottom: max(18px, env(safe-area-inset-bottom));
   display: flex; align-items: flex-end; gap: 10px;
 }
-.map-btn, .dash-btn, .fire-btn {
+.map-btn, .dash-btn, .fire-btn, .fs-btn {
   border: 0; color: white; font-weight: 800; letter-spacing: 0.04em;
+  touch-action: none;
+  user-select: none;
 }
 .map-btn {
   width: 58px; height: 58px; border-radius: 50%;
@@ -303,6 +315,45 @@ html, body, #game-root {
 }
 .contract-card span, .contract-card em { display: block; margin-top: 6px; }
 .contract-card em { color: #f5b73b; font-style: normal; font-weight: 800; }
+.brief-line { color: #e2e8f0; font-size: 13px; line-height: 1.35; }
+.brief-line strong { color: #67e8f9; margin-right: 6px; }
+.contract-brief, .boss-bar, .salvage-pill, .orient-prompt, .fs-btn {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  background: #0f172a; border: 2px solid #f5b73b; color: #f8fafc;
+  font-weight: 800; pointer-events: none; z-index: 6;
+}
+.contract-brief {
+  top: max(118px, calc(env(safe-area-inset-top) + 108px));
+  width: min(640px, 92vw); padding: 8px 14px; border-radius: 14px; text-align: center;
+}
+.boss-bar {
+  top: max(54px, calc(env(safe-area-inset-top) + 48px));
+  width: min(320px, 46vw); padding: 6px 10px; border-radius: 12px; border-color: #fb7185;
+}
+.boss-bar b { display: block; color: #fecdd3; font-size: 12px; margin-bottom: 4px; }
+.boss-track { height: 10px; background: #1e293b; border-radius: 99px; overflow: hidden; }
+.boss-track i { display: block; height: 100%; background: linear-gradient(#fb7185, #f5b73b); }
+.salvage-pill {
+  top: max(58px, calc(env(safe-area-inset-top) + 50px));
+  padding: 6px 12px; border-radius: 999px; border-color: #22d3ee; color: #a5f3fc;
+}
+.contract-beacon {
+  position: absolute; width: 54px; height: 54px; display: grid; place-items: center;
+  background: #0f172a; border: 2px solid #f5b73b; border-radius: 50%;
+  color: #fde68a; font-weight: 800; pointer-events: none; z-index: 6;
+}
+.contract-beacon i { font-style: normal; font-size: 20px; }
+.contract-beacon span { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; }
+.fs-btn {
+  left: auto; right: max(12px, env(safe-area-inset-right));
+  top: max(108px, calc(env(safe-area-inset-top) + 96px));
+  transform: none; pointer-events: auto; padding: 8px 12px; border-radius: 999px;
+  background: #0f172a; color: #fde68a;
+}
+.orient-prompt {
+  bottom: max(120px, calc(env(safe-area-inset-bottom) + 120px));
+  padding: 10px 14px; border-radius: 14px; border-color: #67e8f9; color: #a5f3fc;
+}
 .perk-draft-card { width: min(720px, 94vw); background: rgba(15,23,42,0.94); border-radius: 22px; padding: 18px; }
 .perk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
 .perk-card { border: 0; border-radius: 16px; padding: 14px; background: #1e293b; color: white; text-align: left; }
@@ -321,8 +372,8 @@ html, body, #game-root {
   position: absolute; left: 50%; transform: translateX(-50%);
   background: rgba(15,23,42,0.88); padding: 8px 14px; border-radius: 999px; font-weight: 800;
 }
-.region-toast { top: 150px; color: #67e8f9; }
-.conquer-banner { top: 188px; color: #fde68a; }
+.region-toast { top: 168px; color: #67e8f9; }
+.conquer-banner { top: 204px; color: #fde68a; }
 .floaters { position: absolute; inset: 0; pointer-events: none; }
 .floater { position: absolute; transform: translate(-50%, -120%); font-weight: 800; font-size: 18px; text-shadow: 0 2px 0 rgba(15,23,42,0.6); }
 .modal-layer {
@@ -361,9 +412,18 @@ html, body, #game-root {
   .harbor-screen, .map-screen { padding-left: max(24px, calc(50% - 380px)); padding-right: max(24px, calc(50% - 380px)); }
 }
 @media (max-height: 430px) {
-  .hud-left-stack { top: 54px; }
+  .hud-left-stack { top: 108px; }
+  .boss-bar { top: 50px; width: min(280px, 42vw); }
+  .salvage-pill { top: 50px; }
+  .contract-brief { top: 86px; font-size: 11px; padding: 6px 10px; }
+  .region-toast { top: 124px; }
+  .fs-btn { top: 86px; font-size: 11px; padding: 6px 8px; }
+  .gold span { display: none; }
+  .time-pill, .perk-row { display: none; }
+  .stick { width: 96px; height: 96px; }
+  .knob { width: 42px; height: 42px; }
+  .controls-pill { bottom: max(78px, calc(env(safe-area-inset-bottom) + 78px)); font-size: 12px; }
   .fire-btn { width: 84px; height: 84px; }
-  .stick { width: 108px; height: 108px; }
   .title-screen {
     padding: 4px 16px 4px; gap: 6px; overflow: hidden;
     display: flex; flex-direction: column; align-items: center;

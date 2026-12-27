@@ -8,6 +8,8 @@ from typing import Any
 
 from fastapi import WebSocket
 
+from .presence import remote_sailors, store_sailor
+
 MAX_PLAYERS = 40
 
 
@@ -19,13 +21,15 @@ class SeaShard:
         self.crates: dict[str, dict[str, Any]] = {}
         self.lock = asyncio.Lock()
 
-    async def join(self, player_id: str, websocket: WebSocket, handle: str) -> bool:
+    async def join(self, session_id: str, websocket: WebSocket, handle: str, player_id: str) -> bool:
         async with self.lock:
-            if player_id not in self.clients and len(self.clients) >= MAX_PLAYERS:
+            if session_id not in self.clients and len(self.clients) >= MAX_PLAYERS:
                 return False
-            self.clients[player_id] = websocket
-            self.sailors[player_id] = {
-                "id": player_id,
+            previous = self.clients.get(session_id)
+            self.clients[session_id] = websocket
+            self.sailors[session_id] = {
+                "id": session_id,
+                "player_id": player_id,
                 "handle": handle,
                 "x": 0,
                 "y": 40,
@@ -38,16 +42,22 @@ class SeaShard:
                 "pennant": False,
                 "updated": time.time(),
             }
-            return True
+        if previous is not None and previous is not websocket:
+            try:
+                await previous.close()
+            except Exception:
+                pass
+        store_sailor(self.shard_id, session_id, self.sailors[session_id])
+        return True
 
-    async def leave(self, player_id: str) -> None:
+    async def leave(self, session_id: str) -> None:
         async with self.lock:
-            self.clients.pop(player_id, None)
-            self.sailors.pop(player_id, None)
+            self.clients.pop(session_id, None)
+            self.sailors.pop(session_id, None)
 
-    async def update_state(self, player_id: str, payload: dict[str, Any]) -> None:
+    async def update_state(self, session_id: str, payload: dict[str, Any]) -> None:
         async with self.lock:
-            sailor = self.sailors.get(player_id)
+            sailor = self.sailors.get(session_id)
             if not sailor:
                 return
             sailor.update(
@@ -63,35 +73,47 @@ class SeaShard:
                     "updated": time.time(),
                 }
             )
+            snapshot = dict(sailor)
+        store_sailor(self.shard_id, session_id, snapshot)
 
-    async def emote(self, player_id: str, text: str) -> None:
+    async def emote(self, session_id: str, text: str) -> None:
         async with self.lock:
-            sailor = self.sailors.get(player_id)
+            sailor = self.sailors.get(session_id)
             if sailor:
                 sailor["emote"] = text[:24]
                 sailor["updated"] = time.time()
 
+    def merged_players(self) -> list[dict[str, Any]]:
+        merged: dict[str, dict[str, Any]] = {}
+        for sailor in remote_sailors(self.shard_id):
+            session_id = str(sailor.get("id") or "")
+            if session_id:
+                merged[session_id] = sailor
+        merged.update(self.sailors)
+        return list(merged.values())
+
     async def snapshot(self) -> dict[str, Any]:
         async with self.lock:
+            players = self.merged_players()
             return {
                 "type": "snapshot",
                 "shard": self.shard_id,
-                "live": len(self.sailors),
-                "players": list(self.sailors.values()),
+                "live": len(players),
+                "players": players,
                 "crates": list(self.crates.values()),
             }
 
     async def broadcast(self, message: dict[str, Any], skip: str | None = None) -> None:
         stale: list[str] = []
-        for player_id, socket in list(self.clients.items()):
-            if skip and player_id == skip:
+        for session_id, socket in list(self.clients.items()):
+            if skip and session_id == skip:
                 continue
             try:
                 await socket.send_json(message)
             except Exception:
-                stale.append(player_id)
-        for player_id in stale:
-            await self.leave(player_id)
+                stale.append(session_id)
+        for session_id in stale:
+            await self.leave(session_id)
 
 
 class ShardHub:

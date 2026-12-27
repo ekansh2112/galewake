@@ -45,8 +45,12 @@ export async function wakeHarbor(): Promise<boolean> {
 export function startHarborWatch(onAwake: () => void): void {
   const tick = async () => {
     const awake = await wakeHarbor();
-    if (awake) onAwake();
-    else window.setTimeout(() => void tick(), 2500);
+    if (awake) {
+      onAwake();
+      window.setTimeout(() => void tick(), 4000);
+      return;
+    }
+    window.setTimeout(() => void tick(), 2500);
   };
   void tick();
 }

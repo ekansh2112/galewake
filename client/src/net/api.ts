@@ -27,7 +27,9 @@ export interface WorldCurrent {
 function apiBase(): string {
   const explicit = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "");
   if (explicit) return explicit;
-  if (typeof location !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return "";
+  if (typeof location !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    return "http://127.0.0.1:8000";
+  }
   return "https://galewake-api.onrender.com";
 }
 

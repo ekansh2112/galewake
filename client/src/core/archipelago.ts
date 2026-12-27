@@ -225,7 +225,11 @@ export function buildArchipelago(_seed = 0): ArchipelagoWorld {
       stars: 2,
       vaultGold: 420,
       hp: 160,
-      kegs: [{ x: -684, y: 548 }],
+      kegs: [
+        { x: -700, y: 516 },
+        { x: -738, y: 586 },
+        { x: -662, y: 586 },
+      ],
     },
     {
       id: "fort:dread",
@@ -249,7 +253,9 @@ export function buildArchipelago(_seed = 0): ArchipelagoWorld {
     { id: "npc:patrol-a", name: "Shoal Patrol", role: "patrol", region: "sunlit_shallows", x: 168, y: -36, heading: 0.4, hp: 48, gold: 36 },
     { id: "npc:patrol-b", name: "Harbor Cutter", role: "patrol", region: "sunlit_shallows", x: -150, y: 188, heading: 2.1, hp: 48, gold: 34 },
     { id: "npc:merchant", name: "Drifting Merchant", role: "merchant", region: "sunlit_shallows", x: 40, y: -120, heading: 1.2, hp: 40, gold: 55 },
-    { id: "npc:redwake", name: "Captain Redwake", role: "captain", region: "ember_caldera", x: 610, y: -610, heading: 0.8, hp: 120, gold: 220, bounty: true },
+    { id: "npc:barge", name: "Treasure Barge", role: "merchant", region: "sunlit_shallows", x: 120, y: 40, heading: 0.4, hp: 50, gold: 80 },
+    { id: "npc:redwake", name: "Captain Redwake", role: "boss", region: "ember_caldera", x: 610, y: -610, heading: 0.8, hp: 180, gold: 220, bounty: true },
+    { id: "npc:redwake-escort", name: "Redwake Escort", role: "skirmisher", region: "ember_caldera", x: 640, y: -580, heading: 1.1, hp: 48, gold: 40 },
     { id: "npc:fire-a", name: "Cinder Raider", role: "fireship", region: "ember_caldera", x: 740, y: -740, heading: 1.4, hp: 64, gold: 70 },
     { id: "npc:fire-b", name: "Ash Skiff", role: "fireship", region: "ember_caldera", x: 540, y: -760, heading: 2.6, hp: 64, gold: 68 },
     { id: "npc:wraith", name: "Captain Wraithkeel", role: "captain", region: "wreckers_graveyard", x: -620, y: -640, heading: 3.1, hp: 110, gold: 210, bounty: true },
@@ -280,6 +286,14 @@ export function buildArchipelago(_seed = 0): ArchipelagoWorld {
     { id: "loot:wreck", x: -600, y: -600, gold: 38, kind: "crate" },
     { id: "loot:storm", x: -600, y: 600, gold: 42, kind: "barrel" },
     { id: "loot:dread", x: 620, y: 580, gold: 50, kind: "crate" },
+    { id: "loot:lane:0", x: 240, y: 40, gold: 28, kind: "crate" },
+    { id: "loot:lane:1", x: 320, y: -180, gold: 30, kind: "barrel" },
+    { id: "loot:lane:2", x: -180, y: -220, gold: 26, kind: "crate" },
+    { id: "loot:lane:3", x: -220, y: 240, gold: 32, kind: "barrel" },
+    { id: "loot:lane:4", x: 220, y: 260, gold: 27, kind: "crate" },
+    { id: "loot:ember-b", x: 580, y: -540, gold: 36, kind: "crate" },
+    { id: "loot:wreck-b", x: -700, y: -620, gold: 34, kind: "barrel" },
+    { id: "loot:storm-b", x: -640, y: 520, gold: 38, kind: "crate" },
   ];
 
   const landmarks: LandmarkDef[] = [

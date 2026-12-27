@@ -103,9 +103,22 @@ describe("voyage persistence", () => {
 
 describe("honest presence labels", () => {
   it("never inflates a solo sea to 142", () => {
-    expect(honestOnlineCount(0, false)).toBe(1);
+    expect(honestOnlineCount(0, false)).toBe(0);
+    expect(honestOnlineCount(1, true)).toBe(1);
+    expect(honestOnlineCount(2, true)).toBe(2);
     expect(titleLiveLabel(1)).toContain("1 online (you)");
-    expect(onlineLabel(1)).toBe("Solo · 1 online");
+    expect(onlineLabel(1)).toBe("1 online (you)");
+    expect(onlineLabel(2)).toBe("2 online");
     expect(titleLiveLabel(1)).not.toContain("142");
+  });
+
+  it("briefs every contract with objective, how to win, and reward", () => {
+    for (const contract of harborContracts()) {
+      expect(contract.objective.length).toBeGreaterThan(12);
+      expect(contract.howTo.length).toBeGreaterThan(12);
+      expect(contract.reward).toBeGreaterThan(200);
+    }
+    const galehold = buildArchipelago().forts.find((fort) => fort.id === "fort:storm");
+    expect(galehold?.kegs).toHaveLength(3);
   });
 });
