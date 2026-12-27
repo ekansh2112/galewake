@@ -19,3 +19,5 @@ client/ios/
 .vscode/
 playwright-report/
 test-results/
+server/galewake.db
+*.db

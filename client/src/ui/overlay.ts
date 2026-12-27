@@ -1,8 +1,10 @@
 import { beaconCount, passiveBeaconIncome } from "../core/beacons";
 import { MODULE_META, type CaptainProfile, type ModuleId } from "../core/types";
 import { formatCountdown, seasonFromDate } from "../core/season";
-import { ranksFor, type RankTab } from "../core/leaderboard";
-import { upgradeCost } from "../core/upgrades";
+import { type RankTab } from "../core/leaderboard";
+import { ranksForTab } from "../net/harbor";
+import { platingStats, sunVaneStats, upgradeCost, wingStats } from "../core/upgrades";
+import { CARGO_CAPACITY } from "../core/constants";
 import { WORLD_RADIUS } from "../core/constants";
 import { bus, type DiscoveryPayload, type HudSnapshot, type ScreenName } from "../game/eventBus";
 
@@ -51,6 +53,10 @@ export class Overlay {
       this.render();
     });
     bus.on("toast", (message) => this.showToast(message));
+    bus.on("profile", (profile) => {
+      this.profile = profile;
+      if (this.screen === "port" || this.screen === "ranks") this.render();
+    });
   }
 
   render(): void {
@@ -95,15 +101,38 @@ export class Overlay {
   port(): HTMLElement {
     const wrap = el("div", "overlay-screen port-desktop");
     const hero = el("div", "port-hero");
+    const wing = wingStats(this.profile.upgrades.wing);
+    const vane = sunVaneStats(this.profile.upgrades.vane);
+    const hull = platingStats(this.profile.upgrades.plating);
     hero.innerHTML = `
       <h1>HOME PORT</h1>
       <p>Safe Harbor · Banked Gold never lost</p>
       <div class="pill port-gold"><span class="gold-coin"></span> ${fmt(this.profile.bankedGold)} G</div>
       <div class="harbor-stage">
+        <div class="harbor-sky"></div>
+        <div class="harbor-cloud c1"></div>
+        <div class="harbor-cloud c2"></div>
+        <div class="harbor-lighthouse">
+          <div class="lamp"></div>
+          <div class="tower"></div>
+          <div class="stripe"></div>
+        </div>
+        <div class="harbor-palm p1"></div>
+        <div class="harbor-palm p2"></div>
         <div class="harbor-dock"></div>
+        <div class="harbor-water"></div>
         <div class="harbor-ring"></div>
         <img class="harbor-boat" src="./assets/albatross.svg" alt="The Albatross" />
         <div class="pill boat-caption">The Albatross · ${beaconCount(this.profile)} Beacons (+${passiveBeaconIncome(this.profile)}G)</div>
+      </div>
+      <div class="boat-stats-card">
+        <h2>BOAT STATS</h2>
+        <div class="boat-stats">
+          <div><span>Top Speed</span><strong>${wing.cruiseSpeed}</strong></div>
+          <div><span>Sun-Vane Sight</span><strong>${vane.mistRadius}</strong></div>
+          <div><span>Hull Hearts</span><strong>${hull.maxHull}</strong></div>
+          <div><span>Cargo Capacity</span><strong>${CARGO_CAPACITY}</strong></div>
+        </div>
       </div>
     `;
     const sheet = el("div", "sheet");
@@ -341,7 +370,7 @@ export class Overlay {
       tabs.append(b);
     });
     wrap.append(tabs);
-    const rows = ranksFor(this.rankTab, this.profile, this.weeklyGold || this.profile.lifetimeBanked);
+    const rows = ranksForTab(this.rankTab, this.profile, this.weeklyGold || this.profile.lifetimeBanked);
     const podium = el("div", "podium");
     const order = [rows[1], rows[0], rows[2]];
     order.forEach((row, idx) => {

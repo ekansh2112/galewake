@@ -1,3 +1,5 @@
+import type { CaptainProfile } from "../core/types";
+
 export type GameEvents = {
   hud: HudSnapshot;
   screen: ScreenName;
@@ -19,6 +21,8 @@ export type GameEvents = {
   "ui:google": void;
   "ui:joystick": { x: number; y: number };
   "ui:ranksTab": RankTab;
+  profile: CaptainProfile;
+  harbor: { awake: boolean };
 };
 
 export type ScreenName = "welcome" | "port" | "sail" | "ranks" | "sunk";

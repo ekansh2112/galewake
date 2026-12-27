@@ -1,0 +1,444 @@
+"""Galewake harbor API: auth, verified runs, leaderboards, and live sea shards."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from .auth import (
+    create_guest,
+    current_player,
+    decode_token,
+    ensure_boat,
+    issue_token,
+    normalize_handle,
+    verify_google_token,
+)
+from .db import Discovery, Player, Run, Season, get_session, init_db
+from .redis_store import REDIS
+from .rules import MODULE_COLUMNS, WAYPOINT_BONUS, plausible_haul, upgrade_cost
+from .season import current_season
+from .shards import HUB
+
+app = FastAPI(title="Galewake API", version="0.3.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class GuestBody(BaseModel):
+    handle: str = Field(min_length=1, max_length=24)
+
+
+class GoogleBody(BaseModel):
+    id_token: str
+    handle: str | None = None
+    guest_token: str | None = None
+
+
+class BankBody(BaseModel):
+    week_key: str | None = None
+    banked_gold: int = 0
+    islands_charted: int = 0
+    pvp_salvaged: int = 0
+    discoveries: list[dict[str, str]] = Field(default_factory=list)
+    waypoint_passes: list[str] = Field(default_factory=list)
+
+
+class SinkBody(BaseModel):
+    week_key: str | None = None
+    lost_gold: int = 0
+    islands_charted: int = 0
+    pvp_salvaged: int = 0
+
+
+class UpgradeBody(BaseModel):
+    module: Literal["wing", "vane", "astrolabe", "plating"]
+
+
+class BeaconBody(BaseModel):
+    island_id: str
+    island_name: str
+    week_key: str | None = None
+
+
+def player_payload(player: Player) -> dict[str, Any]:
+    boat = player.boat
+    return {
+        "id": player.id,
+        "handle": player.handle,
+        "auth_provider": "google" if player.google_sub else "guest",
+        "banked_gold": player.banked_gold,
+        "upgrades": {
+            "wing": boat.wing_rigging_lv if boat else 1,
+            "vane": boat.sun_vane_lv if boat else 1,
+            "astrolabe": boat.astrolabe_lv if boat else 1,
+            "plating": boat.copper_plating_lv if boat else 1,
+        },
+    }
+
+
+def ensure_season(session: Session) -> dict[str, Any]:
+    info = current_season()
+    row = session.get(Season, info["week_key"])
+    if row is None:
+        row = Season(
+            week_key=str(info["week_key"]),
+            seed=int(info["seed"]),
+            starts_at=datetime.fromisoformat(str(info["starts_at"])),
+            ends_at=datetime.fromisoformat(str(info["ends_at"])),
+        )
+        session.add(row)
+        session.commit()
+    return info
+
+
+def rate_limit(key: str, limit: int = 40, window: int = 60) -> None:
+    count = REDIS.incr(f"rl:{key}")
+    if count == 1:
+        REDIS.expire(f"rl:{key}", window)
+    if count > limit:
+        raise HTTPException(status_code=429, detail="Harbor traffic is busy. Try again shortly.")
+
+
+def refresh_leaderboards(session: Session, player: Player, week_key: str) -> None:
+    weekly = (
+        session.query(Run)
+        .filter(Run.player_id == player.id, Run.week_key == week_key, Run.outcome == "banked")
+        .all()
+    )
+    weekly_gold = sum(run.banked_gold for run in weekly)
+    beacons = session.query(Discovery).filter(Discovery.first_charted_by == player.id).count()
+    REDIS.zadd(f"lb:weekly:{week_key}", {player.handle: float(weekly_gold)})
+    REDIS.zadd("lb:alltime", {player.handle: float(player.banked_gold)})
+    REDIS.zadd(f"lb:beacons:{week_key}", {player.handle: float(beacons)})
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "service": "galewake",
+        "phase": "3",
+        "time": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/")
+def root() -> dict[str, str]:
+    return {"name": "Galewake", "message": "Home Port API is awake."}
+
+
+@app.post("/api/auth/guest")
+def auth_guest(body: GuestBody, session: Session = Depends(get_session)) -> dict[str, Any]:
+    rate_limit(f"guest:{normalize_handle(body.handle)}")
+    player = create_guest(session, body.handle)
+    session.commit()
+    session.refresh(player)
+    ensure_boat(session, player)
+    return {"token": issue_token(player), "player": player_payload(player)}
+
+
+@app.post("/api/auth/google")
+def auth_google(body: GoogleBody, session: Session = Depends(get_session)) -> dict[str, Any]:
+    identity = verify_google_token(body.id_token)
+    player = session.query(Player).filter(Player.google_sub == identity["sub"]).one_or_none()
+    if player is None and body.guest_token:
+        payload = decode_token(body.guest_token)
+        player = session.get(Player, payload.get("sub"))
+        if player:
+            player.google_sub = identity["sub"]
+    if player is None:
+        handle = normalize_handle(body.handle or identity.get("email", "captain").split("@")[0])
+        player = create_guest(session, handle)
+        player.google_sub = identity["sub"]
+    ensure_boat(session, player)
+    session.commit()
+    session.refresh(player)
+    return {"token": issue_token(player), "player": player_payload(player)}
+
+
+@app.get("/api/me")
+def me(player: Player = Depends(current_player)) -> dict[str, Any]:
+    return player_payload(player)
+
+
+@app.get("/api/world/current")
+def world_current(session: Session = Depends(get_session)) -> dict[str, Any]:
+    info = ensure_season(session)
+    discoveries = session.query(Discovery).filter(Discovery.week_key == info["week_key"]).all()
+    live = 0
+    try:
+        live = int(REDIS.get("presence:default") or 0)
+    except Exception:
+        live = 0
+    owners = {
+        player.id: player.handle
+        for player in session.query(Player).filter(
+            Player.id.in_({row.first_charted_by for row in discoveries} or {"_"})
+        )
+    }
+    return {
+        **info,
+        "live_sailors": live,
+        "discoveries": [
+            {
+                "island_id": row.island_id,
+                "island_name": row.island_name,
+                "first_charted_by": owners.get(row.first_charted_by, row.first_charted_by),
+                "waypoint_hits": row.waypoint_hits,
+            }
+            for row in discoveries
+        ],
+    }
+
+
+@app.post("/api/beacons/plant")
+def plant_beacon(
+    body: BeaconBody,
+    player: Player = Depends(current_player),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    rate_limit(f"beacon:{player.id}")
+    info = ensure_season(session)
+    week_key = body.week_key or str(info["week_key"])
+    existing = (
+        session.query(Discovery)
+        .filter(Discovery.week_key == week_key, Discovery.island_id == body.island_id)
+        .one_or_none()
+    )
+    created = False
+    if existing is None:
+        session.add(
+            Discovery(
+                week_key=week_key,
+                island_id=body.island_id,
+                island_name=body.island_name,
+                first_charted_by=player.id,
+            )
+        )
+        session.commit()
+        created = True
+        refresh_leaderboards(session, player, week_key)
+    row = (
+        session.query(Discovery)
+        .filter(Discovery.week_key == week_key, Discovery.island_id == body.island_id)
+        .one()
+    )
+    owner = session.get(Player, row.first_charted_by)
+    return {
+        "created": created,
+        "island_id": row.island_id,
+        "island_name": row.island_name,
+        "first_charted_by": owner.handle if owner else row.first_charted_by,
+        "waypoint_hits": row.waypoint_hits,
+    }
+
+
+@app.post("/api/runs/bank")
+def bank_run(
+    body: BankBody,
+    player: Player = Depends(current_player),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    rate_limit(f"bank:{player.id}")
+    info = ensure_season(session)
+    week_key = body.week_key or str(info["week_key"])
+    if not plausible_haul(body.banked_gold, body.islands_charted, body.pvp_salvaged):
+        raise HTTPException(status_code=400, detail="That haul does not match a fair voyage.")
+
+    awarded_bonus = 0
+    new_beacons = 0
+    for item in body.discoveries:
+        island_id = item.get("island_id") or item.get("id")
+        island_name = item.get("island_name") or item.get("name") or "Unnamed Isle"
+        if not island_id:
+            continue
+        existing = (
+            session.query(Discovery)
+            .filter(Discovery.week_key == week_key, Discovery.island_id == island_id)
+            .one_or_none()
+        )
+        if existing is None:
+            session.add(
+                Discovery(
+                    week_key=week_key,
+                    island_id=island_id,
+                    island_name=island_name,
+                    first_charted_by=player.id,
+                )
+            )
+            new_beacons += 1
+
+    for island_id in body.waypoint_passes:
+        discovery = (
+            session.query(Discovery)
+            .filter(Discovery.week_key == week_key, Discovery.island_id == island_id)
+            .one_or_none()
+        )
+        if discovery is None:
+            continue
+        discovery.waypoint_hits += 1
+        if discovery.first_charted_by != player.id:
+            owner = session.get(Player, discovery.first_charted_by)
+            if owner:
+                owner.banked_gold += WAYPOINT_BONUS
+                awarded_bonus += WAYPOINT_BONUS
+
+    player.banked_gold += body.banked_gold
+    session.add(
+        Run(
+            player_id=player.id,
+            week_key=week_key,
+            banked_gold=body.banked_gold,
+            islands_charted=body.islands_charted,
+            pvp_salvaged=body.pvp_salvaged,
+            outcome="banked",
+        )
+    )
+    session.commit()
+    session.refresh(player)
+    refresh_leaderboards(session, player, week_key)
+    return {
+        "player": player_payload(player),
+        "banked_now": body.banked_gold,
+        "new_beacons": new_beacons,
+        "waypoint_bonus_paid": awarded_bonus,
+    }
+
+
+@app.post("/api/runs/sink")
+def sink_run(
+    body: SinkBody,
+    player: Player = Depends(current_player),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    info = ensure_season(session)
+    week_key = body.week_key or str(info["week_key"])
+    before = player.banked_gold
+    session.add(
+        Run(
+            player_id=player.id,
+            week_key=week_key,
+            banked_gold=0,
+            islands_charted=body.islands_charted,
+            pvp_salvaged=body.pvp_salvaged,
+            outcome="sunk",
+        )
+    )
+    session.commit()
+    session.refresh(player)
+    if player.banked_gold != before:
+        player.banked_gold = before
+        session.commit()
+    return {"player": player_payload(player), "lost_gold": max(0, body.lost_gold), "banked_gold": player.banked_gold}
+
+
+@app.post("/api/shipyard/upgrade")
+def shipyard_upgrade(
+    body: UpgradeBody,
+    player: Player = Depends(current_player),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    boat = ensure_boat(session, player)
+    column = MODULE_COLUMNS[body.module]
+    current = int(getattr(boat, column))
+    cost = upgrade_cost(body.module, current)
+    if cost is None:
+        raise HTTPException(status_code=400, detail="That fitting is already at full sail.")
+    if player.banked_gold < cost:
+        raise HTTPException(status_code=400, detail="Not enough banked Gold for that fitting.")
+    player.banked_gold -= cost
+    setattr(boat, column, current + 1)
+    session.commit()
+    session.refresh(player)
+    return {"player": player_payload(player), "spent": cost}
+
+
+@app.get("/api/leaderboard")
+def leaderboard(
+    tab: Literal["weekly", "all_time", "beacons"] = "weekly",
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    info = ensure_season(session)
+    week_key = str(info["week_key"])
+    key = {
+        "weekly": f"lb:weekly:{week_key}",
+        "all_time": "lb:alltime",
+        "beacons": f"lb:beacons:{week_key}",
+    }[tab]
+    rows = REDIS.zrevrange(key, 0, 24)
+    return {
+        "tab": tab,
+        "week_key": week_key,
+        "rows": [{"handle": handle, "gold": int(score)} for handle, score in rows],
+    }
+
+
+@app.websocket("/ws/sea/{shard_id}")
+async def sea_shard(websocket: WebSocket, shard_id: str) -> None:
+    await websocket.accept()
+    player_id = ""
+    shard = HUB.get(shard_id or "default")
+    try:
+        hello = await websocket.receive_json()
+        token = str(hello.get("token") or "")
+        handle = str(hello.get("handle") or "@sailor")
+        if token:
+            payload = decode_token(token)
+            player_id = str(payload.get("sub"))
+            handle = str(payload.get("handle") or handle)
+        else:
+            player_id = f"guest-{id(websocket)}"
+        joined = await shard.join(player_id, websocket, handle)
+        if not joined:
+            await websocket.send_json({"type": "error", "message": "This sea shard is full."})
+            await websocket.close()
+            return
+        REDIS.set("presence:default", str(len(shard.clients)), ex=30)
+        await websocket.send_json(await shard.snapshot())
+        while True:
+            message = await websocket.receive_json()
+            kind = message.get("type")
+            if kind == "state":
+                await shard.update_state(player_id, message)
+            elif kind == "emote":
+                await shard.emote(player_id, str(message.get("text") or "Ahoy!"))
+                await shard.broadcast({"type": "emote", "id": player_id, "text": message.get("text")}, skip=player_id)
+            elif kind == "beacon":
+                await shard.broadcast({"type": "beacon", "id": player_id, **message}, skip=player_id)
+            elif kind == "broadside":
+                await shard.broadcast({"type": "broadside", "id": player_id, **message}, skip=player_id)
+            elif kind == "tow":
+                await shard.broadcast({"type": "tow", "id": player_id, **message}, skip=player_id)
+            await websocket.send_json(await shard.snapshot())
+            REDIS.set("presence:default", str(len(shard.clients)), ex=30)
+    except WebSocketDisconnect:
+        pass
+    except HTTPException:
+        await websocket.close()
+    finally:
+        if player_id:
+            await shard.leave(player_id)
+            REDIS.set("presence:default", str(len(shard.clients)), ex=30)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("app.main:app", host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))

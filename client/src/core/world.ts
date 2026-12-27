@@ -16,6 +16,61 @@ import type {
 } from "./types";
 import { dist, zoneAt } from "./zones";
 
+const ISLAND_NAMES: Record<Biome, string[]> = {
+  coral_atoll: [
+    "Tideglass Atoll",
+    "Pearlwake Cay",
+    "Sunlace Sandbar",
+    "Gullsong Isle",
+    "Lumen Shoal",
+    "Amberdrift Atoll",
+    "Sailflower Cay",
+    "Brightreef Isle",
+    "Moonfoam Atoll",
+    "Tradewind Cay",
+    "Coralbell Isle",
+    "Lagoonlace Atoll",
+    "Honeywake Cay",
+    "Skylark Sandbar",
+    "Driftpetal Isle",
+    "Saltbloom Atoll",
+    "Kingfisher Cay",
+  ],
+  brass_observatory: [
+    "Sunspire Observatory",
+    "Astrolabe Watch",
+    "Brasswake Dome",
+    "Meridian Spire",
+    "Goldglass Observatory",
+    "Compass Crown",
+    "Helios Gallery",
+    "Lantern Meridian",
+  ],
+  obsidian_caldera: [
+    "Cinder Caldera",
+    "Emberglass Crater",
+    "Nightkiln Isle",
+    "Basalt Crown",
+    "Forgefire Caldera",
+    "Ashenmere Crater",
+    "Magmawake Isle",
+    "Obsidian Hearth",
+    "Coalstar Basin",
+    "Pyrecrest Caldera",
+    "Smolderkeel Crater",
+  ],
+  glacier_spire: [
+    "Frostcrest Spire",
+    "Icewake Needle",
+    "Paleharbor Spire",
+    "Rimeglass Crown",
+    "Winterkeel Spire",
+    "Snowtide Needle",
+    "Aurora Mast",
+    "Hailbright Spire",
+  ],
+};
+
 const LORE: Record<Biome, string[]> = {
   coral_atoll: [
     "Warm shallows hide spice crates beneath leaning palms and a ring of living coral.",
@@ -115,6 +170,13 @@ export function generateWorld(seed: number, season: SeasonInfo = seasonFromDate(
   const ribbons: WindRibbon[] = [];
   const occupied: Vec2[] = [{ x: 0, y: 0 }];
 
+  const biomeCounts: Record<Biome, number> = {
+    coral_atoll: 0,
+    brass_observatory: 0,
+    obsidian_caldera: 0,
+    glacier_spire: 0,
+  };
+
   ([1, 2, 3, 4] as ZoneId[]).forEach((zone) => {
     const count = ISLAND_COUNTS[zone];
     for (let i = 0; i < count; i += 1) {
@@ -123,9 +185,11 @@ export function generateWorld(seed: number, season: SeasonInfo = seasonFromDate(
       if (!point) continue;
       occupied.push(point);
       const loreList = LORE[biome];
+      const biomeIndex = biomeCounts[biome];
+      biomeCounts[biome] += 1;
       islands.push({
         id: `${biome}:${zone}:${i}`,
-        name: biomeName(biome, i + 1),
+        name: poeticName(biome, biomeIndex, islands),
         biome,
         zone,
         x: point.x,
@@ -229,11 +293,15 @@ export function generateWorld(seed: number, season: SeasonInfo = seasonFromDate(
   };
 }
 
-function biomeName(biome: Biome, n: number): string {
-  if (biome === "coral_atoll") return n === 1 ? "Coral Atoll" : `Coral Atoll ${n}`;
-  if (biome === "brass_observatory") return n === 1 ? "Brass Observatory" : `Brass Observatory ${n}`;
-  if (biome === "obsidian_caldera") return n === 1 ? "Obsidian Caldera" : `Obsidian Caldera ${n}`;
-  return n === 1 ? "Glacier Spire" : `Glacier Spire ${n}`;
+function poeticName(biome: Biome, index: number, placed: Island[]): string {
+  const pool = ISLAND_NAMES[biome];
+  const used = new Set(placed.map((island) => island.name));
+  for (let offset = 0; offset < pool.length; offset += 1) {
+    const name = pool[(index + offset) % pool.length] ?? pool[0]!;
+    if (!used.has(name)) return name;
+  }
+  const epithets = ["Haven", "Watch", "Landing", "Reach", "Rest", "Crown"];
+  return `${pool[index % pool.length] ?? "Sunlit Isle"} ${epithets[index % epithets.length]}`;
 }
 
 export function worldFingerprint(world: World): string {

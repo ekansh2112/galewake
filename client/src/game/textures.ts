@@ -69,6 +69,7 @@ export function generateCustomTextures(scene: Phaser.Scene): void {
   makeObservatory(scene);
   makeCaldera(scene);
   makeGlacier(scene);
+  makeRipple(scene);
   makeShoal(scene);
   makeGeyser(scene);
   makeGyre(scene);
@@ -236,94 +237,153 @@ function makeCutter(
   add(scene, key, c);
 }
 
+function surfRing(g: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number): void {
+  g.strokeStyle = "rgba(232,251,255,0.92)";
+  g.lineWidth = 7;
+  g.beginPath();
+  g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  g.stroke();
+  g.strokeStyle = "rgba(255,246,227,0.55)";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.ellipse(x, y, rx + 8, ry + 6, 0, 0, Math.PI * 2);
+  g.stroke();
+}
+
 function makeAtoll(scene: Phaser.Scene): void {
-  const { c, g } = canvas(256, 256);
-  ellipse(g, 128, 138, 108, 86, "#F3E2B8", "#E2C98A", 6);
-  ellipse(g, 128, 132, 92, 70, "#F7E7C1");
-  ellipse(g, 118, 124, 48, 34, "#3CB56A");
-  ellipse(g, 150, 140, 28, 20, "#2F9A4A");
-  palm(g, 96, 128, 1.15);
-  palm(g, 158, 118, 0.95);
+  const { c, g } = canvas(280, 260);
+  surfRing(g, 140, 142, 118, 92);
+  ellipse(g, 140, 142, 112, 86, "#E8C98A", "#D4B06A", 4);
+  ellipse(g, 140, 136, 98, 74, "#F6E4B8");
+  ellipse(g, 132, 128, 70, 50, "#FBECC8");
+  ellipse(g, 124, 124, 46, 32, "#3CB56A");
+  ellipse(g, 158, 140, 30, 22, "#2F9A4A");
+  ellipse(g, 108, 146, 18, 12, "#48C46E");
+  palm(g, 98, 126, 1.2);
+  palm(g, 164, 116, 1.02);
+  palm(g, 136, 108, 0.78);
   g.fillStyle = "#C8923B";
-  g.fillRect(118, 150, 22, 16);
+  g.fillRect(128, 154, 24, 16);
   g.fillStyle = "#8A5A2B";
-  g.fillRect(118, 150, 22, 5);
+  g.fillRect(128, 154, 24, 5);
+  g.fillStyle = "#F2B705";
+  g.fillRect(137, 160, 6, 6);
   add(scene, "island-atoll", c);
 }
 
 function makeObservatory(scene: Phaser.Scene): void {
-  const { c, g } = canvas(280, 240);
-  ellipse(g, 140, 128, 118, 86, "#E7D3A4", "#C8923B", 5);
-  ellipse(g, 140, 124, 96, 68, "#F0E0B8");
-  g.fillStyle = "#D9C49A";
-  g.fillRect(118, 78, 44, 70);
-  g.fillStyle = "#C8B48A";
-  g.fillRect(112, 70, 56, 16);
-  ellipse(g, 140, 62, 34, 28, "#F2B705", "#C8923B", 4);
+  const { c, g } = canvas(300, 260);
+  surfRing(g, 150, 142, 124, 92);
+  ellipse(g, 150, 140, 116, 84, "#E2C992", "#C8923B", 4);
+  ellipse(g, 150, 134, 98, 68, "#F3E2B4");
+  g.fillStyle = "#CDB892";
+  g.fillRect(124, 86, 52, 78);
+  g.fillStyle = "#E8D7B0";
+  g.fillRect(118, 76, 64, 18);
+  g.fillStyle = "#B9A57C";
+  g.fillRect(132, 108, 12, 22);
+  g.fillRect(156, 108, 12, 22);
+  ellipse(g, 150, 64, 38, 30, "#F2B705", "#C8923B", 4);
+  ellipse(g, 150, 64, 22, 18, "#FFE58A");
   g.strokeStyle = "#8A5A2B";
   g.lineWidth = 3;
   g.beginPath();
-  g.arc(140, 62, 18, 0, Math.PI * 2);
+  g.arc(150, 64, 16, 0, Math.PI * 2);
   g.stroke();
   g.beginPath();
-  g.moveTo(140, 44);
-  g.lineTo(140, 80);
-  g.moveTo(122, 62);
-  g.lineTo(158, 62);
+  g.moveTo(150, 46);
+  g.lineTo(150, 82);
+  g.moveTo(132, 64);
+  g.lineTo(168, 64);
   g.stroke();
   g.fillStyle = "#E85D3F";
   g.beginPath();
-  g.moveTo(140, 28);
-  g.lineTo(148, 48);
-  g.lineTo(132, 48);
+  g.moveTo(150, 26);
+  g.lineTo(160, 48);
+  g.lineTo(140, 48);
   g.closePath();
   g.fill();
+  palm(g, 92, 150, 0.7);
   add(scene, "island-observatory", c);
 }
 
 function makeCaldera(scene: Phaser.Scene): void {
-  const { c, g } = canvas(260, 240);
-  ellipse(g, 130, 128, 112, 88, "#3A3330", "#2A2422", 6);
-  ellipse(g, 130, 124, 92, 70, "#4A403C");
-  ellipse(g, 130, 122, 42, 30, "#F2B705");
-  ellipse(g, 130, 122, 26, 18, "#E85D3F");
-  ellipse(g, 130, 120, 12, 8, "#FFF6E3");
+  const { c, g } = canvas(280, 250);
+  surfRing(g, 140, 138, 118, 90);
+  ellipse(g, 140, 136, 112, 84, "#3A3330", "#2A2422", 5);
+  ellipse(g, 140, 130, 92, 68, "#4E433E");
+  ellipse(g, 140, 128, 44, 30, "#F2B705");
+  ellipse(g, 140, 128, 28, 18, "#E85D3F");
+  ellipse(g, 140, 126, 12, 8, "#FFF6E3");
   g.fillStyle = "#2A2422";
   g.beginPath();
-  g.moveTo(48, 120);
-  g.lineTo(70, 70);
-  g.lineTo(92, 118);
+  g.moveTo(52, 128);
+  g.lineTo(78, 62);
+  g.lineTo(104, 126);
   g.fill();
+  g.fillStyle = "#5A4A44";
   g.beginPath();
-  g.moveTo(168, 118);
-  g.lineTo(198, 64);
-  g.lineTo(214, 124);
+  g.moveTo(70, 118);
+  g.lineTo(78, 78);
+  g.lineTo(90, 118);
   g.fill();
+  g.fillStyle = "#2A2422";
+  g.beginPath();
+  g.moveTo(176, 126);
+  g.lineTo(210, 58);
+  g.lineTo(228, 130);
+  g.fill();
+  g.fillStyle = "#C8923B";
+  g.fillRect(124, 156, 28, 12);
   add(scene, "island-caldera", c);
 }
 
 function makeGlacier(scene: Phaser.Scene): void {
-  const { c, g } = canvas(260, 240);
-  ellipse(g, 130, 150, 100, 58, "#D7F4FA", "#9ED7E6", 5);
-  g.fillStyle = "#EAFBFF";
+  const { c, g } = canvas(280, 250);
+  surfRing(g, 140, 158, 112, 64);
+  ellipse(g, 140, 158, 104, 56, "#D7F4FA", "#9ED7E6", 4);
+  g.fillStyle = "#F4FDFF";
   g.beginPath();
-  g.moveTo(70, 150);
-  g.lineTo(108, 48);
-  g.lineTo(132, 150);
+  g.moveTo(74, 158);
+  g.lineTo(116, 42);
+  g.lineTo(142, 158);
   g.closePath();
   g.fill();
-  g.fillStyle = "#C5EEF6";
+  g.fillStyle = "#D5F3FA";
   g.beginPath();
-  g.moveTo(118, 150);
-  g.lineTo(158, 36);
-  g.lineTo(196, 150);
+  g.moveTo(124, 158);
+  g.lineTo(168, 28);
+  g.lineTo(208, 158);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "#BFEAF4";
+  g.beginPath();
+  g.moveTo(150, 90);
+  g.lineTo(168, 28);
+  g.lineTo(184, 96);
   g.closePath();
   g.fill();
   g.fillStyle = "#8A5A2B";
-  g.fillRect(96, 148, 54, 16);
+  g.fillRect(104, 156, 58, 16);
   g.fillStyle = "#C8923B";
-  g.fillRect(100, 144, 18, 10);
+  g.fillRect(110, 150, 20, 10);
+  g.fillStyle = "#E8FBFF";
+  g.fillRect(148, 160, 10, 8);
   add(scene, "island-glacier", c);
+}
+
+function makeRipple(scene: Phaser.Scene): void {
+  const { c, g } = canvas(180, 120);
+  g.strokeStyle = "rgba(232,251,255,0.7)";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.ellipse(90, 60, 70, 38, 0, 0, Math.PI * 2);
+  g.stroke();
+  g.strokeStyle = "rgba(255,246,227,0.4)";
+  g.beginPath();
+  g.ellipse(90, 60, 52, 26, 0, 0, Math.PI * 2);
+  g.stroke();
+  add(scene, "island-ripple", c);
 }
 
 function makeShoal(scene: Phaser.Scene): void {

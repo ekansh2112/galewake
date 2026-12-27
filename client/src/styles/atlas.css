@@ -87,6 +87,15 @@ html, body, #app, #game-root { background: #0e5b8a; }
   border-radius: 14px;
 }
 
+.sail-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sail-layer button, .sail-layer .joystick, .sail-layer .atlas-mini, .sail-layer .interactive {
+  pointer-events: auto;
+}
+
 .hud-top {
   position: absolute;
   top: calc(12px + var(--safe-top));
@@ -219,40 +228,149 @@ html, body, #app, #game-root { background: #0e5b8a; }
 .port-hero p { margin: 4px 0 0; opacity: 0.92; font-weight: 600; }
 .port-gold { position: absolute; right: 16px; top: calc(22px + var(--safe-top)); color: var(--ink); }
 .harbor-stage {
-  height: 150px;
+  height: 230px;
   position: relative;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 24px;
+}
+.harbor-cloud {
+  position: absolute;
+  background: rgba(255,246,227,0.72);
+  border-radius: 999px;
+  filter: blur(0.2px);
+}
+.harbor-cloud.c1 { width: 86px; height: 28px; right: 28px; top: 22px; }
+.harbor-cloud.c2 { width: 58px; height: 20px; right: 78px; top: 38px; }
+.harbor-palm {
+  position: absolute;
+  width: 10px;
+  height: 46px;
+  background: #8a5a2b;
+  border-radius: 6px;
+}
+.harbor-palm::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: -10px;
+  width: 42px;
+  height: 18px;
+  background: #2f9a4a;
+  border-radius: 50%;
+}
+.harbor-palm.p1 { left: 78px; top: 78px; }
+.harbor-palm.p2 { left: 8px; top: 92px; height: 38px; }
+.harbor-water {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 54px;
+  background:
+    repeating-linear-gradient(180deg, rgba(232,251,255,0.18) 0 6px, transparent 6px 14px),
+    linear-gradient(180deg, rgba(40,199,212,0.05), rgba(14,91,138,0.28));
+}
+.boat-stats-card {
+  margin-top: 10px;
+  background: rgba(250,243,227,0.94);
+  border: 2px solid var(--brass);
+  border-radius: 18px;
+  padding: 10px 12px 12px;
+  color: var(--ink);
+}
+.boat-stats-card h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+.harbor-sky {
+  position: absolute;
+  inset: 18px 0 0;
+  background:
+    radial-gradient(circle at 78% 28%, rgba(255,246,227,0.55), transparent 28%),
+    linear-gradient(180deg, rgba(40,199,212,0.15), rgba(14,91,138,0.08));
+  border-radius: 24px;
+}
+.harbor-lighthouse {
+  position: absolute;
+  left: 18px;
+  top: 28px;
+  width: 54px;
+  height: 128px;
+}
+.harbor-lighthouse .tower {
+  position: absolute;
+  left: 14px;
+  top: 28px;
+  width: 26px;
+  height: 92px;
+  background: repeating-linear-gradient(#faf3e3 0 14px, #e85d3f 14px 22px);
+  border: 2px solid #c8923b;
+  border-radius: 6px 6px 2px 2px;
+}
+.harbor-lighthouse .lamp {
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  width: 34px;
+  height: 24px;
+  background: #f2b705;
+  border: 2px solid #c8923b;
+  border-radius: 8px 8px 2px 2px;
+  box-shadow: 0 0 18px rgba(242,183,5,0.7);
 }
 .harbor-dock {
   position: absolute;
-  left: 0; top: 58px;
-  width: 120px; height: 36px;
-  background: repeating-linear-gradient(90deg, #8a5a2b 0 16px, #c8923b 16px 20px);
-  border-radius: 0 10px 10px 0;
+  left: 0; top: 118px;
+  width: 168px; height: 42px;
+  background: repeating-linear-gradient(90deg, #8a5a2b 0 18px, #c8923b 18px 22px);
+  border-radius: 0 12px 12px 0;
   border: 2px solid #c8923b;
+  box-shadow: 0 8px 0 rgba(90, 52, 22, 0.25);
 }
 .harbor-boat {
   position: absolute;
-  left: 50%;
-  top: 18px;
-  width: 78px;
+  left: 54%;
+  top: 28px;
+  width: 118px;
   transform: translateX(-50%);
+  filter: drop-shadow(0 10px 8px rgba(24,50,68,0.18));
 }
 .harbor-ring {
   position: absolute;
-  left: 50%;
-  top: 18px;
-  width: 92px; height: 92px;
+  left: 54%;
+  top: 22px;
+  width: 132px; height: 132px;
   border: 3px dashed #fff6e3;
   border-radius: 50%;
   transform: translateX(-50%);
 }
 .boat-caption {
   position: absolute;
-  left: 50%;
-  bottom: 8px;
+  left: 54%;
+  bottom: 10px;
   transform: translateX(-50%);
   white-space: nowrap;
 }
+.boat-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.boat-stats div {
+  background: #fff8ea;
+  border: 2px solid var(--brass);
+  border-radius: 14px;
+  padding: 8px 10px;
+  color: var(--ink);
+}
+.boat-stats span {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.boat-stats strong { font-size: 18px; }
 
 .sheet {
   margin: 0 12px 18px;
@@ -353,7 +471,11 @@ html, body, #app, #game-root { background: #0e5b8a; }
 }
 .modal .btn { width: 100%; padding: 14px; margin-top: 8px; font-size: 16px; }
 
-.ranks-screen { background: linear-gradient(#1aa0c4, #1689b8 22%, #f2e6cc 22%); }
+.ranks-screen {
+  background: linear-gradient(#1aa0c4, #1689b8 22%, #f2e6cc 22%);
+  overflow: auto;
+}
+.ranks-screen .port-hero { min-height: 0; }
 .tabs {
   display: flex;
   background: var(--cream);
@@ -468,10 +590,17 @@ html, body, #app, #game-root { background: #0e5b8a; }
   .banner { bottom: 28px; }
   .overlay-screen.port-desktop {
     display: grid;
-    grid-template-columns: 1.1fr 0.9fr;
+    grid-template-columns: 1.15fr 0.85fr;
     background: linear-gradient(90deg, #28c7d4, #1689b8);
   }
-  .port-hero { min-height: 100%; }
+  .overlay-screen.port-desktop .port-hero { min-height: 100%; padding: 36px 32px; }
+  .ranks-screen .port-hero { min-height: 0; padding: 36px 32px 18px; }
+  .harbor-stage { height: 320px; }
+  .harbor-boat { width: 188px; top: 52px; }
+  .harbor-ring { width: 196px; height: 196px; top: 42px; }
+  .harbor-lighthouse { transform: scale(1.18); transform-origin: left bottom; }
+  .harbor-dock { width: 210px; height: 50px; top: 168px; }
+  .boat-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sheet { margin: 24px; align-self: center; }
   .port-actions {
     grid-column: 1 / -1;

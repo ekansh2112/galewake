@@ -1,9 +1,7 @@
 import Phaser from "phaser";
 import { claimIsland } from "../core/beacons";
 import {
-  BOT_HANDLES,
   CARGO_CAPACITY,
-  FOG_CELL,
   GUST_MAX,
   GUST_READY,
   HOME_PORT_RADIUS,
@@ -29,9 +27,12 @@ import {
   sunVaneStats,
   wingStats,
 } from "../core/upgrades";
+import { rivalRoster } from "../core/roster";
 import { generateWorld, islandInReach, nearestIsland } from "../core/world";
 import { clampToWorld, dist, inHomePort, oceanColor, zoneAt, zoneNameAt } from "../core/zones";
+import { harbor, harborBank, harborPlant, harborSink, seaLink } from "../net/harbor";
 import { bus, type DiscoveryPayload, type HudSnapshot } from "./eventBus";
+import { drawOceanWaves, FogVeil } from "./mist";
 
 interface Boat {
   handle: string;
@@ -79,6 +80,10 @@ export class OceanScene extends Phaser.Scene {
   revealed = new Set<string>();
   player!: Boat;
   bots: Boat[] = [];
+  liveBoats: Boat[] = [];
+  lastSeaSend = 0;
+  runDiscoveries: { island_id: string; island_name: string }[] = [];
+  pvpSalvaged = 0;
   crates: SalvageCrate[] = [];
   keys!: Record<string, Phaser.Input.Keyboard.Key>;
   joy = { x: 0, y: 0 };
@@ -91,9 +96,8 @@ export class OceanScene extends Phaser.Scene {
   lastFogSave = 0;
   oceanGfx!: Phaser.GameObjects.Graphics;
   ribbonGfx!: Phaser.GameObjects.Graphics;
-  mistGfx!: Phaser.GameObjects.Graphics;
-  mistLayer!: Phaser.GameObjects.Container;
-  mistClouds: Phaser.GameObjects.Image[] = [];
+  mistVeil!: FogVeil;
+  rippleSprites: Phaser.GameObjects.Image[] = [];
   islandSprites = new Map<string, Phaser.GameObjects.Container>();
   hazardSprites: Phaser.GameObjects.GameObject[] = [];
   cutterSprites: {
@@ -130,8 +134,7 @@ export class OceanScene extends Phaser.Scene {
 
     this.oceanGfx = this.add.graphics().setDepth(0);
     this.ribbonGfx = this.add.graphics().setDepth(41);
-    this.mistGfx = this.add.graphics().setDepth(39);
-    this.mistLayer = this.add.container(0, 0).setDepth(40);
+    this.mistVeil = new FogVeil(this);
 
     this.drawStaticWorld();
     this.spawnPlayer();
@@ -170,7 +173,10 @@ export class OceanScene extends Phaser.Scene {
     });
     bus.on("ui:gust", () => this.tryGust());
     bus.on("ui:broadside", () => this.tryBroadside());
-    bus.on("ui:emote", (text) => this.showEmote(this.player, text));
+    bus.on("ui:emote", (text) => {
+      this.showEmote(this.player, text);
+      seaLink.sendEmote(text);
+    });
     bus.on("ui:toggleMap", () => {
       this.mapOpen = !this.mapOpen;
       this.emitHud(true);
@@ -182,6 +188,17 @@ export class OceanScene extends Phaser.Scene {
       this.run.maxHull = platingStats(this.profile.upgrades.plating).maxHull;
       this.run.hull = Math.min(this.run.hull, this.run.maxHull);
     });
+    bus.on("profile", (profile) => {
+      this.profile = profile;
+      this.player.handle = profile.handle;
+      this.player.label.setText(profile.handle);
+      this.run.maxHull = platingStats(profile.upgrades.plating).maxHull;
+      this.run.hull = Math.min(this.run.hull, this.run.maxHull);
+    });
+    bus.on("harbor", () => {
+      if (harbor.awake) seaLink.connect(this.profile.handle);
+    });
+    if (harbor.awake) seaLink.connect(this.profile.handle);
   }
 
   setSail(): void {
@@ -191,18 +208,35 @@ export class OceanScene extends Phaser.Scene {
     this.player.y = 90;
     this.player.heading = Math.PI / 2;
     this.run = createRun(this.profile.upgrades);
+    this.runDiscoveries = [];
+    this.pvpSalvaged = 0;
+    this.waypointSeen = new Set();
+    if (harbor.awake) seaLink.connect(this.profile.handle);
     bus.emit("screen", "sail");
     this.toast("Tradewinds fill the sails. Chart the Sun-Mist!");
   }
 
   returnToPort(fromSink: boolean): void {
     if (!fromSink && this.run.unbankedGold > 0) {
+      const payload = {
+        banked_gold: this.run.unbankedGold,
+        islands_charted: this.run.islandsLooted.length,
+        pvp_salvaged: this.pvpSalvaged,
+        discoveries: [...this.runDiscoveries],
+        waypoint_passes: [...this.waypointSeen],
+      };
       const banked = bankRun(this.profile, this.run);
       this.profile = banked.profile;
       this.weeklyGold += banked.bankedNow;
       this.run = banked.run;
       saveProfile(this.profile);
+      bus.emit("profile", this.profile);
       this.toast(`Banked ${banked.bankedNow} G in the Safe Harbor.`);
+      void harborBank(this.profile, payload).then((next) => {
+        this.profile = next;
+        saveProfile(this.profile);
+        bus.emit("profile", this.profile);
+      });
     } else {
       this.run = createRun(this.profile.upgrades);
     }
@@ -250,12 +284,12 @@ export class OceanScene extends Phaser.Scene {
   }
 
   spawnBots(): void {
-    BOT_HANDLES.forEach((handle, i) => {
+    rivalRoster(this.profile.handle).forEach((handle, i) => {
       const island = this.world.islands[(i * 3) % this.world.islands.length];
       const nearPort = i < 3;
       const x = nearPort ? 180 + i * 70 : island ? island.x + 80 : 400 + i * 40;
       const y = nearPort ? -40 + i * 90 : island ? island.y + 40 : -200;
-      const key = SHIP_KEYS[i % SHIP_KEYS.length] ?? "ship2";
+      const key = SHIP_KEYS[i % SHIP_KEYS.length] ?? "cutter-mira";
       const sprite = this.add.image(x, y, key).setDepth(18).setScale(0.64);
       const label = this.add
         .text(x, y, handle, {
@@ -325,10 +359,14 @@ export class OceanScene extends Phaser.Scene {
       const body = this.add.image(0, 0, key).setScale(island.biome === "coral_atoll" ? 0.92 : 1);
       const chest = this.add.image(10, 18, "prop-chest").setScale(0.7);
       container.add([body, chest]);
-      if (this.profile.beacons[island.id]) {
+      const globalBeacon = harbor.world?.discoveries.some((row) => row.island_id === island.id);
+      if (this.profile.beacons[island.id] || globalBeacon) {
         container.add(this.add.image(-18, -10, "prop-beacon").setScale(0.8));
       }
       this.islandSprites.set(island.id, container);
+      const ripple = this.add.image(island.x, island.y + 8, "island-ripple").setDepth(6).setAlpha(0.55);
+      ripple.setData("phase", island.x * 0.01);
+      this.rippleSprites.push(ripple);
       const tag = this.add
         .text(island.x, island.y + island.radius + 18, `${island.name} · +${island.chestGold}G`, {
           fontFamily: "Plus Jakarta Sans, sans-serif",
@@ -364,6 +402,7 @@ export class OceanScene extends Phaser.Scene {
     this.drawRibbons();
     this.updateHazards(dt);
     this.updateBots(dt);
+    this.updateLiveSailors();
     this.updateCutters();
     this.updateCrates(dt);
 
@@ -389,7 +428,10 @@ export class OceanScene extends Phaser.Scene {
     if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.SPACE!)) this.tryGust();
     if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.E!)) this.tryClaim();
     if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.F!)) this.tryBroadside();
-    if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.Q!)) this.showEmote(this.player, "Ahoy!");
+    if (this.sailing && Phaser.Input.Keyboard.JustDown(this.keys.Q!)) {
+      this.showEmote(this.player, "Ahoy!");
+      seaLink.sendEmote("Ahoy!");
+    }
   }
 
   updatePlayer(dt: number): void {
@@ -428,6 +470,7 @@ export class OceanScene extends Phaser.Scene {
     this.pushFromIslands(this.player);
     this.recordWake(this.player);
     this.syncBoat(this.player);
+    this.broadcastSea();
 
     if (ribbon > 1.05 || draft.active) {
       this.run.gust = Math.min(GUST_MAX, this.run.gust + (draft.active ? 28 : 16) * dt);
@@ -439,8 +482,20 @@ export class OceanScene extends Phaser.Scene {
     revealAround(this.revealed, this.player.x, this.player.y, vane.mistRadius);
   }
 
+  visibleBotCount(): number {
+    const live = seaLink.sailors.filter((sailor) => sailor.handle !== this.profile.handle).length;
+    return Math.max(2, this.bots.length - live);
+  }
+
   updateBots(dt: number): void {
-    for (const bot of this.bots) {
+    const visible = this.visibleBotCount();
+    this.bots.forEach((bot, index) => {
+      const show = index < visible;
+      bot.sprite.setVisible(show);
+      bot.label.setVisible(show);
+      if (bot.pennant) bot.pennant.setVisible(show && zoneAt(bot.x, bot.y) === 4);
+    });
+    for (const bot of this.bots.slice(0, visible)) {
       if (dist(bot.x, bot.y, bot.targetX, bot.targetY) < 50) {
         const next = this.world.islands[Math.floor(Math.random() * this.world.islands.length)];
         if (next) {
@@ -477,6 +532,95 @@ export class OceanScene extends Phaser.Scene {
         if (Math.random() < 0.01) this.hurtPlayer(0.35, `${bot.handle} fired a broadside!`);
       }
     }
+  }
+
+  updateLiveSailors(): void {
+    for (const event of seaLink.takeEvents()) {
+      if (event.type === "broadside" && event.target && seaLink.sailors.some((s) => s.id === event.target && s.handle === this.profile.handle)) {
+        this.hurtPlayer(1, "A rival corsair fired a broadside!");
+      }
+      if (event.type === "emote" && event.id) {
+        const boat = this.liveBoats.find((item) => item.shipKey === event.id);
+        if (boat && event.text) this.showEmote(boat, event.text);
+      }
+    }
+    const others = seaLink.sailors.filter((sailor) => sailor.handle !== this.profile.handle);
+    const seen = new Set(others.map((sailor) => sailor.id));
+    for (const boat of this.liveBoats) {
+      if (!seen.has(boat.shipKey)) {
+        boat.sprite.destroy();
+        boat.label.destroy();
+        boat.pennant?.destroy();
+        boat.emote?.destroy();
+      }
+    }
+    this.liveBoats = this.liveBoats.filter((boat) => seen.has(boat.shipKey));
+    for (const sailor of others) {
+      let boat = this.liveBoats.find((item) => item.shipKey === sailor.id);
+      if (!boat) {
+        boat = this.makeLiveBoat(sailor.id, sailor.handle, sailor.x, sailor.y);
+        this.liveBoats.push(boat);
+      }
+      boat.x = sailor.x;
+      boat.y = sailor.y;
+      boat.heading = sailor.heading;
+      boat.wake = sailor.wake ?? [];
+      boat.gold = sailor.gold;
+      this.syncBoat(boat);
+      if (sailor.emote && this.time.now > boat.emoteUntil) this.showEmote(boat, sailor.emote);
+      if (sailor.pennant || sailor.zone === 4) {
+        if (!boat.pennant) boat.pennant = this.add.image(boat.x, boat.y, "bounty-pennant").setDepth(23).setScale(0.7);
+        boat.pennant.setVisible(true);
+        boat.pennant.setPosition(boat.x + 10, boat.y - 36);
+      }
+    }
+  }
+
+  makeLiveBoat(id: string, handle: string, x: number, y: number): Boat {
+    const key = SHIP_KEYS[Math.abs(id.length + handle.length) % SHIP_KEYS.length] ?? "cutter-mira";
+    const sprite = this.add.image(x, y, key).setDepth(18).setScale(0.66);
+    const label = this.add
+      .text(x, y, handle, {
+        fontFamily: "Plus Jakarta Sans, sans-serif",
+        fontSize: "12px",
+        color: "#183244",
+        backgroundColor: "#FFF6E3",
+        padding: { x: 5, y: 2 },
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(22);
+    return {
+      handle,
+      x,
+      y,
+      heading: 0,
+      speed: 0,
+      sprite,
+      label,
+      wake: [],
+      targetX: x,
+      targetY: y,
+      hull: 3,
+      gold: 0,
+      emoteUntil: 0,
+      shipKey: id,
+    };
+  }
+
+  broadcastSea(): void {
+    if (!this.sailing || !seaLink.connected) return;
+    if (this.time.now - this.lastSeaSend < 90) return;
+    this.lastSeaSend = this.time.now;
+    seaLink.sendState({
+      x: this.player.x,
+      y: this.player.y,
+      heading: this.player.heading,
+      speed: this.player.speed,
+      wake: this.player.wake.slice(-18),
+      gold: this.run.unbankedGold,
+      zone: zoneAt(this.player.x, this.player.y),
+      pennant: zoneAt(this.player.x, this.player.y) === 4 && bountyTier(this.run.unbankedGold) !== "none",
+    });
   }
 
   updateCutters(): void {
@@ -573,7 +717,8 @@ export class OceanScene extends Phaser.Scene {
   checkWorldInteractions(_dt: number): void {
     if (inHomePort(this.player.x, this.player.y) && this.run.unbankedGold > 0) {
       if (this.player.towCrate) {
-        this.run.unbankedGold += this.player.towCrate.gold;
+        this.pvpSalvaged += this.player.towCrate.gold;
+      this.run.unbankedGold += this.player.towCrate.gold;
         this.player.towCrate.sprite.destroy();
         this.crates = this.crates.filter((c) => c !== this.player.towCrate);
         this.player.towCrate = undefined;
@@ -651,6 +796,13 @@ export class OceanScene extends Phaser.Scene {
     this.profile = result.profile;
     this.run = result.run;
     saveProfile(this.profile);
+    bus.emit("profile", this.profile);
+    if (result.firstCharted) {
+      this.runDiscoveries.push({ island_id: island.id, island_name: island.name });
+      void harborPlant(island.id, island.name);
+      seaLink.socket?.readyState === WebSocket.OPEN &&
+        seaLink.socket.send(JSON.stringify({ type: "beacon", island_id: island.id, island_name: island.name }));
+    }
     const container = this.islandSprites.get(island.id);
     if (container) container.add(this.add.image(-18, -10, "prop-beacon").setScale(0.8));
     this.pausedModal = false;
@@ -678,12 +830,16 @@ export class OceanScene extends Phaser.Scene {
     }
     let hit: Boat | null = null;
     let best = 130;
-    for (const bot of this.bots) {
+    for (const bot of [...this.bots.slice(0, this.visibleBotCount()), ...this.liveBoats]) {
       const d = dist(this.player.x, this.player.y, bot.x, bot.y);
       if (d < best) {
         best = d;
         hit = bot;
       }
+    }
+    if (hit && this.liveBoats.includes(hit)) {
+      seaLink.socket?.readyState === WebSocket.OPEN &&
+        seaLink.socket.send(JSON.stringify({ type: "broadside", target: hit.shipKey, x: hit.x, y: hit.y }));
     }
     if (!hit) {
       this.toast("No rival cutter in broadside range.");
@@ -734,6 +890,12 @@ export class OceanScene extends Phaser.Scene {
     this.profile = sunk.profile;
     this.run = sunk.run;
     saveProfile(this.profile);
+    bus.emit("profile", this.profile);
+    void harborSink(this.profile, {
+      lost_gold: lost,
+      islands_charted: this.run.islandsLooted.length,
+      pvp_salvaged: this.pvpSalvaged,
+    });
     bus.emit("toast", `${reason} Lost ${lost} unbanked Gold. Banked Gold is safe.`);
     bus.emit("screen", "sunk");
     this.time.delayedCall(1800, () => this.returnToPort(true));
@@ -755,7 +917,7 @@ export class OceanScene extends Phaser.Scene {
 
   draftBoost(boat: Boat): { active: boolean; speed: number; label: string } {
     const radius = wingStats(this.profile.upgrades.wing).draftRadius;
-    for (const other of this.bots) {
+    for (const other of [...this.bots, ...this.liveBoats]) {
       for (const p of other.wake) {
         if (dist(boat.x, boat.y, p.x, p.y) < radius) {
           return { active: true, speed: 1.18, label: `DRAFTING · ${other.handle}` };
@@ -831,18 +993,14 @@ export class OceanScene extends Phaser.Scene {
     this.oceanGfx.clear();
     this.oceanGfx.fillStyle(oceanColor(this.player.x, this.player.y), 1);
     this.oceanGfx.fillRect(x - 20, y - 20, w + 40, h + 40);
-    this.oceanGfx.lineStyle(1, 0xffffff, 0.08);
-    const grid = 80;
-    const startX = Math.floor(x / grid) * grid;
-    const startY = Math.floor(y / grid) * grid;
-    for (let gx = startX; gx < x + w; gx += grid) {
-      this.oceanGfx.lineBetween(gx, y, gx, y + h);
-    }
-    for (let gy = startY; gy < y + h; gy += grid) {
-      this.oceanGfx.lineBetween(x, gy, x + w, gy);
-    }
+    drawOceanWaves(this.oceanGfx, new Phaser.Geom.Rectangle(x, y, w, h), this.time.now);
     this.oceanGfx.lineStyle(2, 0xe8fbff, 0.12);
     this.oceanGfx.strokeCircle(0, 0, HOME_PORT_RADIUS);
+    for (const ripple of this.rippleSprites) {
+      const phase = (ripple.getData("phase") as number) + this.time.now / 700;
+      ripple.setScale(0.92 + Math.sin(phase) * 0.08);
+      ripple.setAlpha(0.35 + (Math.sin(phase) + 1) * 0.12);
+    }
   }
 
   drawRibbons(): void {
@@ -907,44 +1065,8 @@ export class OceanScene extends Phaser.Scene {
   }
 
   updateMist(): void {
-    const cam = this.cameras.main.worldView;
     const vane = sunVaneStats(this.profile.upgrades.vane).mistRadius;
-    for (const cloud of this.mistClouds) cloud.setVisible(false);
-    this.mistGfx.clear();
-    let idx = 0;
-    const startX = Math.floor(cam.x / FOG_CELL) * FOG_CELL;
-    const startY = Math.floor(cam.y / FOG_CELL) * FOG_CELL;
-    for (let y = startY; y < cam.y + cam.height + FOG_CELL; y += FOG_CELL) {
-      for (let x = startX; x < cam.x + cam.width + FOG_CELL; x += FOG_CELL) {
-        const revealed =
-          isRevealed(this.revealed, x, y) || dist(x, y, this.player.x, this.player.y) < vane;
-        if (revealed) continue;
-        this.mistGfx.fillStyle(0xfff6e3, 0.22);
-        this.mistGfx.fillCircle(x + FOG_CELL / 2, y + FOG_CELL / 2, FOG_CELL * 0.98);
-      }
-    }
-    const step = 150;
-    const cloudStartX = Math.floor(cam.x / step) * step;
-    const cloudStartY = Math.floor(cam.y / step) * step;
-    for (let y = cloudStartY; y < cam.y + cam.height + step; y += step) {
-      for (let x = cloudStartX; x < cam.x + cam.width + step; x += step) {
-        const revealed =
-          isRevealed(this.revealed, x, y) || dist(x, y, this.player.x, this.player.y) < vane;
-        if (revealed) continue;
-        let cloud = this.mistClouds[idx];
-        if (!cloud) {
-          cloud = this.add.image(x, y, "mist-cloud").setDepth(40).setAlpha(0.58);
-          this.mistClouds.push(cloud);
-        }
-        const jitterX = ((Math.imul(x | 0, 13) + (y | 0) * 7) % 41) - 20;
-        const jitterY = ((Math.imul(y | 0, 11) + (x | 0) * 5) % 33) - 16;
-        cloud.setVisible(true);
-        cloud.setAlpha(0.58);
-        cloud.setPosition(x + jitterX, y + jitterY);
-        cloud.setScale(0.78 + (((x + y) | 0) % 18) / 50);
-        idx += 1;
-      }
-    }
+    this.mistVeil.update(this.revealed, this.player.x, this.player.y, vane);
     for (const [id, label] of this.islandLabels) {
       const island = this.world.islands.find((item) => item.id === id);
       if (!island) continue;
@@ -991,7 +1113,7 @@ export class OceanScene extends Phaser.Scene {
     const snap: HudSnapshot = {
       zoneName: zoneNameAt(this.player.x, this.player.y),
       zoneId: zone,
-      liveSailors: 28 + (zone === 4 ? 6 : 0),
+      liveSailors: Math.max(this.visibleBotCount() + this.liveBoats.length + 1, seaLink.live || 0),
       hearts: Math.ceil(this.run.hull),
       maxHearts: this.run.maxHull,
       unbankedGold: this.run.unbankedGold,
@@ -1021,7 +1143,7 @@ export class OceanScene extends Phaser.Scene {
       world: this.world,
       revealed: this.revealed,
       player: { x: this.player.x, y: this.player.y, heading: this.player.heading },
-      bots: this.bots.map((b) => ({ x: b.x, y: b.y, handle: b.handle })),
+      bots: [...this.bots, ...this.liveBoats].map((b) => ({ x: b.x, y: b.y, handle: b.handle })),
       beacons: this.profile.beacons,
       astrolabe: this.profile.upgrades.astrolabe,
     });
@@ -1100,6 +1222,15 @@ export class OceanScene extends Phaser.Scene {
       },
       getProfile: () => this.profile,
       getWorld: () => this.world,
+      getBoatLabels: () => [
+        this.player.label.text,
+        ...this.bots.filter((bot) => bot.label.visible).map((bot) => bot.label.text),
+        ...this.liveBoats.map((bot) => bot.label.text),
+      ],
+      plantAndBank: async () => {
+        this.tryClaim();
+        this.returnToPort(false);
+      },
     };
     (window as unknown as { __galewake: typeof api }).__galewake = api;
   }
