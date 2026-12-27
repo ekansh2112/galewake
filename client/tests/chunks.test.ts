@@ -44,7 +44,7 @@ describe("infinite chunk generation", () => {
     const fort = starterFort(424242);
     const spawn = spawnPoint(424242);
     expect(Math.hypot(fort.x, fort.y)).toBeGreaterThan(150);
-    expect(Math.hypot(fort.x - spawn.x, fort.y - spawn.y)).toBeGreaterThan(130);
-    expect(Math.hypot(fort.x - spawn.x, fort.y - spawn.y)).toBeLessThan(180);
+    expect(Math.hypot(fort.x - spawn.x, fort.y - spawn.y)).toBeGreaterThan(200);
+    expect(Math.hypot(fort.x - spawn.x, fort.y - spawn.y)).toBeLessThan(240);
   });
 });

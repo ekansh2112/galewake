@@ -124,20 +124,23 @@ function mat(color: number, roughness = 0.78): THREE.MeshStandardMaterial {
 
 function foamRing(radius: number): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.RingGeometry(radius * 0.92, radius * 1.18, 18),
-    new THREE.MeshBasicMaterial({ color: 0xe8fbff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.RingGeometry(radius * 0.9, radius * 1.22, 22),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }),
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.08;
   return mesh;
 }
 
-function tree(x: number, z: number, scale = 1): THREE.Group {
+function tree(x: number, z: number, scale = 1, pine = false): THREE.Group {
   const group = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.38 * scale, 2.2 * scale, 5), mat(0x7a4a24, 0.9));
   trunk.position.y = 1.1 * scale;
-  const crown = new THREE.Mesh(new THREE.ConeGeometry(1.7 * scale, 3.6 * scale, 6), mat(0x2f8a3c, 0.7));
-  crown.position.y = 3.4 * scale;
+  const crown = new THREE.Mesh(
+    new THREE.ConeGeometry((pine ? 1.25 : 1.7) * scale, (pine ? 4.4 : 3.6) * scale, pine ? 5 : 6),
+    mat(pine ? 0x2f7d45 : 0x3fa963, 0.7),
+  );
+  crown.position.y = (pine ? 3.8 : 3.4) * scale;
   trunk.castShadow = true;
   crown.castShadow = true;
   group.add(trunk, crown);
@@ -145,41 +148,71 @@ function tree(x: number, z: number, scale = 1): THREE.Group {
   return group;
 }
 
-export function makeIsland(radius: number, reef: boolean): THREE.Group {
+export function makeIsland(
+  radius: number,
+  reef: boolean,
+  silhouette: "sandbar" | "watch" | "stack" | "crescent" | "ring" | "citadel" = reef ? "sandbar" : "watch",
+  hillScale = 1,
+): THREE.Group {
   const group = new THREE.Group();
   group.add(foamRing(radius));
+  const sandColor = silhouette === "sandbar" ? 0xf0ddb0 : 0xecd298;
+  const segs = silhouette === "ring" || silhouette === "crescent" ? 10 : silhouette === "stack" ? 6 : 8;
   const sand = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.92, radius * 1.08, 2.2, 8),
-    mat(reef ? 0xcbb892 : 0xe8c98a, 0.92),
+    new THREE.CylinderGeometry(radius * (silhouette === "crescent" ? 0.78 : 0.92), radius * 1.08, 2.2, segs),
+    mat(reef && silhouette === "stack" ? 0xd7c39a : sandColor, 0.92),
   );
   sand.position.y = 0.7;
+  if (silhouette === "crescent") sand.scale.set(1.18, 1, 0.72);
   sand.receiveShadow = true;
   sand.castShadow = true;
   group.add(sand);
-  if (!reef) {
-    const hill = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 0.46, 0), mat(0x3f9a4a, 0.72));
-    hill.position.set(-radius * 0.16, 3.1, -radius * 0.08);
+  if (silhouette === "ring") {
+    const lagoon = new THREE.Mesh(
+      new THREE.CircleGeometry(radius * 0.42, 16),
+      new THREE.MeshBasicMaterial({ color: 0x17a2b8, transparent: true, opacity: 0.92 }),
+    );
+    lagoon.rotation.x = -Math.PI / 2;
+    lagoon.position.y = 1.85;
+    group.add(lagoon);
+  }
+  if (!reef || silhouette === "watch" || silhouette === "citadel" || silhouette === "crescent" || silhouette === "ring") {
+    const hill = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 0.46 * hillScale, 0), mat(0x3fa963, 0.72));
+    hill.position.set(-radius * 0.16, 3.1 * hillScale, -radius * 0.08);
     hill.scale.y = 0.62;
     hill.castShadow = true;
-    const ridge = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 0.34, 0), mat(0x4caf58, 0.7));
-    ridge.position.set(radius * 0.28, 2.8, -radius * 0.16);
+    const ridge = new THREE.Mesh(new THREE.IcosahedronGeometry(radius * 0.34 * hillScale, 0), mat(0x4caf58, 0.7));
+    ridge.position.set(radius * 0.28, 2.8 * hillScale, -radius * 0.16);
     ridge.scale.y = 0.64;
     ridge.castShadow = true;
-    group.add(hill, ridge, tree(radius * 0.22, radius * 0.18, 0.9), tree(-radius * 0.3, -radius * 0.12, 0.75));
+    const pine = silhouette === "crescent" || silhouette === "ring";
+    group.add(
+      hill,
+      ridge,
+      tree(radius * 0.22, radius * 0.18, 0.9 * hillScale, pine),
+      tree(-radius * 0.3, -radius * 0.12, 0.75 * hillScale, pine),
+    );
+    if (pine) group.add(tree(radius * 0.05, -radius * 0.28, 1.05, true));
   } else {
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.42, 0), mat(0x6b7280, 0.86));
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.42, 0), mat(0x8b93a0, 0.86));
     rock.position.y = 2.1;
     rock.castShadow = true;
-    const rockB = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.26, 0), mat(0x4b5563, 0.86));
+    const rockB = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.26, 0), mat(0x6b7280, 0.86));
     rockB.position.set(radius * 0.28, 1.6, radius * 0.1);
     rockB.castShadow = true;
     group.add(rock, rockB);
+    if (silhouette === "stack") {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.28, radius * 0.08, 6, 10, Math.PI), mat(0x9aa3ad, 0.8));
+      arch.position.set(-radius * 0.1, 2.4, radius * 0.18);
+      arch.rotation.y = 0.6;
+      group.add(arch);
+    }
   }
   return group;
 }
 
 export function makeHarbor(): THREE.Group {
-  const group = makeIsland(32, false);
+  const group = makeIsland(32, false, "watch", 1.05);
   const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 13, 8), mat(0xf8fafc, 0.42));
   tower.position.set(7, 12.4, 9);
   tower.castShadow = true;
@@ -200,15 +233,18 @@ export function makeHarbor(): THREE.Group {
   return group;
 }
 
-export function makeFort(models: ModelBank, radius: number): THREE.Group {
-  const group = makeIsland(radius, false);
-  const keep = new THREE.Mesh(new THREE.BoxGeometry(8.5, 7.2, 8.5), mat(0xd6dde6, 0.7));
-  keep.position.y = 6.2;
+export function makeFort(models: ModelBank, radius: number, stars: 1 | 2 | 3 = 2): THREE.Group {
+  const group = makeIsland(radius, false, stars === 3 ? "citadel" : "watch", stars === 3 ? 1.2 : 1);
+  const keepH = stars === 3 ? 10.4 : stars === 1 ? 5.4 : 7.2;
+  const keep = new THREE.Mesh(new THREE.BoxGeometry(stars === 3 ? 10.5 : 8.5, keepH, stars === 3 ? 10.5 : 8.5), mat(0xd6dde6, 0.7));
+  keep.position.y = 2.6 + keepH / 2;
   keep.castShadow = true;
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(6.4, 3.4, 4), mat(0xef4444, 0.55));
-  roof.position.y = 11.4;
+  keep.name = "keep";
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(stars === 3 ? 7.6 : 6.4, 3.4, 4), mat(0xef4444, 0.55));
+  roof.position.y = keep.position.y + keepH / 2 + 1.6;
   roof.rotation.y = Math.PI / 4;
   roof.castShadow = true;
+  roof.name = "roof";
   const gate = models.clone("gate");
   gate.position.set(0, 1.2, radius * 0.42);
   const wallA = models.clone("wall");
@@ -224,36 +260,159 @@ export function makeFort(models: ModelBank, radius: number): THREE.Group {
   const cannonB = models.clone("cannon");
   cannonB.position.set(6, 1.4, radius * 0.28);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 5.2, 6), mat(0x7f1d1d, 0.6));
-  pole.position.set(0, 14.2, 0);
+  pole.position.set(0, roof.position.y + 2.6, 0);
+  pole.name = "flag-pole";
   const flag = new THREE.Mesh(
     new THREE.PlaneGeometry(2.8, 1.5),
     new THREE.MeshStandardMaterial({ color: 0xef4444, side: THREE.DoubleSide, flatShading: true }),
   );
-  flag.position.set(1.4, 16.1, 0);
+  flag.position.set(1.4, roof.position.y + 4.5, 0);
+  flag.name = "flag";
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(radius * 0.95, radius * 1.18, 28),
+    new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.16;
+  ring.name = "conquer-ring";
   const barBg = new THREE.Mesh(
     new THREE.PlaneGeometry(14, 1.1),
     new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.8 }),
   );
-  barBg.position.set(0, 18.4, 0);
+  barBg.position.set(0, roof.position.y + 6.4, 0);
   const bar = new THREE.Mesh(
     new THREE.PlaneGeometry(13.2, 0.7),
     new THREE.MeshBasicMaterial({ color: 0x34d399 }),
   );
-  bar.position.set(0, 18.4, 0.05);
+  bar.position.set(0, roof.position.y + 6.4, 0.05);
   bar.name = "hp-bar";
-  group.add(keep, roof, gate, wallA, wallB, wallC, cannonA, cannonB, pole, flag, barBg, bar);
+  group.add(keep, roof, gate, wallA, wallB, wallC, cannonA, cannonB, pole, flag, ring, barBg, bar);
+  if (stars >= 2) {
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.9, 8.4, 7), mat(0xcbd5e1, 0.7));
+    tower.position.set(-radius * 0.28, 6.2, -radius * 0.22);
+    tower.castShadow = true;
+    group.add(tower);
+  }
+  if (stars === 3) {
+    const towerB = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.1, 10.2, 7), mat(0xb8c2cc, 0.7));
+    towerB.position.set(radius * 0.3, 7.1, -radius * 0.18);
+    towerB.castShadow = true;
+    group.add(towerB);
+  }
   return group;
 }
 
 export function makeWake(): THREE.Mesh {
   const mesh = new THREE.Mesh(
     new THREE.CircleGeometry(2.1, 7),
-    new THREE.MeshBasicMaterial({ color: 0xe0f7ff, transparent: true, opacity: 0.5, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xf4feff, transparent: true, opacity: 0.72, depthWrite: false }),
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.scale.set(1.8, 0.7, 1);
   mesh.position.y = 0.12;
   return mesh;
+}
+
+export function makeEnemyShot(): THREE.Group {
+  const group = new THREE.Group();
+  const rim = new THREE.Mesh(
+    new THREE.SphereGeometry(1.72, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0x1f1308, transparent: true, opacity: 0.92, depthWrite: false }),
+  );
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(1.38, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.78, depthWrite: false }),
+  );
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.78, 10, 10),
+    new THREE.MeshStandardMaterial({
+      color: 0xfff4c2,
+      emissive: 0xffe066,
+      emissiveIntensity: 1.8,
+      roughness: 0.18,
+    }),
+  );
+  group.add(rim, halo, core);
+  return group;
+}
+
+export function makePlayerShot(): THREE.Mesh {
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(0.58, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x334155, emissiveIntensity: 0.2 }),
+  );
+}
+
+export function makeTelegraph(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.15, 1),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.78, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.2;
+  return mesh;
+}
+
+export function makeSplashBurst(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.6, 2.4, 14),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.18;
+  return mesh;
+}
+
+export function makeLabelSprite(text: string, fill = "#0f172a", color = "#f8fafc"): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = fill;
+    ctx.roundRect(8, 10, 240, 44, 16);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.font = "bold 26px Outfit, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 128, 32);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.scale.set(16, 4, 1);
+  sprite.position.y = 12;
+  return sprite;
+}
+
+export function brightenSails(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = mesh.material;
+    if (Array.isArray(material) || !("color" in material)) return;
+    const cloned = (material as THREE.MeshStandardMaterial).clone();
+    const hsl = { h: 0, s: 0, l: 0 };
+    cloned.color.getHSL(hsl);
+    if (hsl.l > 0.45) cloned.color.set("#f8fbff");
+    mesh.material = cloned;
+  });
+}
+
+export function flashWhite(root: THREE.Object3D, on: boolean): void {
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const material = mesh.material;
+    if (Array.isArray(material) || !("emissive" in material)) return;
+    const matStd = material as THREE.MeshStandardMaterial;
+    if (on) {
+      matStd.emissive = new THREE.Color(0xffffff);
+      matStd.emissiveIntensity = 0.85;
+    } else {
+      matStd.emissiveIntensity = 0;
+    }
+  });
 }
 
 export function makeShieldRing(): THREE.Mesh {
@@ -280,9 +439,9 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uShallow: { value: new THREE.Color("#1aa0b8") },
-      uDeep: { value: new THREE.Color("#0e6f8e") },
-      uFoam: { value: new THREE.Color("#e8fbff") },
+      uShallow: { value: new THREE.Color("#1494B4") },
+      uDeep: { value: new THREE.Color("#0E7696") },
+      uFoam: { value: new THREE.Color("#f4feff") },
     },
     vertexShader: `
       varying vec3 vWorld;
@@ -302,10 +461,13 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
       uniform vec3 uFoam;
       void main() {
         float wave = sin(vWorld.x * 0.035 + uTime * 0.45) * 0.5 + cos(vWorld.z * 0.028 - uTime * 0.32) * 0.5;
-        vec3 col = mix(uDeep, uShallow, 0.58 + wave * 0.16);
-        float glint = pow(max(0.0, sin(vWorld.x * 0.08 + vWorld.z * 0.05 + uTime * 0.7)), 18.0);
-        col = mix(col, uFoam, glint * 0.08);
+        float facet = sin(vWorld.x * 0.11) * cos(vWorld.z * 0.09 + uTime * 0.2);
+        vec3 col = mix(uDeep, uShallow, 0.62 + wave * 0.18 + facet * 0.05);
+        float arc = abs(sin(length(vWorld.xz) * 0.045 - uTime * 0.55));
+        float foam = smoothstep(0.94, 0.997, arc) * 0.08;
+        col = mix(col, uFoam, foam);
         gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
       }
     `,
   });

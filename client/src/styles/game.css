@@ -15,7 +15,7 @@ html, body, #game-root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #1aa0b8;
+  background: #1494B4;
   color: #f8fafc;
   touch-action: none;
   user-select: none;
@@ -168,8 +168,8 @@ html, body, #game-root {
 .howto-title { text-align: center; color: #67e8f9; font-weight: 800; font-size: 12px; letter-spacing: 0.08em; }
 .howto-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
 .howto-card { text-align: center; flex: 1; }
-.howto-card b { display: block; }
-.howto-card span { color: #94a3b8; font-size: 12px; }
+.howto-card b { display: block; color: #f8fafc; }
+.howto-card span { color: #e2e8f0; font-size: 12px; }
 .howto-icon {
   width: 48px; height: 48px; margin: 0 auto 6px; border-radius: 14px; display: grid; place-items: center;
   background: #1e293b; color: #e2e8f0;
@@ -247,6 +247,8 @@ html, body, #game-root {
 .map-legend .harbor { background: #34d399; }
 .map-legend .fort { background: #f5b73b; }
 .map-legend .rival { background: #fb7185; }
+.map-legend .conquered { background: #2dd4bf; }
+.map-legend .fort { background: #ef4444; }
 .waypoint-card {
   border-radius: 18px; padding: 14px; display: grid; grid-template-columns: 1fr auto; gap: 8px;
 }
@@ -274,6 +276,64 @@ html, body, #game-root {
 }
 .sail-again { background: linear-gradient(#f8d36a, var(--gold)); color: #3f2a05; }
 .visit-yard { background: #1e293b; color: white; }
+
+.mp-btn, .mp-pill, .copy-invite, #room-join, #room-create {
+  border: 0; border-radius: 14px; font-weight: 800; cursor: pointer;
+}
+.mp-btn {
+  margin-top: 10px; z-index: 1; padding: 10px 16px;
+  background: rgba(15,23,42,0.86); color: #67e8f9;
+}
+.mp-pill {
+  height: 40px; padding: 0 12px; border-radius: 999px;
+  background: rgba(15,23,42,0.78); color: #86efac; font-size: 12px;
+}
+.forts-pill { position: absolute; top: 108px; left: 148px; padding: 7px 12px; border-radius: 999px; color: #fde68a; font-weight: 700; }
+.streak-pill { position: absolute; top: 148px; left: 12px; padding: 7px 12px; border-radius: 999px; color: #f5b73b; font-weight: 800; }
+.gold-help { display: block; margin-top: 6px; color: #a7f3d0; font-size: 12px; }
+.sunk-help { color: #cbd5e1; font-size: 13px; margin: 0 8px 8px; }
+.controls-pill {
+  position: absolute; left: 50%; bottom: max(92px, calc(env(safe-area-inset-bottom) + 92px));
+  transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+  background: rgba(15,23,42,0.88); border-radius: 999px; padding: 8px 12px; font-weight: 800; pointer-events: auto;
+}
+.controls-pill button { border: 0; background: transparent; color: white; font-size: 16px; }
+.region-toast, .conquer-banner {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  background: rgba(15,23,42,0.88); padding: 8px 14px; border-radius: 999px; font-weight: 800;
+}
+.region-toast { top: 150px; color: #67e8f9; }
+.conquer-banner { top: 188px; color: #fde68a; }
+.floaters { position: absolute; inset: 0; pointer-events: none; }
+.floater { position: absolute; transform: translate(-50%, -120%); font-weight: 800; font-size: 18px; text-shadow: 0 2px 0 rgba(15,23,42,0.6); }
+.modal-layer {
+  position: absolute; inset: 0; background: rgba(2,8,23,0.45);
+  display: grid; place-items: center; pointer-events: auto; z-index: 8;
+}
+.mp-card {
+  width: min(420px, 92vw); background: rgba(15,23,42,0.94); border-radius: 22px; padding: 16px;
+  border: 1px solid rgba(148,163,184,0.2);
+}
+.mp-head { display: flex; justify-content: space-between; align-items: center; }
+.mp-head h2 { margin: 0; }
+.mp-status { margin: 10px 0; color: #86efac; font-weight: 800; }
+.mp-room-row { display: flex; gap: 8px; margin: 8px 0; }
+.mp-room-row input {
+  flex: 1; border-radius: 12px; border: 1px solid #334155; background: #0f172a; color: white;
+  padding: 10px; font: inherit; font-weight: 800;
+}
+#room-join, #room-create, .copy-invite { background: #1e293b; color: white; padding: 10px 12px; }
+.copy-invite { width: 100%; margin-top: 6px; background: var(--gold); color: #3f2a05; }
+.mp-sailors { margin-top: 12px; }
+.sailor-row { padding: 8px 0; border-bottom: 1px solid rgba(148,163,184,0.15); }
+.sailor-row.bot { color: #fda4af; }
+.sailor-row.you { color: #67e8f9; }
+.controls-grid { display: grid; gap: 10px; margin-top: 12px; }
+.controls-grid span { display: block; color: #94a3b8; }
+.toast {
+  position: absolute; left: 50%; top: 18%; transform: translateX(-50%);
+  background: rgba(15,23,42,0.9); padding: 8px 14px; border-radius: 999px; font-weight: 800;
+}
 
 @media (min-width: 900px) {
   .title-screen { padding-top: 36px; }

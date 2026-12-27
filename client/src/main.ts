@@ -182,6 +182,18 @@ function bindDebug(current: Game): void {
     teleport: (x: number, y: number) => current.teleport(x, y),
     play: () => current.play(),
     sailOut: () => current.sailOut(),
+    conquerNearestFort: () => current.conquerNearestFort(),
+    forceSink: () => current.forceSink(),
+    grantCarried: (gold: number) => current.grantCarried(gold),
+    nearestFortPos: () => current.nearestFortPos(),
+    nearestLoot: () => current.nearestLoot(),
+    lootById: (id: string) => current.lootById(id),
+    nearestRaiderPos: () => current.nearestRaiderPos(),
+    clearShield: () => current.clearShield(),
+    sampleBiomes: () => current.sampleBiomes(),
+    getHud: () => current.getHud(),
+    aimAt: (x: number, y: number) => current.aimAt(x, y),
+    worldToScreen: (x: number, y: number) => current.worldToScreen(x, y),
   };
 }
 
@@ -197,6 +209,18 @@ declare global {
       teleport: (x: number, y: number) => void;
       play: () => void;
       sailOut: () => void;
+      conquerNearestFort: () => boolean;
+      forceSink: () => void;
+      grantCarried: (gold: number) => void;
+      nearestFortPos: () => { x: number; y: number; hp: number; captured: boolean } | null;
+      nearestLoot: () => { id: string; x: number; y: number; gold: number } | null;
+      lootById: (id: string) => { id: string; x: number; y: number; gold: number; taken: boolean } | null;
+      nearestRaiderPos: () => { x: number; y: number } | null;
+      clearShield: () => void;
+      sampleBiomes: () => ReturnType<Game["sampleBiomes"]>;
+      getHud: () => ReturnType<Game["getHud"]>;
+      aimAt: (x: number, y: number) => void;
+      worldToScreen: (x: number, y: number) => { sx: number; sy: number };
     };
     __galewakeHarbor?: typeof harbor;
   }

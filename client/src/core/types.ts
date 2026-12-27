@@ -56,6 +56,9 @@ export interface IslandProp {
   y: number;
   radius: number;
   kind: "isle" | "reef";
+  biome: "sunlit_shoals" | "redwake_archipelago" | "emerald_atolls" | "iron_bastion";
+  silhouette: "sandbar" | "watch" | "stack" | "crescent" | "ring" | "citadel";
+  hillScale: number;
 }
 
 export interface FortProp {
@@ -80,7 +83,7 @@ export interface LootProp {
 
 export interface NpcProp {
   id: string;
-  kind: "raider" | "merchant";
+  kind: "raider";
   x: number;
   y: number;
   heading: number;
@@ -118,7 +121,7 @@ export const MODULE_META: Record<
   },
   astrolabe: {
     title: "Loot Magnet",
-    blurb: "Pull floating gold from farther out",
+    blurb: "Modest pickup radius, +25% per level",
     icon: "🧲",
   },
 };

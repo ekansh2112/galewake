@@ -1,4 +1,5 @@
 import { MAX_MODULE_LEVEL } from "./constants";
+import { pickupRadius } from "./loot";
 import type { ModuleId, Upgrades } from "./types";
 
 export function clampLevel(level: number): number {
@@ -21,16 +22,16 @@ export function cannonStats(level: number) {
   return { damage: 8 * (lv + 1) };
 }
 
-/** Wind Sails: LV 1 = 14 kt, LV 2 = 17 kt. */
+/** Wind Sails: LV 1 = 22 kt so the sloop feels snappy from the first second. */
 export function sailStats(level: number) {
   const lv = clampLevel(level);
-  return { knots: 11 + 3 * lv };
+  return { knots: 19 + 3 * lv };
 }
 
-/** Loot Magnet: LV 1 = 60 m, LV 2 = 95 m. */
+/** Loot Magnet: LV 1 pickup is a tight 4.0 m hull radius, then +25% per level. */
 export function magnetStats(level: number) {
   const lv = clampLevel(level);
-  return { range: 25 + 35 * lv };
+  return { range: pickupRadius(lv) };
 }
 
 const COST_BASE: Record<ModuleId, number> = {
@@ -103,8 +104,8 @@ export function upgradePreview(module: ModuleId, level: number): {
     };
   }
   return {
-    fromLabel: `${magnetStats(lv).range}m`,
-    toLabel: `${magnetStats(next).range}m`,
+    fromLabel: `${magnetStats(lv).range.toFixed(1)}m`,
+    toLabel: `${magnetStats(next).range.toFixed(1)}m`,
     fromValue: magnetStats(lv).range,
     toValue: magnetStats(next).range,
     unit: "m",
