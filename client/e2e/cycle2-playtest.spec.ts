@@ -217,6 +217,9 @@ test("cycle 2 mobile HUD has no beacon overlap and keeps touch controls", async 
   expect(await boxesOverlap(page, "#contract-beacon", "#fs-btn")).toBe(false);
   expect(await boxesOverlap(page, "#radar", "#fs-btn")).toBe(false);
   expect(await boxesOverlap(page, "#fire-btn", "#radar")).toBe(false);
+  expect(await boxesOverlap(page, "#boss-bar", "#objective")).toBe(false);
+  expect(await boxesOverlap(page, "#boss-bar", "#hearts")).toBe(false);
+  expect(await boxesOverlap(page, "#controls-pill", "#fire-btn")).toBe(false);
 
   const canvas = await page.evaluate(() => window.__galewake!.getState().canvas);
   expect(canvas.width).toBeGreaterThanOrEqual(Math.round(canvas.clientWidth * Math.min(2, canvas.pixelRatio)) - 2);

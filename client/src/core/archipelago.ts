@@ -266,6 +266,8 @@ export function buildArchipelago(_seed = 0): ArchipelagoWorld {
     { id: "npc:galleon-b", name: "Stormwall", role: "galleon", region: "storm_belt", x: -540, y: 780, heading: 2.4, hp: 96, gold: 110 },
     { id: "npc:dread", name: "Dread Captain", role: "boss", region: "dreadspire_atoll", x: 640, y: 700, heading: 5.1, hp: 240, gold: 400, bounty: true },
     { id: "npc:dread-escort", name: "Citadel Guard", role: "galleon", region: "dreadspire_atoll", x: 780, y: 560, heading: 3.4, hp: 96, gold: 120 },
+    { id: "npc:lane-merchant", name: "Lane Trader", role: "merchant", region: "sunlit_shallows", x: 210, y: -90, heading: 0.8, hp: 40, gold: 48 },
+    { id: "npc:wreck-barge", name: "Salvage Skiff", role: "merchant", region: "wreckers_graveyard", x: -560, y: -560, heading: 2.2, hp: 40, gold: 52 },
   ];
 
   const relics: RelicBlueprint[] = [
@@ -294,6 +296,18 @@ export function buildArchipelago(_seed = 0): ArchipelagoWorld {
     { id: "loot:ember-b", x: 580, y: -540, gold: 36, kind: "crate" },
     { id: "loot:wreck-b", x: -700, y: -620, gold: 34, kind: "barrel" },
     { id: "loot:storm-b", x: -640, y: 520, gold: 38, kind: "crate" },
+    { id: "loot:lane:ember:0", x: 180, y: -160, gold: 22, kind: "crate" },
+    { id: "loot:lane:ember:1", x: 300, y: -280, gold: 24, kind: "barrel" },
+    { id: "loot:lane:ember:2", x: 420, y: -400, gold: 26, kind: "crate" },
+    { id: "loot:lane:wreck:0", x: -180, y: -160, gold: 22, kind: "barrel" },
+    { id: "loot:lane:wreck:1", x: -300, y: -280, gold: 24, kind: "crate" },
+    { id: "loot:lane:wreck:2", x: -420, y: -400, gold: 26, kind: "barrel" },
+    { id: "loot:lane:storm:0", x: -180, y: 180, gold: 22, kind: "crate" },
+    { id: "loot:lane:storm:1", x: -300, y: 300, gold: 24, kind: "barrel" },
+    { id: "loot:lane:storm:2", x: -420, y: 420, gold: 26, kind: "crate" },
+    { id: "loot:lane:dread:0", x: 180, y: 180, gold: 22, kind: "barrel" },
+    { id: "loot:lane:dread:1", x: 300, y: 300, gold: 24, kind: "crate" },
+    { id: "loot:lane:dread:2", x: 420, y: 420, gold: 26, kind: "barrel" },
   ];
 
   const landmarks: LandmarkDef[] = [

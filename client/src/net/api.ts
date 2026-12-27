@@ -71,7 +71,9 @@ export async function pingHealth(): Promise<boolean> {
   if (!base) return false;
   try {
     const response = await fetch(`${base}/health`, { method: "GET" });
-    return response.ok;
+    if (response.ok) return true;
+    const alias = await fetch(`${base}/api/health`, { method: "GET" });
+    return alias.ok;
   } catch {
     return false;
   }

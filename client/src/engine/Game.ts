@@ -61,7 +61,7 @@ import {
   type ContractProgress,
 } from "../core/contracts";
 import { applyCannonHit, applyHeartHit } from "../core/damage";
-import { applyGoldMultiplier, timeOfDay } from "../core/daynight";
+import { applyGoldMultiplier, mixPalette, timeOfDay } from "../core/daynight";
 import { desktopAim, mobileAim, symmetricVolley } from "../core/aiming";
 import { flashing, resolveObstacleHit, type Obstacle } from "../core/collision";
 import { dashCooldownRatio, dashReady, headingFromInput, steerToward } from "../core/combat";
@@ -460,7 +460,7 @@ export class Game {
 
   setProfile(profile: CaptainProfile): void {
     this.profile = profile;
-    this.run.maxHull = createRun(profile.upgrades, profile.shipClass ?? "sloop").maxHull;
+    this.run.maxHull = this.voyageMaxHull();
     this.run.hull = Math.min(this.run.hull, this.run.maxHull);
     this.refreshShipLook();
   }
@@ -647,7 +647,7 @@ export class Game {
     const result = unlockShip(id, this.profile.bankedGold, unlocked);
     if (!result) return false;
     this.profile = { ...this.profile, bankedGold: result.bankedGold, unlockedShips: result.unlocked, shipClass: id };
-    this.run.maxHull = createRun(this.profile.upgrades, id).maxHull;
+    this.run.maxHull = this.voyageMaxHull();
     this.run.hull = Math.min(this.run.maxHull, this.run.hull + shipClassById(id).hearts);
     this.refreshShipLook();
     this.onBank?.(0, this.profile, this.bankStats(0));
@@ -659,7 +659,7 @@ export class Game {
     const unlocked = this.profile.unlockedShips ?? ["sloop"];
     if (!unlocked.includes(id)) return false;
     this.profile = { ...this.profile, shipClass: id };
-    this.run.maxHull = createRun(this.profile.upgrades, id).maxHull;
+    this.run.maxHull = this.voyageMaxHull();
     this.run.hull = Math.min(this.run.hull, this.run.maxHull);
     this.refreshShipLook();
     this.onBank?.(0, this.profile, this.bankStats(0));
@@ -953,13 +953,29 @@ export class Game {
     }
     const volcano = makeVolcano();
     volcano.position.set(640, 0, -640);
+    volcano.scale.setScalar(1.55);
     this.scene.add(volcano);
     this.scenery.push(volcano);
     const wreck = makeWreckRibs();
     wreck.position.set(-640, 0, -640);
-    wreck.scale.set(1.35, 1.35, 1.35);
+    wreck.scale.set(2.05, 2.05, 2.05);
     this.scene.add(wreck);
     this.scenery.push(wreck);
+    for (const [x, z, rot] of [
+      [-618, -658, 0.5],
+      [-662, -622, -0.8],
+      [-628, -612, 1.2],
+      [-670, -668, 0.2],
+    ] as const) {
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(12, 0.45, 1.8),
+        new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.82 }),
+      );
+      plank.position.set(x, 0.28, z);
+      plank.rotation.y = rot;
+      this.scene.add(plank);
+      this.scenery.push(plank);
+    }
     const whirl = makeWhirlpool();
     whirl.position.set(WHIRLPOOL_X, 0, WHIRLPOOL_Y);
     this.scene.add(whirl);
@@ -1030,9 +1046,10 @@ export class Game {
     banner.position.set(652, 0, 592);
     this.scene.add(banner);
     this.scenery.push(banner);
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 18; i += 1) {
       const ember = makeEmber();
-      ember.position.set(640 + (i % 5) * 2 - 4, 34 + i, -640);
+      ember.position.set(640 + (i % 6) * 2.4 - 6, 38 + i, -640);
+      ember.scale.setScalar(1.35);
       this.scene.add(ember);
       this.embers.push(ember);
     }
@@ -1228,7 +1245,7 @@ export class Game {
       ...[...this.isles.values()].map((isle) => ({ id: isle.id, x: isle.x, y: isle.y, radius: isle.radius })),
       ...[...this.forts.values()].map((fort) => ({ id: fort.id, x: fort.x, y: fort.y, radius: fort.radius * 0.72 })),
       { id: "harbor", x: 0, y: 0, radius: 30 },
-      { id: "volcano", x: 640, y: -640, radius: 26 },
+      { id: "volcano", x: 640, y: -640, radius: 40 },
     ];
     const nearSafeFort = [...this.forts.values()].some(
       (fort) => fort.captured && Math.hypot(this.player.x - fort.x, this.player.y - fort.y) < fort.radius + 28,
@@ -1259,6 +1276,12 @@ export class Game {
     }
     for (const npc of this.npcs.values()) {
       if (npc.alive && npc.kind === "raider") list.push({ id: npc.id, x: npc.x, y: npc.y });
+    }
+    for (const keg of this.kegs.values()) {
+      if (keg.alive) list.push({ id: keg.id, x: keg.x, y: keg.y });
+    }
+    for (const mine of this.world.mines) {
+      if (this.mines.has(mine.id)) list.push({ id: mine.id, x: mine.x, y: mine.y });
     }
     return list;
   }
@@ -1298,7 +1321,7 @@ export class Game {
       const ang = Math.atan2(npc.y - this.player.y, npc.x - this.player.x);
       npc.x += Math.cos(ang) * push;
       npc.y += Math.sin(ang) * push;
-      this.damageNpc(npc, GALE_DAMAGE, now);
+      this.damageNpc(npc, GALE_DAMAGE, now, false);
     }
     this.shots = this.shots.filter((shot) => {
       if (!shot.enemy) return true;
@@ -1592,12 +1615,12 @@ export class Game {
     this.finishConquer(fort);
   }
 
-  private damageNpc(npc: LiveNpc, damage: number, now: number): void {
+  private damageNpc(npc: LiveNpc, damage: number, now: number, chargeGale = true): void {
     const hit = applyCannonHit(npc.hp, damage);
     npc.hp = hit.hp;
     npc.flashUntil = now + 140;
     if (hasPerk(this.perks, "chain_shot")) npc.slowUntil = now + 1800;
-    this.galeCharge = addGaleCharge(this.galeCharge);
+    if (chargeGale) this.galeCharge = addGaleCharge(this.galeCharge);
     this.floater(`-${hit.removed}`, npc.x, npc.y, "#fff7d6");
     this.punch(70, 0.32);
     this.burstBits(npc.x, npc.y, 5, "wood");
@@ -1669,6 +1692,10 @@ export class Game {
     this.openPerkDraft();
   }
 
+  private voyageMaxHull(): number {
+    return createRun(this.profile.upgrades, this.profile.shipClass ?? "sloop").maxHull + (hasPerk(this.perks, "emergency_patch") ? 1 : 0);
+  }
+
   private completeContract(progress: ContractProgress): void {
     this.contract = progress;
     const gold = applyGoldMultiplier(Math.round(progress.contract.reward * this.chainMult), this.elapsed());
@@ -1733,7 +1760,7 @@ export class Game {
           const mat = item.ring.material as THREE.MeshBasicMaterial;
           mat.opacity = 0.45 + Math.sin(performance.now() / 180) * 0.3;
         }
-        if (dist <= 16) item.salvageMs += dt * 1000;
+        if (dist <= 20) item.salvageMs += dt * 1000;
         else item.salvageMs = Math.max(0, item.salvageMs - dt * 400);
         if (item.salvageMs < 1500) continue;
       } else {
@@ -1845,11 +1872,15 @@ export class Game {
         const part = child as THREE.Mesh;
         if (part.isMesh && !Array.isArray(part.material) && "color" in part.material) {
           (part.material as THREE.MeshStandardMaterial).color.set("#22d3ee");
-          if ("emissive" in part.material) (part.material as THREE.MeshStandardMaterial).emissive.set("#0891b2");
+          if ("emissive" in part.material) {
+            (part.material as THREE.MeshStandardMaterial).emissive.set("#06b6d4");
+            (part.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.85;
+          }
         }
       });
     }
     mesh.position.set(drop.x, 0, drop.y);
+    if (drop.kind === "relic") mesh.scale.setScalar(1.55);
     this.scene.add(mesh);
     let ring: THREE.Mesh | undefined;
     if (drop.kind === "relic") {
@@ -1958,12 +1989,16 @@ export class Game {
     if (chop) chop.value = region.id === "storm_belt" ? 1.7 : 1;
     const shallow = this.oceanMat.uniforms.uShallow;
     const deep = this.oceanMat.uniforms.uDeep;
-    if (shallow) shallow.value.set(tod.phase === "day" ? region.shallow : tod.shallow);
-    if (deep) deep.value.set(tod.phase === "day" ? region.deep : tod.deep);
+    const duskMix = tod.phase === "day" ? 0 : tod.phase === "dusk" ? 0.38 : 0.5;
+    const shallowHex = duskMix ? mixPalette(region.shallow, tod.shallow, duskMix) : region.shallow;
+    const deepHex = duskMix ? mixPalette(region.deep, tod.deep, duskMix) : region.deep;
+    const skyHex = duskMix ? mixPalette(region.shallow, tod.sky, duskMix) : region.shallow;
+    if (shallow) shallow.value.set(shallowHex);
+    if (deep) deep.value.set(deepHex);
     const warmth = this.oceanMat.uniforms.uWarmth;
-    if (warmth) warmth.value = region.id === "ember_caldera" && tod.phase === "day" ? 0.55 : 0;
+    if (warmth) warmth.value = region.id === "ember_caldera" && tod.phase !== "night" ? 0.22 : 0;
     this.hemi.intensity = tod.light;
-    this.renderer.setClearColor(new THREE.Color(tod.phase === "day" ? region.shallow : tod.sky), 1);
+    this.renderer.setClearColor(new THREE.Color(skyHex), 1);
     const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
     const short = Math.min(window.innerWidth, window.innerHeight) < 500;
     const harborView = this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
@@ -2211,9 +2246,19 @@ export class Game {
       muted: audio.isMuted(),
       paused: this.paused,
       usingTouch: this.usingTouch,
-      objective: contractObjective(this.contract, this.player.x, this.player.y),
+      objective: contractObjective(
+        this.contract,
+        this.player.x,
+        this.player.y,
+        this.contract && !this.contract.complete ? this.contractGoal() : undefined,
+      ),
       fortName: this.contract?.contract.targetName ?? "Open Sea",
-      fortDist: this.contract ? Math.hypot(this.contract.contract.x - this.player.x, this.contract.contract.y - this.player.y) : 0,
+      fortDist: this.contract
+        ? Math.hypot(
+            (this.contract.complete ? this.contract.contract.x : this.contractGoal().x) - this.player.x,
+            (this.contract.complete ? this.contract.contract.y : this.contractGoal().y) - this.player.y,
+          )
+        : 0,
       x: this.player.x,
       y: this.player.y,
       heading: this.player.heading,
@@ -2269,7 +2314,7 @@ export class Game {
     const trackingBank = Boolean(this.waypoint && this.contract?.complete);
     const goal =
       this.contract && !this.contract.complete
-        ? { x: this.contract.contract.x, y: this.contract.contract.y }
+        ? this.contractGoal()
         : this.waypoint;
     if (!goal) return null;
     const { w, h } = this.viewSize();
@@ -2292,6 +2337,25 @@ export class Game {
       dist: Math.round(Math.hypot(goal.x - this.player.x, goal.y - this.player.y)),
       icon: trackingBank ? "⚓" : this.contract?.contract.icon ?? "➤",
     };
+  }
+
+  private contractGoal(): { x: number; y: number } {
+    const contract = this.contract!.contract;
+    if (contract.kind === "bounty") {
+      const boss = this.npcs.get(contract.targetId);
+      if (boss?.alive) return { x: boss.x, y: boss.y };
+    }
+    if (contract.kind === "salvage") {
+      const relic = [...this.loot.values()]
+        .filter((item) => item.kind === "relic" && !item.taken && item.region === contract.region)
+        .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
+      if (relic) return { x: relic.x, y: relic.y };
+    }
+    if (contract.kind === "siege") {
+      const fort = this.forts.get(contract.targetId);
+      if (fort) return { x: fort.x, y: fort.y };
+    }
+    return { x: contract.x, y: contract.y };
   }
 
   private bossHud(): HudState["boss"] {
@@ -2360,8 +2424,8 @@ export class Game {
     }
     for (let i = 0; i < this.embers.length; i += 1) {
       const ember = this.embers[i]!;
-      ember.position.y = 34 + ((t * 6 + i * 1.7) % 16);
-      ember.position.x = 640 + Math.sin(t + i) * 4;
+      ember.position.y = 42 + ((t * 7 + i * 1.7) % 22);
+      ember.position.x = 640 + Math.sin(t + i) * 6;
     }
     for (const ribbon of this.currents) {
       const mat = ribbon.material as THREE.MeshBasicMaterial;

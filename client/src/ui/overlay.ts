@@ -44,8 +44,11 @@ export class Overlay {
   }
 
   setProfile(profile: CaptainProfile): void {
+    const titleChanged =
+      this.profile.handle !== profile.handle || this.profile.bankedGold !== profile.bankedGold;
     this.profile = profile;
-    if (this.screen === "harbor" || this.screen === "title" || this.screen === "board") this.render();
+    if (this.screen === "harbor" || this.screen === "board") this.render();
+    else if (this.screen === "title" && titleChanged && !this.multiplayerOpen && !this.ranksOpen) this.render();
   }
 
   setLive(live: number): void {

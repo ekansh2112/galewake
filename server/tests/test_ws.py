@@ -112,3 +112,44 @@ def test_ws_state_loop_skips_redis_and_two_clients_see_each_other_instantly(clie
             time.sleep(0.25)
             after = redis_call_count()
             assert after - before < 12, f"Redis was invoked too often during state frames: {after - before}"
+
+
+def test_idle_socket_survives_without_client_messages(client: TestClient) -> None:
+    captain = guest(client, "idle")
+    with client.websocket_connect("/ws/sea/default") as sea:
+        sea.send_json({"type": "hello", "token": captain["token"], "handle": captain["player"]["handle"], "session": "idle-1"})
+        first = _recv_snapshot(sea)
+        assert first["live"] >= 1
+        time.sleep(2.2)
+        sea.send_json({"type": "ping"})
+        snap = _recv_snapshot(sea)
+        assert snap["type"] == "snapshot"
+        assert snap["live"] >= 1
+        world = client.get("/api/world/current").json()
+        assert world["live_sailors"] >= 1
+
+
+def test_reconnect_same_session_keeps_the_new_socket(client: TestClient) -> None:
+    captain = guest(client, "retry")
+    hello = {"type": "hello", "token": captain["token"], "handle": captain["player"]["handle"], "session": "retry-1"}
+    with client.websocket_connect("/ws/sea/default") as first:
+        first.send_json(hello)
+        _recv_snapshot(first)
+        with client.websocket_connect("/ws/sea/default") as second:
+            second.send_json(hello)
+            snap = _recv_snapshot(second)
+            assert snap["live"] >= 1
+            world = client.get("/api/world/current").json()
+            assert world["live_sailors"] >= 1
+            second.send_json({"type": "ping"})
+            again = _recv_snapshot(second)
+            assert again["type"] == "snapshot"
+
+
+def test_legacy_ws_query_token_joins_default_sea(client: TestClient) -> None:
+    captain = guest(client, "legacy")
+    with client.websocket_connect(f"/ws?token={captain['token']}") as sea:
+        sea.send_json({"type": "hello", "token": captain["token"], "handle": captain["player"]["handle"], "session": "legacy-1"})
+        snap = _recv_snapshot(sea)
+        assert snap["type"] == "snapshot"
+        assert snap["live"] >= 1

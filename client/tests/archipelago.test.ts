@@ -86,6 +86,15 @@ describe("perks, contracts, and day/night", () => {
     expect(timeOfDay(320_000).multiplier).toBe(2);
     expect(applyGoldMultiplier(100, 320_000)).toBe(200);
   });
+
+  it("keeps region water colors distinct after dusk mixing", async () => {
+    const { mixPalette } = await import("../src/core/daynight");
+    const dusk = timeOfDay(180_000);
+    const ember = mixPalette("#c2410c", dusk.shallow, 0.38);
+    const wreck = mixPalette("#3f3f46", dusk.shallow, 0.38);
+    expect(ember).not.toBe(wreck);
+    expect(ember).not.toBe(dusk.shallow);
+  });
 });
 
 describe("voyage persistence", () => {

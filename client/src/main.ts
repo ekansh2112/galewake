@@ -136,7 +136,7 @@ async function syncCaptain(handle: string, current: CaptainProfile): Promise<voi
   let next = await syncGuest(handle, current);
   next = await refreshWorld(next);
   applyProfile(next);
-  if (harbor.awake) seaLink.connect(next.handle || handle);
+  seaLink.connect(next.handle || handle);
   publishLive();
   try {
     overlay.voyageRows = await fetchVoyageBoard();
@@ -199,18 +199,16 @@ void (async () => {
   const next = await syncGuest(guest.handle || "sailor", guest);
   applyProfile(next);
   await refreshWorld(next);
-  if (harbor.awake) seaLink.connect(next.handle || guest.handle || "@sailor");
+  seaLink.connect(next.handle || guest.handle || "@sailor");
   publishLive();
 })();
 
 startHarborWatch(() => {
+  if (profile?.handle) seaLink.connect(profile.handle);
   publishLive();
-  if (profile?.handle) void syncCaptain(profile.handle, profile);
-  else {
-    void refreshWorld(createProfile("sailor")).then(() => {
-      publishLive();
-    });
-  }
+  void refreshWorld(profile ?? createProfile("sailor")).then(() => {
+    publishLive();
+  });
 });
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
