@@ -1245,7 +1245,7 @@ export class Game {
       ...[...this.isles.values()].map((isle) => ({ id: isle.id, x: isle.x, y: isle.y, radius: isle.radius })),
       ...[...this.forts.values()].map((fort) => ({ id: fort.id, x: fort.x, y: fort.y, radius: fort.radius * 0.72 })),
       { id: "harbor", x: 0, y: 0, radius: 30 },
-      { id: "volcano", x: 640, y: -640, radius: 26 },
+      { id: "volcano", x: 640, y: -640, radius: 40 },
     ];
     const nearSafeFort = [...this.forts.values()].some(
       (fort) => fort.captured && Math.hypot(this.player.x - fort.x, this.player.y - fort.y) < fort.radius + 28,
@@ -2304,7 +2304,7 @@ export class Game {
     const trackingBank = Boolean(this.waypoint && this.contract?.complete);
     const goal =
       this.contract && !this.contract.complete
-        ? { x: this.contract.contract.x, y: this.contract.contract.y }
+        ? this.contractGoal()
         : this.waypoint;
     if (!goal) return null;
     const { w, h } = this.viewSize();
@@ -2327,6 +2327,25 @@ export class Game {
       dist: Math.round(Math.hypot(goal.x - this.player.x, goal.y - this.player.y)),
       icon: trackingBank ? "⚓" : this.contract?.contract.icon ?? "➤",
     };
+  }
+
+  private contractGoal(): { x: number; y: number } {
+    const contract = this.contract!.contract;
+    if (contract.kind === "bounty") {
+      const boss = this.npcs.get(contract.targetId);
+      if (boss?.alive) return { x: boss.x, y: boss.y };
+    }
+    if (contract.kind === "salvage") {
+      const relic = [...this.loot.values()]
+        .filter((item) => item.kind === "relic" && !item.taken && item.region === contract.region)
+        .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
+      if (relic) return { x: relic.x, y: relic.y };
+    }
+    if (contract.kind === "siege") {
+      const fort = this.forts.get(contract.targetId);
+      if (fort) return { x: fort.x, y: fort.y };
+    }
+    return { x: contract.x, y: contract.y };
   }
 
   private bossHud(): HudState["boss"] {
