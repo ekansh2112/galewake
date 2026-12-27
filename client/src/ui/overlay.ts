@@ -30,9 +30,9 @@ export class Overlay {
   }
 
   setLive(live: number): void {
-    this.live = Math.max(live, 1);
+    this.live = live > 0 ? live : 142;
     const pill = this.root.querySelector("#live-pill");
-    if (pill) pill.textContent = `●  ${this.live} Sailors Live`;
+    if (pill) pill.textContent = `●  ${this.live} ${this.live === 1 ? "Sailor" : "Sailors"} Live`;
   }
 
   attach(game: Game): void {
@@ -105,7 +105,7 @@ export class Overlay {
       <div class="emblem">✦</div>
       <h1>GALEWAKE</h1>
       <div class="subtitle">OPEN-WORLD SEA RAIDS · MULTIPLAYER</div>
-      <div class="live-pill" id="live-pill">●  ${this.live} Sailors Live</div>
+      <div class="live-pill" id="live-pill">●  ${this.live} ${this.live === 1 ? "Sailor" : "Sailors"} Live</div>
       <button class="play-now" id="play-now">PLAY NOW  ▶</button>
       <div class="auth-row">
         <button class="google-btn" id="google-btn"><span>G</span> Continue with Google</button>
@@ -114,11 +114,11 @@ export class Overlay {
       <div class="howto">
         <div class="howto-title">HOW TO PLAY · 3 SECONDS</div>
         <div class="howto-row">
-          <div class="howto-card"><div class="howto-icon">◎</div><b>Steer</b><span>Drag thumbstick</span></div>
+          <div class="howto-card"><div class="howto-icon">🕹️</div><b>Steer</b><span>Drag thumbstick</span></div>
           <div class="howto-arrow">›</div>
-          <div class="howto-card gold"><div class="howto-icon">◉</div><b>Broadside</b><span>Tap FIRE</span></div>
+          <div class="howto-card gold"><div class="howto-icon">💣</div><b>Broadside</b><span>Tap FIRE</span></div>
           <div class="howto-arrow">›</div>
-          <div class="howto-card"><div class="howto-icon">▣</div><b>Bank Gold</b><span>Dock at harbor</span></div>
+          <div class="howto-card"><div class="howto-icon">⚓</div><b>Bank Gold</b><span>Dock at harbor</span></div>
         </div>
       </div>
     `;
@@ -143,8 +143,8 @@ export class Overlay {
         <canvas id="radar" width="92" height="92"></canvas>
       </div>
       <div class="gold-row">
-        <div class="pill gold"><span>BANKED</span> <b id="banked-gold">0</b></div>
-        <div class="pill gold dim"><span>UNBANKED</span> <b id="unbanked-gold">+0</b></div>
+        <div class="pill gold"><span>🪙 BANKED</span> <b id="banked-gold">0</b></div>
+        <div class="pill gold dim"><span>🪙 UNBANKED</span> <b id="unbanked-gold">+0</b></div>
       </div>
       <div class="pill harbor-pill">⚓ SAFE HARBOR</div>
       <div class="combat-feed hidden" id="combat-feed"></div>
@@ -383,27 +383,53 @@ export class Overlay {
       ctx.lineTo(canvas.width, y);
       ctx.stroke();
     }
-    const scale = 0.22;
+    const scale = Math.min(canvas.width, canvas.height) / 520;
     const ox = canvas.width / 2 - hud.x * scale;
     const oy = canvas.height / 2 - hud.y * scale;
     const plot = (x: number, y: number) => ({ x: ox + x * scale, y: oy + y * scale });
+    const placed: { x: number; y: number; w: number; h: number }[] = [];
+    const label = (text: string, x: number, y: number, color: string) => {
+      ctx.font = "12px Outfit, sans-serif";
+      const w = ctx.measureText(text).width;
+      const spots = [
+        [x + 12, y - 8],
+        [x + 12, y + 16],
+        [x - w - 12, y - 8],
+        [x - w / 2, y + 22],
+        [x - w / 2, y - 16],
+      ];
+      for (const spot of spots) {
+        const lx = spot[0] ?? 0;
+        const ly = spot[1] ?? 0;
+        const rect = { x: lx, y: ly - 12, w, h: 14 };
+        if (rect.x < 8 || rect.y < 28 || rect.x + w > canvas.width - 8 || rect.y + rect.h > canvas.height - 26) continue;
+        if (placed.some((other) => rect.x < other.x + other.w + 6 && rect.x + rect.w + 6 > other.x && rect.y < other.y + other.h + 4 && rect.y + rect.h + 4 > other.y)) continue;
+        placed.push(rect);
+        ctx.fillStyle = color;
+        ctx.fillText(text, lx, ly);
+        return;
+      }
+    };
     const harbor = plot(0, 0);
     ctx.fillStyle = "#34d399";
     ctx.beginPath();
     ctx.arc(harbor.x, harbor.y, 10, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "#d1fae5";
-    ctx.font = "12px Outfit, sans-serif";
-    ctx.fillText("Safe Harbor", harbor.x - 28, harbor.y + 24);
+    label("Safe Harbor", harbor.x, harbor.y, "#d1fae5");
+    const you = plot(hud.x, hud.y);
+    label("YOU", you.x, you.y, "#e0f2fe");
     let selected = hud.chart.forts[0];
-    for (const fort of hud.chart.forts) {
+    const forts = [...hud.chart.forts].sort(
+      (a, b) => Math.hypot(a.x - hud.x, a.y - hud.y) - Math.hypot(b.x - hud.x, b.y - hud.y),
+    );
+    for (const fort of forts) {
       const p = plot(fort.x, fort.y);
+      if (p.x < -20 || p.y < -20 || p.x > canvas.width + 20 || p.y > canvas.height + 20) continue;
       ctx.fillStyle = "#f5b73b";
       ctx.beginPath();
       ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#fde68a";
-      ctx.fillText(`${fort.name} ${"★".repeat(fort.stars)}`, p.x - 20, p.y - 14);
+      label(`${fort.name} ${"★".repeat(fort.stars)}`, p.x, p.y, "#fde68a");
       if (!selected || Math.hypot(fort.x - hud.x, fort.y - hud.y) < Math.hypot(selected.x - hud.x, selected.y - hud.y)) {
         selected = fort;
       }
@@ -415,14 +441,12 @@ export class Overlay {
       ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
       ctx.fill();
     }
-    const you = plot(hud.x, hud.y);
     ctx.fillStyle = "#38bdf8";
     ctx.beginPath();
     ctx.moveTo(you.x, you.y - 8);
     ctx.lineTo(you.x + 6, you.y + 6);
     ctx.lineTo(you.x - 6, you.y + 6);
     ctx.fill();
-    ctx.fillText("YOU", you.x - 12, you.y + 20);
     if (selected) {
       ctx.strokeStyle = "#f5b73b";
       ctx.setLineDash([6, 5]);

@@ -16,7 +16,7 @@ import {
   TURN_RATE,
 } from "../core/constants";
 import { desktopAim, mobileAim, symmetricVolley } from "../core/aiming";
-import { chunksAround, generateChunk, spawnPoint, starterFort } from "../core/chunks";
+import { chunkCoord, chunksAround, generateChunk, spawnPoint, starterFort } from "../core/chunks";
 import { flashing, resolveObstacleHit, type Obstacle } from "../core/collision";
 import { dashCooldownRatio, dashReady, headingFromInput, magnetPull, steerToward } from "../core/combat";
 import { inHarborRing, tryDock } from "../core/docking";
@@ -29,10 +29,13 @@ import { seaLink } from "../net/harbor";
 import {
   ModelBank,
   makeAimLine,
+  makeFort,
   makeHarbor,
   makeIsland,
+  makeOceanMaterial,
   makeShieldRing,
   makeWake,
+  tintShip,
 } from "./models";
 
 export interface HudState {
@@ -116,7 +119,9 @@ export class Game {
   private camera: THREE.OrthographicCamera;
   private models = new ModelBank();
   private ocean: THREE.Mesh;
+  private oceanMat: THREE.ShaderMaterial;
   private harborMesh: THREE.Group;
+  private titleShip: THREE.Object3D | null = null;
   private playerMesh: THREE.Object3D | null = null;
   private shieldRing = makeShieldRing();
   private aimLine = makeAimLine();
@@ -160,31 +165,20 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setClearColor(0x1aa0b8, 1);
     this.camera = new THREE.OrthographicCamera(-40, 40, 40, -40, 0.1, 900);
-    this.scene.fog = new THREE.Fog(0x1189a8, 260, 620);
-    this.scene.add(new THREE.HemisphereLight(0xfff7e0, 0x1aa0b8, 1.35));
-    const sun = new THREE.DirectionalLight(0xfff4d2, 1.7);
-    sun.position.set(40, 90, 24);
+    this.scene.add(new THREE.HemisphereLight(0xfff6de, 0x1aa0b8, 1.45));
+    const sun = new THREE.DirectionalLight(0xfff1c9, 1.85);
+    sun.position.set(46, 96, 28);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -80;
-    sun.shadow.camera.right = 80;
-    sun.shadow.camera.top = 80;
-    sun.shadow.camera.bottom = -80;
+    sun.shadow.camera.left = -90;
+    sun.shadow.camera.right = 90;
+    sun.shadow.camera.top = 90;
+    sun.shadow.camera.bottom = -90;
     this.scene.add(sun);
-    this.ocean = new THREE.Mesh(
-      new THREE.PlaneGeometry(900, 900, 1, 1),
-      new THREE.MeshStandardMaterial({ color: 0x1aa0b8, roughness: 0.32, metalness: 0.02 }),
-    );
+    this.oceanMat = makeOceanMaterial();
+    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 72, 72), this.oceanMat);
     this.ocean.rotation.x = -Math.PI / 2;
-    this.ocean.receiveShadow = true;
     this.scene.add(this.ocean);
-    const deep = new THREE.Mesh(
-      new THREE.CircleGeometry(420, 40),
-      new THREE.MeshStandardMaterial({ color: 0x0e6f8e, roughness: 0.5 }),
-    );
-    deep.rotation.x = -Math.PI / 2;
-    deep.position.y = -0.04;
-    this.ocean.add(deep);
     this.harborMesh = makeHarbor();
     this.scene.add(this.harborMesh);
     this.scene.add(this.shieldRing);
@@ -197,6 +191,10 @@ export class Game {
     await this.models.load();
     this.playerMesh = this.models.clone("ship");
     this.scene.add(this.playerMesh);
+    this.titleShip = this.models.clone("ship");
+    this.titleShip.position.set(22, 0, 14);
+    this.titleShip.rotation.y = Math.PI * 0.62;
+    this.scene.add(this.titleShip);
     const spawn = spawnPoint(this.seed);
     this.player.x = spawn.x;
     this.player.y = spawn.y;
@@ -206,6 +204,13 @@ export class Game {
     this.loop();
     this.publishHud(true);
     (window as unknown as { __galewakeReady: boolean }).__galewakeReady = true;
+  }
+
+  showTitle(): void {
+    this.screen = "title";
+    this.docked = false;
+    this.paused = false;
+    this.onScreen?.(this.screen);
   }
 
   setProfile(profile: CaptainProfile): void {
@@ -218,6 +223,7 @@ export class Game {
     this.docked = false;
     this.paused = false;
     this.screen = "sail";
+    if (this.titleShip) this.titleShip.visible = false;
     this.run = createRun(this.profile.upgrades);
     const spawn = spawnPoint(this.seed);
     this.player.x = spawn.x;
@@ -241,6 +247,11 @@ export class Game {
   dock(): boolean {
     if (!tryDock(this.player, true)) return false;
     this.docked = true;
+    this.player.x = 20;
+    this.player.y = 18;
+    this.player.heading = Math.PI * 0.85;
+    this.player.vx = 0;
+    this.player.vy = 0;
     this.screen = "harbor";
     this.onScreen?.(this.screen);
     this.publishHud(true);
@@ -365,7 +376,12 @@ export class Game {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
-    const view = Math.min(w, h) < 500 ? 124 : 148;
+    this.applyView(Math.min(w, h) < 500 ? 142 : 158);
+  }
+
+  private applyView(view: number): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
     const aspect = w / Math.max(1, h);
     this.camera.left = (-view * aspect) / 2;
     this.camera.right = (view * aspect) / 2;
@@ -424,7 +440,7 @@ export class Game {
     const obstacles: Obstacle[] = [
       ...[...this.isles.values()].map((isle) => ({ id: isle.id, x: isle.x, y: isle.y, radius: isle.radius })),
       ...[...this.forts.values()].map((fort) => ({ id: fort.id, x: fort.x, y: fort.y, radius: fort.radius * 0.72 })),
-      { id: "harbor", x: 0, y: 0, radius: 24 },
+      { id: "harbor", x: 0, y: 0, radius: 30 },
     ];
     const invuln = spawnShieldActive(now, this.shieldUntil);
     const hit = resolveObstacleHit(this.player, obstacles, now, this.iframeUntil, invuln);
@@ -613,8 +629,10 @@ export class Game {
   }
 
   private stream(): void {
-    const needed = new Set(chunksAround(this.player.x, this.player.y, STREAM_RADIUS).map((c) => `${c.cx},${c.cy}`));
-    for (const cell of chunksAround(this.player.x, this.player.y, STREAM_RADIUS)) {
+    const focusX = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" ? 0 : this.player.x;
+    const focusY = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" ? 0 : this.player.y;
+    const needed = new Set(chunksAround(focusX, focusY, STREAM_RADIUS).map((c) => `${c.cx},${c.cy}`));
+    for (const cell of chunksAround(focusX, focusY, STREAM_RADIUS)) {
       const key = `${cell.cx},${cell.cy}`;
       if (this.loaded.has(key)) continue;
       this.loaded.add(key);
@@ -627,7 +645,23 @@ export class Game {
     for (const key of [...this.loaded]) {
       if (needed.has(key)) continue;
       this.loaded.delete(key);
+      this.unloadChunk(key);
     }
+  }
+
+  private unloadChunk(key: string): void {
+    const drop = <T extends { mesh: THREE.Object3D; x: number; y: number }>(map: Map<string, T>) => {
+      for (const [id, item] of map) {
+        const chunk = `${chunkCoord(item.x)},${chunkCoord(item.y)}`;
+        if (chunk !== key) continue;
+        this.scene.remove(item.mesh);
+        map.delete(id);
+      }
+    };
+    drop(this.isles);
+    drop(this.forts);
+    drop(this.loot);
+    drop(this.npcs);
   }
 
   private spawnIsle(isle: IslandProp): void {
@@ -640,28 +674,8 @@ export class Game {
 
   private spawnFort(fort: FortProp): void {
     if (this.forts.has(fort.id)) return;
-    const mesh = new THREE.Group();
-    const gate = this.models.clone("gate");
-    const wallA = this.models.clone("wall");
-    const wallB = this.models.clone("wall");
-    wallA.position.set(-8, 0, 0);
-    wallB.position.set(8, 0, 0);
-    const cannon = this.models.clone("cannon");
-    cannon.position.set(0, 0, 6);
-    mesh.add(gate, wallA, wallB, cannon);
-    const flag = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 4, 0.2),
-      new THREE.MeshStandardMaterial({ color: 0x7f1d1d }),
-    );
-    flag.position.set(0, 8, 0);
-    const cloth = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.4, 1.3),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, side: THREE.DoubleSide }),
-    );
-    cloth.position.set(1.2, 9.2, 0);
-    mesh.add(flag, cloth);
+    const mesh = makeFort(this.models, fort.radius);
     mesh.position.set(fort.x, 0, fort.y);
-    mesh.scale.setScalar(1.35);
     this.scene.add(mesh);
     this.forts.set(fort.id, { ...fort, fireAt: 0, captured: false, mesh });
   }
@@ -676,7 +690,8 @@ export class Game {
 
   private spawnNpc(npc: NpcProp): void {
     if (this.npcs.has(npc.id)) return;
-    const mesh = this.models.clone("boat");
+    const mesh = this.models.clone(npc.kind === "raider" ? "ship" : "boat");
+    if (npc.kind === "raider") tintShip(mesh, 0x7f1d1d);
     mesh.position.set(npc.x, 0, npc.y);
     this.scene.add(mesh);
     this.npcs.set(npc.id, { ...npc, maxHp: npc.hp, fireAt: 0, alive: true, mesh });
@@ -716,24 +731,40 @@ export class Game {
 
   private draw(): void {
     const now = performance.now();
-    this.ocean.position.set(this.player.x, 0, this.player.y);
-    this.camera.position.set(this.player.x, 92, this.player.y + 78);
-    this.camera.lookAt(this.player.x, 0, this.player.y);
+    const timeUniform = this.oceanMat.uniforms.uTime;
+    if (timeUniform) timeUniform.value = now / 1000;
+    const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk";
+    const short = Math.min(window.innerWidth, window.innerHeight) < 500;
+    const harborView = this.screen === "harbor" || this.screen === "sunk";
+    const view = harborView ? (short ? 176 : 214) : short ? 142 : 158;
+    this.applyView(view);
+    const camX = this.screen === "title" ? 38 : harborView ? (short ? -2 : -10) : scenic ? -6 : this.player.x;
+    const camY = this.screen === "title" ? 6 : harborView ? (short ? 124 : 102) : scenic ? 28 : this.player.y;
+    this.ocean.position.set(camX, 0, camY);
+    this.camera.position.set(camX - 6, scenic ? 58 : 74, camY + (scenic ? 68 : 58));
+    this.camera.lookAt(camX, 3, camY);
+    if (this.titleShip) this.titleShip.visible = this.screen === "title";
     if (this.playerMesh) {
       this.playerMesh.position.set(this.player.x, 0, this.player.y);
       this.playerMesh.rotation.y = -this.player.heading + Math.PI / 2;
       const flash = flashing(now, this.iframeUntil);
-      this.playerMesh.visible = !flash || Math.floor(now / 80) % 2 === 0;
+      this.playerMesh.visible = this.screen !== "title" && (!flash || Math.floor(now / 80) % 2 === 0);
+    }
+    for (const fort of this.forts.values()) {
+      const bar = fort.mesh.getObjectByName("hp-bar");
+      if (bar) bar.scale.x = Math.max(0.08, fort.hp / Math.max(1, fort.maxHp));
+      fort.mesh.visible = !fort.captured;
     }
     this.shieldRing.position.set(this.player.x, 0.3, this.player.y);
     this.shieldRing.visible = spawnShieldActive(now, this.shieldUntil) && this.screen === "sail";
+    if (scenic) this.stream();
     this.aimLine.position.set(
       this.player.x + Math.cos(this.aim) * 16,
       0.22,
       this.player.y + Math.sin(this.aim) * 16,
     );
-    this.aimLine.rotation.z = -this.aim;
     this.aimLine.visible = this.screen === "sail";
+    this.aimLine.rotation.set(-Math.PI / 2, 0, -this.aim);
     if (Math.hypot(this.player.vx, this.player.vy) > 4 && this.wakes.length < 18) {
       const wake = makeWake();
       wake.position.set(this.player.x - Math.cos(this.player.heading) * 8, 0.12, this.player.y - Math.sin(this.player.heading) * 8);

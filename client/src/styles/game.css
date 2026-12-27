@@ -125,7 +125,7 @@ html, body, #game-root {
 
 .screen { position: absolute; inset: 0; }
 .title-screen {
-  background: linear-gradient(#b9e7f5 0%, #7fd0e4 42%, #1189a8 42%, #0e6f8e 100%);
+  background: linear-gradient(180deg, rgba(185,231,245,0.88) 0%, rgba(127,208,228,0.42) 34%, rgba(17,137,168,0.08) 52%, rgba(14,111,142,0.04) 100%);
   display: flex; flex-direction: column; align-items: center; padding: 48px 20px 20px;
   overflow: auto;
 }
@@ -177,18 +177,23 @@ html, body, #game-root {
 .howto-card.gold .howto-icon { background: var(--gold); color: #3f2a05; }
 .howto-arrow { color: #64748b; }
 
-.harbor-screen, .map-screen, .sunk-screen {
+.harbor-screen, .sunk-screen {
+  background: linear-gradient(180deg, rgba(17,137,168,0.02) 0%, rgba(14,111,142,0.06) 26%, rgba(7,21,33,0.72) 40%, #071521 54%);
+  overflow: auto;
+  padding: 16px 16px 24px;
+}
+.map-screen {
   background: linear-gradient(#1189a8, #0b3a4d 38%, #071521);
   overflow: auto;
   padding: 16px 16px 24px;
 }
-.harbor-hero { position: relative; min-height: 180px; }
+.harbor-hero { position: relative; min-height: 196px; }
 .safe-badge {
   display: inline-block; background: rgba(15,23,42,0.78); color: #86efac;
   padding: 8px 12px; border-radius: 999px; font-weight: 800; font-size: 12px;
 }
 .harbor-gold { position: absolute; right: 0; top: 0; }
-.ship-card { margin-top: 88px; padding: 12px 14px; border-radius: 16px; }
+.ship-card { margin-top: 124px; padding: 12px 14px; border-radius: 16px; }
 .ship-card span { display: block; color: #94a3b8; font-size: 13px; }
 .cargo-banner {
   margin-top: 12px; border-radius: 18px; padding: 14px; display: flex; justify-content: space-between; align-items: center;
@@ -281,14 +286,32 @@ html, body, #game-root {
   .harbor-pill { top: 92px; }
   .fire-btn { width: 84px; height: 84px; }
   .stick-zone, .stick { width: 108px; height: 108px; }
-  .title-screen { padding: 12px 16px 10px; }
-  .title-screen h1 { font-size: 34px; margin: 6px 0; }
-  .emblem { width: 52px; height: 52px; font-size: 22px; }
-  .live-pill { margin-top: 8px; }
-  .play-now { height: 48px; font-size: 20px; margin-top: 8px; }
-  .auth-row { margin-top: 8px; }
-  .howto { margin-top: 8px; padding: 8px; }
+  .title-screen { padding: 8px 16px 8px; }
+  .title-screen h1 { font-size: 30px; margin: 4px 0; }
+  .emblem { width: 44px; height: 44px; font-size: 20px; border-width: 3px; }
+  .live-pill { margin-top: 6px; padding: 5px 10px; }
+  .play-now { height: 42px; font-size: 18px; margin-top: 6px; }
+  .auth-row { margin-top: 6px; }
+  .google-btn, .guest-btn { height: 38px; }
+  .howto { margin-top: 6px; padding: 6px 8px; }
+  .howto-icon { width: 32px; height: 32px; }
+  .howto-card span { font-size: 11px; }
   .chart { height: min(46vh, 220px); }
-  .harbor-hero { min-height: 90px; }
-  .ship-card { margin-top: 36px; }
+  .harbor-screen, .sunk-screen { padding: 8px 12px 10px; }
+  .harbor-hero { min-height: 64px; }
+  .safe-badge { padding: 5px 10px; font-size: 11px; }
+  .ship-card { margin-top: 6px; padding: 6px 10px; }
+  .ship-card span { font-size: 11px; }
+  .cargo-banner { margin-top: 6px; padding: 6px 10px; }
+  .cargo-banner b { font-size: 15px; }
+  .cargo-banner button { padding: 6px 10px; }
+  .yard-head { margin: 4px 2px 3px; font-size: 11px; }
+  .upgrade-grid { gap: 6px; }
+  .upgrade-card { padding: 6px 8px; border-radius: 12px; }
+  .upgrade-title { font-size: 12px; }
+  .upgrade-stats { margin: 2px 0; font-size: 12px; }
+  .stat-bar { height: 6px; margin-bottom: 4px; }
+  .upgrade-card button { padding: 5px; font-size: 12px; }
+  .sail-out { margin-top: 6px; padding: 7px; font-size: 14px; border-radius: 12px; }
+  .sail-out small { display: none; }
 }

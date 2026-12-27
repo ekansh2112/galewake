@@ -49,6 +49,8 @@ async function runViewport(browser, viewport, tag) {
 
   await page.waitForSelector("#title-screen", { timeout: 15000 });
   await page.waitForSelector("#play-now", { timeout: 5000 });
+  await page.waitForFunction(() => window.__galewakeReady, null, { timeout: 20000 });
+  await page.waitForTimeout(250);
   const title = await page.locator("#title-screen").innerText();
   if (!title.includes("GALEWAKE") || !title.includes("PLAY NOW")) {
     fail(`${tag}: title screen missing brand or Play`);
@@ -86,6 +88,7 @@ async function runViewport(browser, viewport, tag) {
 
   await page.keyboard.press("m");
   await page.waitForSelector("#sea-chart", { timeout: 5000 });
+  await page.waitForTimeout(250);
   await shot(page, `${tag}_map.png`);
   await page.click("#map-close");
   await page.waitForSelector("#sail-hud", { timeout: 5000 });
@@ -96,6 +99,7 @@ async function runViewport(browser, viewport, tag) {
   if (!dockReady.dockReady) fail(`${tag}: harbor ring not detected`);
   await page.keyboard.press("e");
   await page.waitForSelector("#harbor-sheet", { timeout: 5000 });
+  await page.waitForTimeout(280);
   const harbor = await page.locator("#harbor-sheet").innerText();
   if (!harbor.includes("SHIPYARD") || !harbor.includes("Hull Armor") || !harbor.includes("SAIL OUT")) {
     fail(`${tag}: shipyard sheet incomplete: ${harbor}`);

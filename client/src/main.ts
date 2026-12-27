@@ -30,6 +30,7 @@ gameRoot.append(canvas);
 let profile = loadProfile();
 const overlay = new Overlay(uiRoot, profile);
 let game: Game | null = null;
+let boot: Promise<Game> | null = null;
 
 function applyProfile(next: CaptainProfile): void {
   profile = next;
@@ -38,36 +39,40 @@ function applyProfile(next: CaptainProfile): void {
   game?.setProfile(next);
 }
 
-async function ensureGame(next: CaptainProfile): Promise<Game> {
-  applyProfile(next);
-  if (!game) {
-    game = new Game(canvas, next);
-    overlay.attach(game);
-    game.onBank = (amount, nextProfile) => {
-      applyProfile(nextProfile);
-      if (amount <= 0) return;
-      void harborBank(nextProfile, {
-        banked_gold: amount,
-        islands_charted: 0,
-        pvp_salvaged: game?.run.rivalsSunk ?? 0,
-        discoveries: [],
-        waypoint_passes: [],
-      }).then((synced) => applyProfile({ ...synced, bankedGold: Math.max(synced.bankedGold, nextProfile.bankedGold) }));
-    };
-    game.onSink = (lost, nextProfile) => {
-      applyProfile(nextProfile);
-      void harborSink(nextProfile, {
-        lost_gold: lost,
-        islands_charted: 0,
-        pvp_salvaged: 0,
-      }).then((synced) => applyProfile({ ...synced, bankedGold: nextProfile.bankedGold }));
-    };
-    await game.start();
-    bindDebug(game);
-  } else {
-    game.setProfile(next);
+async function ensureGame(next: CaptainProfile, persist = true): Promise<Game> {
+  if (persist) applyProfile(next);
+  if (!boot) {
+    boot = (async () => {
+      game = new Game(canvas, next);
+      overlay.attach(game);
+      game.onBank = (amount, nextProfile) => {
+        applyProfile(nextProfile);
+        if (amount <= 0) return;
+        void harborBank(nextProfile, {
+          banked_gold: amount,
+          islands_charted: 0,
+          pvp_salvaged: game?.run.rivalsSunk ?? 0,
+          discoveries: [],
+          waypoint_passes: [],
+        }).then((synced) => applyProfile({ ...synced, bankedGold: Math.max(synced.bankedGold, nextProfile.bankedGold) }));
+      };
+      game.onSink = (lost, nextProfile) => {
+        applyProfile(nextProfile);
+        void harborSink(nextProfile, {
+          lost_gold: lost,
+          islands_charted: 0,
+          pvp_salvaged: 0,
+        }).then((synced) => applyProfile({ ...synced, bankedGold: nextProfile.bankedGold }));
+      };
+      await game.start();
+      game.showTitle();
+      bindDebug(game);
+      return game;
+    })();
   }
-  return game;
+  const current = await boot;
+  current.setProfile(next);
+  return current;
 }
 
 async function startVoyage(kind: "guest" | "google"): Promise<void> {
@@ -114,7 +119,7 @@ async function syncCaptain(handle: string, current: CaptainProfile): Promise<voi
   let next = await syncGuest(handle, current);
   next = await refreshWorld(next);
   applyProfile(next);
-  overlay.setLive(harbor.world?.live_sailors ?? seaLink.live ?? 142);
+  overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
   if (harbor.awake) seaLink.connect(next.handle);
 }
 
@@ -146,15 +151,15 @@ window.addEventListener("galewake:upgrade", (event) => {
 });
 
 void refreshWorld(createProfile("sailor")).then(() => {
-  overlay.setLive(harbor.world?.live_sailors || 142);
+  overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
 });
 
 startHarborWatch(() => {
-  overlay.setLive(harbor.world?.live_sailors || 142);
+  overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
   if (profile?.handle) void syncCaptain(profile.handle, profile);
   else {
     void refreshWorld(createProfile("sailor")).then(() => {
-      overlay.setLive(harbor.world?.live_sailors || 142);
+      overlay.setLive(harbor.world?.live_sailors || seaLink.live || 142);
     });
   }
 });
@@ -198,3 +203,4 @@ declare global {
 }
 
 window.__galewakeReady = false;
+void ensureGame(profile ?? createProfile("sailor"), false);
