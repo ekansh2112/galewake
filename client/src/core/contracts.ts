@@ -102,10 +102,17 @@ export function contractBriefing(contract: ContractDef): string {
   return `${contract.icon} ${contract.title}: ${contract.objective} → ${contract.howTo} → ${contract.reward} g`;
 }
 
-export function contractObjective(progress: ContractProgress | null, x: number, y: number): string {
+export function contractObjective(
+  progress: ContractProgress | null,
+  x: number,
+  y: number,
+  goal?: { x: number; y: number },
+): string {
   if (!progress) return "⚓ Choose a contract at Safe Harbor";
   if (progress.complete) return `✅ ${progress.contract.title} complete · Push Deeper or Sail to Bank`;
-  const dist = Math.round(Math.hypot(progress.contract.x - x, progress.contract.y - y));
+  const tx = goal?.x ?? progress.contract.x;
+  const ty = goal?.y ?? progress.contract.y;
+  const dist = Math.round(Math.hypot(tx - x, ty - y));
   if (progress.contract.kind === "salvage") {
     return `${progress.contract.icon} Salvage ${progress.progress}/${progress.contract.needed} · ${dist}m`;
   }

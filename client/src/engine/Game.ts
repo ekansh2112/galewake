@@ -2246,9 +2246,19 @@ export class Game {
       muted: audio.isMuted(),
       paused: this.paused,
       usingTouch: this.usingTouch,
-      objective: contractObjective(this.contract, this.player.x, this.player.y),
+      objective: contractObjective(
+        this.contract,
+        this.player.x,
+        this.player.y,
+        this.contract && !this.contract.complete ? this.contractGoal() : undefined,
+      ),
       fortName: this.contract?.contract.targetName ?? "Open Sea",
-      fortDist: this.contract ? Math.hypot(this.contract.contract.x - this.player.x, this.contract.contract.y - this.player.y) : 0,
+      fortDist: this.contract
+        ? Math.hypot(
+            (this.contract.complete ? this.contract.contract.x : this.contractGoal().x) - this.player.x,
+            (this.contract.complete ? this.contract.contract.y : this.contractGoal().y) - this.player.y,
+          )
+        : 0,
       x: this.player.x,
       y: this.player.y,
       heading: this.player.heading,

@@ -651,6 +651,7 @@ test.describe("behavioral playtest", () => {
     expect(nearestRelic).toBeTruthy();
     const beaconDist = Math.round(Math.hypot(nearestRelic!.x - salvageStart.x, nearestRelic!.y - salvageStart.y));
     await expect(page.locator("#contract-beacon span")).toContainText(`${beaconDist}m`);
+    await expect(page.locator("#objective")).toContainText(`${beaconDist}m`);
     await page.evaluate(({ x, y }) => window.__galewake!.teleport(x, y), { x: relic!.x + 28, y: relic!.y + 18 });
     await page.waitForTimeout(350);
     await shot(page, "c1_desktop_relic_salvage.png");
