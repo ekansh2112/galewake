@@ -507,7 +507,7 @@ export function makeOceanMaterial(): THREE.ShaderMaterial {
         col *= 1.0 - cloud * 0.16;
         float crest = smoothstep(0.78, 0.96, waveA * 0.5 + 0.5) * 0.07 * uChop;
         col = mix(col, uFoam, crest);
-        col += vec3(0.18, 0.07, 0.02) * uWarmth * (0.18 + facet * 0.12);
+        col += vec3(0.16, 0.06, 0.02) * uWarmth * (0.16 + facet * 0.1);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }
@@ -547,9 +547,10 @@ export function makeVolcano(): THREE.Group {
   shelfC.position.set(-4, 8, -12);
   const crater = new THREE.Mesh(
     new THREE.CylinderGeometry(6.4, 8.6, 3.2, 8),
-    new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xf97316, emissiveIntensity: 1.45 }),
   );
   crater.position.y = 32.4;
+  crater.scale.setScalar(1.25);
   const lavaA = new THREE.Mesh(
     new THREE.BoxGeometry(1.4, 14, 0.7),
     new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xf97316, emissiveIntensity: 1.1 }),
@@ -572,25 +573,25 @@ export function makeVolcano(): THREE.Group {
 
 export function makeWreckRibs(): THREE.Group {
   const group = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(28, 5.4, 9.2), mat(0x5b3a22, 0.84));
-  hull.position.set(0, 2.2, 0);
-  hull.rotation.z = 0.28;
-  hull.rotation.y = 0.18;
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(34, 1.6, 3.2), mat(0x5b3a22, 0.84));
+  hull.position.set(0, 0.7, 0);
+  hull.rotation.z = 0.34;
+  hull.rotation.y = 0.22;
   hull.castShadow = true;
-  const keel = new THREE.Mesh(new THREE.BoxGeometry(26, 1.2, 2.2), mat(0x3f2a1c, 0.88));
-  keel.position.set(0.4, 0.6, 0);
-  keel.rotation.z = 0.28;
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(32, 1.2, 2.2), mat(0x3f2a1c, 0.88));
+  keel.position.set(0.4, 0.4, 0);
+  keel.rotation.z = 0.34;
   group.add(hull, keel);
-  for (let i = 0; i < 7; i += 1) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(6.4 - i * 0.28, 0.38, 5, 12, Math.PI), mat(0x6b4a2b, 0.8));
+  for (let i = 0; i < 9; i += 1) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(9.2 - i * 0.28, 0.48, 6, 16, Math.PI), mat(0xd6b27a, 0.68));
     rib.rotation.z = Math.PI;
-    rib.rotation.y = 0.18;
-    rib.position.set(i * 3.6 - 11, 3.1, 0.4);
+    rib.rotation.y = 0.22;
+    rib.position.set(i * 3.5 - 14, 5.6, 0.4);
     group.add(rib);
   }
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 18, 6), mat(0x5b3a22, 0.8));
-  mast.position.set(2, 8, 1);
-  mast.rotation.z = 0.62;
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.64, 24, 6), mat(0x5b3a22, 0.8));
+  mast.position.set(2, 11, 1);
+  mast.rotation.z = 0.72;
   const sail = new THREE.Mesh(
     new THREE.PlaneGeometry(7.4, 5.2),
     new THREE.MeshStandardMaterial({ color: 0xd6d3c9, side: THREE.DoubleSide, transparent: true, opacity: 0.72, flatShading: true }),
@@ -771,8 +772,8 @@ export function makeMortarTarget(): THREE.Mesh {
 
 export function makeCurrentRibbon(length: number): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(6, length),
-    new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.PlaneGeometry(14, length),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false }),
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.18;
@@ -822,11 +823,17 @@ export function makeBird(): THREE.Group {
 
 export function makeRelicRing(): THREE.Mesh {
   const mesh = new THREE.Mesh(
-    new THREE.RingGeometry(8, 11.5, 28),
-    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.RingGeometry(13, 17.5, 36),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false }),
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.22;
+  const outer = new THREE.Mesh(
+    new THREE.RingGeometry(20, 22.4, 36),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  outer.rotation.x = -Math.PI / 2;
+  mesh.add(outer);
   return mesh;
 }
 

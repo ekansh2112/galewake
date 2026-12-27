@@ -644,12 +644,14 @@ test.describe("behavioral playtest", () => {
     await expect(page.locator("#salvage-pill")).toContainText("0/3");
     const relic = (await page.evaluate(() => window.__galewake!.getState())).relics.find((item) => item.id === "relic:wreck-1");
     expect(relic).toBeTruthy();
+    await page.evaluate(({ x, y }) => window.__galewake!.teleport(x, y), { x: relic!.x + 28, y: relic!.y + 18 });
+    await page.waitForTimeout(350);
+    await shot(page, "c1_desktop_relic_salvage.png");
     await page.evaluate(({ x, y }) => window.__galewake!.teleport(x, y), { x: relic!.x, y: relic!.y });
-    await page.waitForTimeout(1700);
+    await page.waitForFunction(() => (window.__galewake!.getState().contract?.progress ?? 0) >= 1, null, { timeout: 6000 });
     const salvage = await page.evaluate(() => window.__galewake!.getState());
     expect(salvage.contract?.progress ?? 0).toBeGreaterThanOrEqual(1);
     await expect(page.locator("#salvage-pill")).toContainText("1/3");
-    await shot(page, "c1_desktop_relic_salvage.png");
     expect(errors, errors.join(" | ")).toEqual([]);
     await page.context().close();
   });

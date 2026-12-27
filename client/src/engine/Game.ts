@@ -460,7 +460,7 @@ export class Game {
 
   setProfile(profile: CaptainProfile): void {
     this.profile = profile;
-    this.run.maxHull = createRun(profile.upgrades, profile.shipClass ?? "sloop").maxHull;
+    this.run.maxHull = this.voyageMaxHull();
     this.run.hull = Math.min(this.run.hull, this.run.maxHull);
     this.refreshShipLook();
   }
@@ -647,7 +647,7 @@ export class Game {
     const result = unlockShip(id, this.profile.bankedGold, unlocked);
     if (!result) return false;
     this.profile = { ...this.profile, bankedGold: result.bankedGold, unlockedShips: result.unlocked, shipClass: id };
-    this.run.maxHull = createRun(this.profile.upgrades, id).maxHull;
+    this.run.maxHull = this.voyageMaxHull();
     this.run.hull = Math.min(this.run.maxHull, this.run.hull + shipClassById(id).hearts);
     this.refreshShipLook();
     this.onBank?.(0, this.profile, this.bankStats(0));
@@ -659,7 +659,7 @@ export class Game {
     const unlocked = this.profile.unlockedShips ?? ["sloop"];
     if (!unlocked.includes(id)) return false;
     this.profile = { ...this.profile, shipClass: id };
-    this.run.maxHull = createRun(this.profile.upgrades, id).maxHull;
+    this.run.maxHull = this.voyageMaxHull();
     this.run.hull = Math.min(this.run.hull, this.run.maxHull);
     this.refreshShipLook();
     this.onBank?.(0, this.profile, this.bankStats(0));
@@ -953,13 +953,29 @@ export class Game {
     }
     const volcano = makeVolcano();
     volcano.position.set(640, 0, -640);
+    volcano.scale.setScalar(1.55);
     this.scene.add(volcano);
     this.scenery.push(volcano);
     const wreck = makeWreckRibs();
     wreck.position.set(-640, 0, -640);
-    wreck.scale.set(1.35, 1.35, 1.35);
+    wreck.scale.set(2.05, 2.05, 2.05);
     this.scene.add(wreck);
     this.scenery.push(wreck);
+    for (const [x, z, rot] of [
+      [-618, -658, 0.5],
+      [-662, -622, -0.8],
+      [-628, -612, 1.2],
+      [-670, -668, 0.2],
+    ] as const) {
+      const plank = new THREE.Mesh(
+        new THREE.BoxGeometry(12, 0.45, 1.8),
+        new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.82 }),
+      );
+      plank.position.set(x, 0.28, z);
+      plank.rotation.y = rot;
+      this.scene.add(plank);
+      this.scenery.push(plank);
+    }
     const whirl = makeWhirlpool();
     whirl.position.set(WHIRLPOOL_X, 0, WHIRLPOOL_Y);
     this.scene.add(whirl);
@@ -1030,9 +1046,10 @@ export class Game {
     banner.position.set(652, 0, 592);
     this.scene.add(banner);
     this.scenery.push(banner);
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 18; i += 1) {
       const ember = makeEmber();
-      ember.position.set(640 + (i % 5) * 2 - 4, 34 + i, -640);
+      ember.position.set(640 + (i % 6) * 2.4 - 6, 38 + i, -640);
+      ember.scale.setScalar(1.35);
       this.scene.add(ember);
       this.embers.push(ember);
     }
@@ -1304,7 +1321,7 @@ export class Game {
       const ang = Math.atan2(npc.y - this.player.y, npc.x - this.player.x);
       npc.x += Math.cos(ang) * push;
       npc.y += Math.sin(ang) * push;
-      this.damageNpc(npc, GALE_DAMAGE, now);
+      this.damageNpc(npc, GALE_DAMAGE, now, false);
     }
     this.shots = this.shots.filter((shot) => {
       if (!shot.enemy) return true;
@@ -1598,12 +1615,12 @@ export class Game {
     this.finishConquer(fort);
   }
 
-  private damageNpc(npc: LiveNpc, damage: number, now: number): void {
+  private damageNpc(npc: LiveNpc, damage: number, now: number, chargeGale = true): void {
     const hit = applyCannonHit(npc.hp, damage);
     npc.hp = hit.hp;
     npc.flashUntil = now + 140;
     if (hasPerk(this.perks, "chain_shot")) npc.slowUntil = now + 1800;
-    this.galeCharge = addGaleCharge(this.galeCharge);
+    if (chargeGale) this.galeCharge = addGaleCharge(this.galeCharge);
     this.floater(`-${hit.removed}`, npc.x, npc.y, "#fff7d6");
     this.punch(70, 0.32);
     this.burstBits(npc.x, npc.y, 5, "wood");
@@ -1675,6 +1692,10 @@ export class Game {
     this.openPerkDraft();
   }
 
+  private voyageMaxHull(): number {
+    return createRun(this.profile.upgrades, this.profile.shipClass ?? "sloop").maxHull + (hasPerk(this.perks, "emergency_patch") ? 1 : 0);
+  }
+
   private completeContract(progress: ContractProgress): void {
     this.contract = progress;
     const gold = applyGoldMultiplier(Math.round(progress.contract.reward * this.chainMult), this.elapsed());
@@ -1739,7 +1760,7 @@ export class Game {
           const mat = item.ring.material as THREE.MeshBasicMaterial;
           mat.opacity = 0.45 + Math.sin(performance.now() / 180) * 0.3;
         }
-        if (dist <= 16) item.salvageMs += dt * 1000;
+        if (dist <= 20) item.salvageMs += dt * 1000;
         else item.salvageMs = Math.max(0, item.salvageMs - dt * 400);
         if (item.salvageMs < 1500) continue;
       } else {
@@ -1851,11 +1872,15 @@ export class Game {
         const part = child as THREE.Mesh;
         if (part.isMesh && !Array.isArray(part.material) && "color" in part.material) {
           (part.material as THREE.MeshStandardMaterial).color.set("#22d3ee");
-          if ("emissive" in part.material) (part.material as THREE.MeshStandardMaterial).emissive.set("#0891b2");
+          if ("emissive" in part.material) {
+            (part.material as THREE.MeshStandardMaterial).emissive.set("#06b6d4");
+            (part.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.85;
+          }
         }
       });
     }
     mesh.position.set(drop.x, 0, drop.y);
+    if (drop.kind === "relic") mesh.scale.setScalar(1.55);
     this.scene.add(mesh);
     let ring: THREE.Mesh | undefined;
     if (drop.kind === "relic") {
@@ -1971,7 +1996,7 @@ export class Game {
     if (shallow) shallow.value.set(shallowHex);
     if (deep) deep.value.set(deepHex);
     const warmth = this.oceanMat.uniforms.uWarmth;
-    if (warmth) warmth.value = region.id === "ember_caldera" && tod.phase !== "night" ? 0.55 : 0;
+    if (warmth) warmth.value = region.id === "ember_caldera" && tod.phase !== "night" ? 0.22 : 0;
     this.hemi.intensity = tod.light;
     this.renderer.setClearColor(new THREE.Color(skyHex), 1);
     const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
@@ -2370,8 +2395,8 @@ export class Game {
     }
     for (let i = 0; i < this.embers.length; i += 1) {
       const ember = this.embers[i]!;
-      ember.position.y = 34 + ((t * 6 + i * 1.7) % 16);
-      ember.position.x = 640 + Math.sin(t + i) * 4;
+      ember.position.y = 42 + ((t * 7 + i * 1.7) % 22);
+      ember.position.x = 640 + Math.sin(t + i) * 6;
     }
     for (const ribbon of this.currents) {
       const mat = ribbon.material as THREE.MeshBasicMaterial;
