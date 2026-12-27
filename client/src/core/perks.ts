@@ -36,6 +36,15 @@ export function hasPerk(perks: RunPerks, id: PerkId): boolean {
   return perks.owned.includes(id);
 }
 
+export function perkById(id: PerkId): PerkDef {
+  return PERK_POOL.find((perk) => perk.id === id) ?? PERK_POOL[0]!;
+}
+
+export function perkPillLabel(id: PerkId): string {
+  const perk = perkById(id);
+  return `${perk.icon} ${perk.name}`;
+}
+
 export function draftPerks(owned: PerkId[], rng: () => number = Math.random): PerkDef[] {
   const pool = PERK_POOL.filter((perk) => !owned.includes(perk.id));
   const source = pool.length >= 3 ? pool : PERK_POOL;

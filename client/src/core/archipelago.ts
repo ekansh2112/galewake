@@ -1,4 +1,5 @@
 import { WORLD_HALF } from "./constants";
+import { WIND_STREAMS, type WindStream } from "./wind";
 import type { FortStars, IslandProp, Vec2 } from "./types";
 
 export type RegionId =
@@ -94,6 +95,7 @@ export interface ArchipelagoWorld {
   loot: LootBlueprint[];
   landmarks: LandmarkDef[];
   currents: CurrentRibbon[];
+  windStreams: WindStream[];
   mines: MineBlueprint[];
   mortars: { id: string; x: number; y: number }[];
 }
@@ -324,7 +326,7 @@ export function buildArchipelago(_seed = 0): ArchipelagoWorld {
     { id: "mortar:2", x: 760, y: -620 },
   ];
 
-  return { islands, forts, npcs, relics, loot, landmarks, currents, mines, mortars };
+  return { islands, forts, npcs, relics, loot, landmarks, currents, windStreams: WIND_STREAMS, mines, mortars };
 }
 
 export function fortPayout(stars: FortStars): number {

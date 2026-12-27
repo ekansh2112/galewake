@@ -40,6 +40,7 @@ class SeaShard:
                 "zone": 1,
                 "emote": "",
                 "pennant": False,
+                "pvp": False,
                 "updated": time.time(),
             }
         if previous is not None and previous is not websocket:
@@ -70,6 +71,8 @@ class SeaShard:
                     "gold": int(payload.get("gold", sailor["gold"])),
                     "zone": int(payload.get("zone", sailor["zone"])),
                     "pennant": bool(payload.get("pennant", sailor["pennant"])),
+                    "pvp": bool(payload.get("pvp", sailor.get("pvp", False))),
+                    "emote": str(payload.get("emote", sailor.get("emote", "")))[:24],
                     "updated": time.time(),
                 }
             )

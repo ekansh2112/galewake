@@ -14,6 +14,7 @@ export interface LiveSailor {
   zone: number;
   emote: string;
   pennant: boolean;
+  pvp?: boolean;
 }
 
 export interface SeaEvent {
