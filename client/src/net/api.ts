@@ -25,13 +25,17 @@ export interface WorldCurrent {
 }
 
 function apiBase(): string {
-  return (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "https://galewake-api.onrender.com";
+  const explicit = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "");
+  if (explicit) return explicit;
+  if (typeof location !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return "";
+  return "https://galewake-api.onrender.com";
 }
 
 export function wsBase(): string {
   const explicit = import.meta.env.VITE_WS_URL as string | undefined;
   if (explicit) return explicit.replace(/\/$/, "");
-  return apiBase().replace(/^http/, "ws");
+  const base = apiBase();
+  return base ? base.replace(/^http/, "ws") : "";
 }
 
 export function loadToken(): string | null {
@@ -57,8 +61,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function pingHealth(): Promise<boolean> {
+  const base = apiBase();
+  if (!base) return false;
   try {
-    const response = await fetch(`${apiBase()}/health`, { method: "GET" });
+    const response = await fetch(`${base}/health`, { method: "GET" });
     return response.ok;
   } catch {
     return false;

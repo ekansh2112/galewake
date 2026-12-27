@@ -16,10 +16,10 @@ describe("upgrade math", () => {
     expect(hullStats(3).maxHull).toBe(6);
     expect(cannonStats(2).damage).toBe(24);
     expect(cannonStats(3).damage).toBe(32);
-    expect(sailStats(1).knots).toBe(14);
-    expect(sailStats(2).knots).toBe(17);
-    expect(magnetStats(1).range).toBe(60);
-    expect(magnetStats(2).range).toBe(95);
+    expect(sailStats(1).knots).toBe(22);
+    expect(sailStats(2).knots).toBe(25);
+    expect(magnetStats(1).range).toBeCloseTo(4.0);
+    expect(magnetStats(2).range).toBeCloseTo(5.0);
     expect(upgradePreview("plating", 2).fromLabel).toBe("5 ♥");
     expect(upgradePreview("plating", 2).toLabel).toBe("6 ♥");
   });

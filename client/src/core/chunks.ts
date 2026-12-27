@@ -1,29 +1,22 @@
+import { biomeAt, silhouetteFor, type BiomeId } from "./biomes";
 import { CHUNK_SIZE, HARBOR_RADIUS, KNOT_TO_SPEED, SPAWN_OFFSET } from "./constants";
 import { mixSeed, mulberry32, randRange } from "./rng";
 import { sailStats } from "./upgrades";
 import type { ChunkData, FortProp, FortStars, IslandProp, LootProp, NpcProp, Vec2 } from "./types";
 
-const FORT_NAMES = [
-  "Redwake Fort",
-  "Iron Bastion",
-  "Skullhaven Keep",
-  "Crow's Nest Citadel",
-  "Blackflag Redoubt",
-  "Saltpeter Hold",
-  "Tidebreaker Fort",
-  "Gullcry Battery",
-];
+const FORT_NAMES: Record<BiomeId, string[]> = {
+  sunlit_shoals: ["Sandy Watch", "Gullcry Battery", "Shoal Lookout", "Lantern Redoubt"],
+  redwake_archipelago: ["Redwake Fort", "Tidebreaker Fort", "Skullhaven Keep", "Saltpeter Hold"],
+  emerald_atolls: ["Lagoon Battery", "Pinecrest Keep", "Cove Watch", "Atoll Redoubt"],
+  iron_bastion: ["Iron Bastion", "Crow's Nest Citadel", "Blackflag Redoubt", "Dreadnought Hold"],
+};
 
-const ISLE_NAMES = [
-  "Sunken Reef",
-  "Pearlwake Cay",
-  "Tideglass Atoll",
-  "Gullsong Isle",
-  "Amberdrift",
-  "Saltbloom",
-  "Kingfisher Cay",
-  "Moonfoam Atoll",
-];
+const ISLE_NAMES: Record<BiomeId, string[]> = {
+  sunlit_shoals: ["Pearlwake Cay", "Tideglass Sandbar", "Gullsong Shoal", "Amberdrift"],
+  redwake_archipelago: ["Stackwater Isle", "Redwake Cay", "Archrock", "Keelgrave"],
+  emerald_atolls: ["Moonfoam Atoll", "Kingfisher Cay", "Lagoonlace", "Pinewake"],
+  iron_bastion: ["Ironwake Isle", "Bastion Rock", "Citadel Cay", "Stormkeel"],
+};
 
 export function chunkCoord(value: number): number {
   return Math.floor(value / CHUNK_SIZE);
@@ -41,10 +34,8 @@ function inHarborSafeZone(x: number, y: number, pad = 36): boolean {
   return Math.hypot(x, y) < HARBOR_RADIUS + pad;
 }
 
-function starsFor(rng: () => number, dist: number): FortStars {
-  if (dist > 900 && rng() > 0.45) return 3;
-  if (dist > 380 && rng() > 0.4) return 2;
-  return 1;
+function starsFor(dist: number): FortStars {
+  return biomeAt(dist, 0).stars;
 }
 
 function vaultFor(stars: FortStars): number {
@@ -56,7 +47,7 @@ function vaultFor(stars: FortStars): number {
 export function starterFort(seed: number): FortProp {
   const rng = mulberry32(mixSeed(seed, 0xa11ce));
   const ang = rng() * Math.PI * 2;
-  const rad = SPAWN_OFFSET + 142;
+  const rad = 318;
   return {
     id: "fort:starter",
     name: "Redwake Fort",
@@ -79,6 +70,14 @@ export function spawnPoint(seed: number): Vec2 {
   };
 }
 
+function islandRadius(biome: BiomeId, silhouette: IslandProp["silhouette"], rng: () => number): number {
+  if (silhouette === "sandbar") return 10 + rng() * 5;
+  if (silhouette === "ring" || silhouette === "crescent") return 18 + rng() * 8;
+  if (silhouette === "citadel") return 20 + rng() * 6;
+  if (biome === "iron_bastion") return 17 + rng() * 7;
+  return 14 + rng() * 8;
+}
+
 export function generateChunk(seed: number, cx: number, cy: number): ChunkData {
   const rng = mulberry32(mixSeed(seed, hashChunk(cx, cy)));
   const originX = cx * CHUNK_SIZE;
@@ -97,16 +96,18 @@ export function generateChunk(seed: number, cx: number, cy: number): ChunkData {
     x: originX + CHUNK_SIZE * 0.5 + randRange(rng, -18, 18),
     y: originY + CHUNK_SIZE * 0.5 + randRange(rng, -18, 18),
   };
+  const centerBiome = biomeAt(center.x, center.y);
   if (!inHarborSafeZone(center.x, center.y, 18)) {
     loot.push({
       id: `loot:${cx}:${cy}:core`,
       x: center.x,
       y: center.y,
-      gold: 18 + Math.floor(rng() * 16),
+      gold: centerBiome.id === "iron_bastion" ? 48 + Math.floor(rng() * 28) : 18 + Math.floor(rng() * 16),
       kind: rng() < 0.5 ? "barrel" : "crate",
     });
   }
-  for (let i = 0; i < 2; i += 1) {
+  const extraLoot = centerBiome.id === "emerald_atolls" || centerBiome.id === "redwake_archipelago" ? 3 : 2;
+  for (let i = 0; i < extraLoot; i += 1) {
     const p = place(16);
     if (inHarborSafeZone(p.x, p.y, 18)) continue;
     loot.push({
@@ -118,33 +119,41 @@ export function generateChunk(seed: number, cx: number, cy: number): ChunkData {
     });
   }
 
-  if (rng() < 0.42) {
+  const isleChance =
+    centerBiome.id === "sunlit_shoals" ? 0.5 : centerBiome.id === "emerald_atolls" ? 0.62 : 0.46;
+  if (rng() < isleChance) {
     const p = place(28);
     if (!inHarborSafeZone(p.x, p.y, 50)) {
-      const reef = rng() < 0.38;
+      const biome = biomeAt(p.x, p.y);
+      const silhouette = silhouetteFor(biome.id, rng());
+      const reef = silhouette === "sandbar" || silhouette === "stack";
       islands.push({
         id: `isle:${cx}:${cy}`,
-        name: ISLE_NAMES[Math.floor(rng() * ISLE_NAMES.length)] ?? "Sunken Reef",
+        name: ISLE_NAMES[biome.id][Math.floor(rng() * ISLE_NAMES[biome.id].length)] ?? "Sunken Reef",
         x: p.x,
         y: p.y,
-        radius: reef ? 11 + rng() * 5 : 16 + rng() * 8,
+        radius: islandRadius(biome.id, silhouette, rng),
         kind: reef ? "reef" : "isle",
+        biome: biome.id,
+        silhouette,
+        hillScale: 0.72 + rng() * 0.7,
       });
     }
   }
 
-  const fortRoll = (hashChunk(cx, cy) >>> 0) % 6;
+  const fortRoll = (hashChunk(cx, cy) >>> 0) % (centerBiome.id === "sunlit_shoals" ? 7 : 5);
   if (fortRoll === 0) {
     const p = place(34);
     const dist = Math.hypot(p.x, p.y);
     if (dist > 150) {
-      const stars = starsFor(rng, dist);
+      const biome = biomeAt(p.x, p.y);
+      const stars = starsFor(dist);
       forts.push({
         id: `fort:${cx}:${cy}`,
-        name: FORT_NAMES[Math.floor(rng() * FORT_NAMES.length)] ?? "Raid Fort",
+        name: FORT_NAMES[biome.id][Math.floor(rng() * FORT_NAMES[biome.id].length)] ?? "Raid Fort",
         x: p.x,
         y: p.y,
-        radius: 26 + stars * 2,
+        radius: 24 + stars * 3,
         stars,
         vaultGold: vaultFor(stars),
         hp: 4 + stars * 2,
@@ -153,18 +162,20 @@ export function generateChunk(seed: number, cx: number, cy: number): ChunkData {
     }
   }
 
-  if (rng() < 0.55) {
+  const npcChance =
+    centerBiome.id === "sunlit_shoals" ? 0.28 : centerBiome.id === "iron_bastion" ? 0.7 : 0.58;
+  if (rng() < npcChance) {
     const p = place(20);
     if (!inHarborSafeZone(p.x, p.y, 40)) {
-      const raider = rng() < 0.62;
+      const biome = biomeAt(p.x, p.y);
       npcs.push({
         id: `npc:${cx}:${cy}`,
-        kind: raider ? "raider" : "merchant",
+        kind: "raider",
         x: p.x,
         y: p.y,
         heading: rng() * Math.PI * 2,
-        hp: raider ? 3 : 2,
-        gold: raider ? 40 + Math.floor(rng() * 50) : 18,
+        hp: biome.id === "iron_bastion" ? 5 : biome.id === "emerald_atolls" ? 2 : 3,
+        gold: biome.id === "iron_bastion" ? 90 + Math.floor(rng() * 40) : 40 + Math.floor(rng() * 50),
       });
     }
   }
@@ -238,4 +249,8 @@ export function densityHolds(seed: number, samples: Vec2[], sailLevel = 1): bool
 
 export function worldHasNoBounds(): boolean {
   return true;
+}
+
+export function chunkHasEmptyRowboat(chunk: ChunkData): boolean {
+  return chunk.npcs.some((npc) => npc.kind !== "raider");
 }

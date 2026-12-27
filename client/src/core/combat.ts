@@ -1,4 +1,5 @@
 import { DASH_COOLDOWN_MS } from "./constants";
+import { magnetPull as lootMagnetPull } from "./loot";
 import type { Vec2 } from "./types";
 
 export function wrapAngle(angle: number): number {
@@ -30,12 +31,7 @@ export function dashCooldownRatio(now: number, readyAt: number, cooldown = DASH_
 }
 
 export function magnetPull(coin: Vec2, ship: Vec2, dt: number, radius: number): Vec2 {
-  const dx = ship.x - coin.x;
-  const dy = ship.y - coin.y;
-  const dist = Math.hypot(dx, dy) || 1;
-  if (dist > radius) return coin;
-  const pull = Math.min(1, (420 * dt) / dist);
-  return { x: coin.x + dx * pull, y: coin.y + dy * pull };
+  return lootMagnetPull(coin, ship, dt, radius);
 }
 
 export function applyHeartHit(hull: number, amount = 1): { hull: number; lostHeart: boolean; sunk: boolean } {
@@ -45,4 +41,10 @@ export function applyHeartHit(hull: number, amount = 1): { hull: number; lostHea
 
 export function fortLabel(name: string, meters: number): string {
   return `⚔️ ${name}  ${Math.round(meters)}m`;
+}
+
+export function streakMultiplier(streak: number): number {
+  if (streak >= 3) return 3;
+  if (streak >= 2) return 2;
+  return 1;
 }

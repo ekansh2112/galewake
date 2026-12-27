@@ -1,4 +1,5 @@
 import { loadToken, wsBase } from "./api";
+import { roomFromSearch, shardForRoom } from "../core/rooms";
 
 export interface LiveSailor {
   id: string;
@@ -30,21 +31,42 @@ export class SeaLink {
   sailors: LiveSailor[] = [];
   live = 0;
   connected = false;
+  connecting = false;
   events: SeaEvent[] = [];
+  room = roomFromSearch(typeof location === "undefined" ? "" : location.search);
+  handle = "";
+  private retryTimer = 0;
 
-  connect(handle: string): void {
+  statusLabel(): string {
+    if (this.connected) return "Connected to Live Sea";
+    if (this.connecting) return "Reconnecting / Offline Practice";
+    return "Reconnecting / Offline Practice";
+  }
+
+  connect(handle: string, room = this.room): void {
+    this.handle = handle;
+    this.room = room;
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    this.close();
+    this.close(false);
+    this.connecting = true;
+    const base = wsBase();
+    if (!base) {
+      this.connecting = false;
+      return;
+    }
     try {
-      this.socket = new WebSocket(`${wsBase()}/ws/sea/default`);
+      this.socket = new WebSocket(`${base}/ws/sea/${shardForRoom(this.room)}`);
     } catch {
+      this.connecting = false;
+      this.scheduleRetry();
       return;
     }
     this.socket.addEventListener("open", () => {
       this.connected = true;
-      this.socket?.send(JSON.stringify({ type: "hello", token: loadToken(), handle }));
+      this.connecting = false;
+      this.socket?.send(JSON.stringify({ type: "hello", token: loadToken(), handle, room: this.room }));
     });
     this.socket.addEventListener("message", (event) => {
       const data = JSON.parse(String(event.data)) as SeaEvent & { players?: LiveSailor[]; live?: number };
@@ -57,7 +79,18 @@ export class SeaLink {
     });
     this.socket.addEventListener("close", () => {
       this.connected = false;
+      this.connecting = false;
+      this.scheduleRetry();
     });
+    this.socket.addEventListener("error", () => {
+      this.connected = false;
+    });
+  }
+
+  setRoom(room: string): void {
+    this.room = room;
+    this.close(false);
+    if (this.handle) this.connect(this.handle, room);
   }
 
   takeEvents(): SeaEvent[] {
@@ -78,9 +111,23 @@ export class SeaLink {
     }
   }
 
-  close(): void {
+  close(clearRetry = true): void {
+    if (clearRetry && this.retryTimer) {
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = 0;
+    }
     this.socket?.close();
     this.socket = null;
     this.connected = false;
+    this.connecting = false;
+  }
+
+  private scheduleRetry(): void {
+    if (this.retryTimer || !this.handle) return;
+    this.connecting = true;
+    this.retryTimer = window.setTimeout(() => {
+      this.retryTimer = 0;
+      this.connect(this.handle, this.room);
+    }, 2500);
   }
 }
