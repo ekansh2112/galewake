@@ -51,7 +51,7 @@ html, body, #game-root {
 
 .hidden { display: none !important; }
 
-.pill, .icon-btn, .upgrade-card, .sunk-card, .waypoint-card, .cargo-banner, .ship-card {
+.pill, .icon-btn, .upgrade-card, .ship-class-card, .sunk-card, .waypoint-card, .cargo-banner, .ship-card {
   background: #0f172a;
   border: 2px solid #94a3b8;
   box-shadow: 0 2px 0 #020617;
@@ -114,7 +114,7 @@ html, body, #game-root {
   position: absolute; right: 16px; bottom: max(18px, env(safe-area-inset-bottom));
   display: flex; align-items: flex-end; gap: 10px;
 }
-.map-btn, .dash-btn, .fire-btn, .fs-btn {
+.map-btn, .dash-btn, .fire-btn, .burst-btn, .fs-btn {
   border: 0; color: white; font-weight: 800; letter-spacing: 0.04em;
   touch-action: none;
   user-select: none;
@@ -133,6 +133,55 @@ html, body, #game-root {
   background: radial-gradient(circle at 30% 30%, #f8d36a, var(--gold));
   color: #3f2a05; border: 4px solid #f8e7b0; font-size: 18px;
 }
+.burst-btn {
+  width: 68px; height: 68px; border-radius: 50%;
+  background: conic-gradient(#67e8f9 calc(var(--charge, 0) * 360deg), rgba(15,23,42,0.72) 0);
+  color: #ecfeff; font-size: 11px;
+}
+.pc-hotbar {
+  position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex; gap: 8px; pointer-events: auto; z-index: 6;
+}
+.hot-key {
+  border: 0; border-radius: 12px; padding: 8px 10px; min-width: 92px;
+  background: rgba(15,23,42,0.88); color: #f8fafc; font-weight: 800; font-size: 12px;
+  box-shadow: 0 2px 0 #020617;
+}
+.hot-key kbd { display: block; color: #67e8f9; font-size: 10px; letter-spacing: 0.04em; }
+.dash-sweep { background: linear-gradient(90deg, #164e63 calc(var(--ready, 1) * 100%), rgba(15,23,42,0.88) 0); }
+.gale-sweep { background: linear-gradient(90deg, #155e75 calc(var(--charge, 0) * 100%), rgba(15,23,42,0.88) 0); }
+.combo-badge { color: #fde68a; font-weight: 900; letter-spacing: 0.04em; animation: combo-pop 280ms ease-out; }
+.combo-badge.fever { color: #fb7185; background: #7f1d1d; }
+.gale-meter {
+  width: 132px; height: 16px; border-radius: 999px; background: #0f172a; border: 2px solid #155e75;
+  position: relative; overflow: hidden;
+}
+.gale-meter i {
+  display: block; height: 100%; width: calc(var(--charge, 0) * 100%);
+  background: linear-gradient(90deg, #22d3ee, #67e8f9);
+}
+.gale-meter span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9px; font-weight: 800; }
+.gale-meter.ready { box-shadow: 0 0 12px #67e8f9; }
+.chain-card {
+  width: min(460px, 92vw); background: rgba(15,23,42,0.95); border-radius: 22px; padding: 18px; text-align: center;
+}
+.chain-card h2 { margin: 0 0 8px; }
+.chain-card p { color: #cbd5e1; }
+.push-deeper, .sail-bank {
+  width: 100%; border: 0; border-radius: 14px; padding: 14px; margin-top: 10px; font-weight: 800; font-size: 16px;
+}
+.push-deeper { background: linear-gradient(#fb7185, #f97316); color: white; }
+.sail-bank { background: #1e293b; color: white; }
+.ship-class-grid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+.ship-class-card { border-radius: 18px; padding: 12px; }
+.ship-class-card.selected { border-color: #f5b73b; }
+.ship-class-card button {
+  width: 100%; border: 0; border-radius: 12px; padding: 10px; font-weight: 800;
+  background: var(--gold); color: #3f2a05;
+}
+.ship-class-card button.locked { background: #334155; color: #cbd5e1; }
+@keyframes combo-pop { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .dock-btn {
   position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
@@ -317,7 +366,7 @@ html, body, #game-root {
 .contract-card em { color: #f5b73b; font-style: normal; font-weight: 800; }
 .brief-line { color: #e2e8f0; font-size: 13px; line-height: 1.35; }
 .brief-line strong { color: #67e8f9; margin-right: 6px; }
-.contract-brief, .boss-bar, .salvage-pill, .orient-prompt, .fs-btn {
+.contract-brief, .boss-bar, .salvage-pill, .orient-prompt {
   position: absolute; left: 50%; transform: translateX(-50%);
   background: #0f172a; border: 2px solid #f5b73b; color: #f8fafc;
   font-weight: 800; pointer-events: none; z-index: 6;
@@ -342,13 +391,14 @@ html, body, #game-root {
   background: #0f172a; border: 2px solid #f5b73b; border-radius: 50%;
   color: #fde68a; font-weight: 800; pointer-events: none; z-index: 6;
 }
-.contract-beacon i { font-style: normal; font-size: 20px; }
+.contract-beacon i { display: inline-block; font-style: normal; font-size: 20px; }
 .contract-beacon span { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; }
 .fs-btn {
-  left: auto; right: max(12px, env(safe-area-inset-right));
-  top: max(108px, calc(env(safe-area-inset-top) + 96px));
-  transform: none; pointer-events: auto; padding: 8px 12px; border-radius: 999px;
-  background: #0f172a; color: #fde68a;
+  position: static; left: auto; right: auto; top: auto;
+  transform: none; pointer-events: auto; padding: 0;
+  width: 40px; height: 40px; border-radius: 50%;
+  background: #0f172a; color: #fde68a; font-size: 16px;
+  border: 2px solid #94a3b8;
 }
 .orient-prompt {
   bottom: max(120px, calc(env(safe-area-inset-bottom) + 120px));
@@ -408,7 +458,8 @@ html, body, #game-root {
 @media (min-width: 900px) {
   .title-screen { padding-top: 36px; }
   .live-pill { margin-top: 28px; }
-  .upgrade-grid { max-width: 720px; }
+  .upgrade-grid, .ship-class-grid { max-width: 720px; }
+  .ship-class-grid { grid-template-columns: 1fr 1fr 1fr; }
   .harbor-screen, .map-screen { padding-left: max(24px, calc(50% - 380px)); padding-right: max(24px, calc(50% - 380px)); }
 }
 @media (max-height: 430px) {
@@ -417,7 +468,7 @@ html, body, #game-root {
   .salvage-pill { top: 50px; }
   .contract-brief { top: 86px; font-size: 11px; padding: 6px 10px; }
   .region-toast { top: 124px; }
-  .fs-btn { top: 86px; font-size: 11px; padding: 6px 8px; }
+  .fs-btn { width: 34px; height: 34px; font-size: 14px; padding: 0; }
   .gold span { display: none; }
   .time-pill, .perk-row { display: none; }
   .stick { width: 96px; height: 96px; }
@@ -450,11 +501,11 @@ html, body, #game-root {
   .cargo-banner button { padding: 6px 10px; }
   .yard-head { margin: 4px 2px 3px; font-size: 11px; }
   .upgrade-grid { gap: 6px; }
-  .upgrade-card { padding: 6px 8px; border-radius: 12px; }
+  .upgrade-card, .ship-class-card { padding: 6px 8px; border-radius: 12px; }
   .upgrade-title { font-size: 12px; }
   .upgrade-stats { margin: 2px 0; font-size: 12px; }
   .stat-bar { height: 6px; margin-bottom: 4px; }
-  .upgrade-card button { padding: 5px; font-size: 12px; }
+  .upgrade-card button, .ship-class-card button { padding: 5px; font-size: 12px; }
   .sail-out { margin-top: 6px; padding: 7px; font-size: 14px; border-radius: 12px; }
   .sail-out small { display: none; }
 }

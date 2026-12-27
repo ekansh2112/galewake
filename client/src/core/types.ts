@@ -1,10 +1,11 @@
 import type { RegionId } from "./archipelago";
 import type { PerkId } from "./perks";
 import type { ContractProgress } from "./contracts";
+import type { ShipClassId } from "./ships";
 
 export type ModuleId = "wing" | "vane" | "astrolabe" | "plating";
 
-export type ScreenId = "title" | "board" | "sail" | "harbor" | "map" | "sunk" | "paused" | "perks" | "ranks";
+export type ScreenId = "title" | "board" | "sail" | "harbor" | "map" | "sunk" | "paused" | "perks" | "chain" | "ranks";
 
 export interface Vec2 {
   x: number;
@@ -33,6 +34,8 @@ export interface CaptainProfile {
   beacons: Record<string, BeaconRecord>;
   lifetimeBanked: number;
   voyagesCompleted: number;
+  shipClass: ShipClassId;
+  unlockedShips: ShipClassId[];
 }
 
 export interface RunState {

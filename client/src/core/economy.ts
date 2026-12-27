@@ -1,4 +1,5 @@
 import { STARTING_BANKED_GOLD } from "./constants";
+import { defaultUnlockedShips, shipClassById, type ShipClassId } from "./ships";
 import { defaultUpgrades, hullStats } from "./upgrades";
 import type { CaptainProfile, RunState, Upgrades } from "./types";
 
@@ -12,7 +13,15 @@ export function createProfile(handle: string): CaptainProfile {
     beacons: {},
     lifetimeBanked: 0,
     voyagesCompleted: 0,
+    shipClass: "sloop",
+    unlockedShips: defaultUnlockedShips(),
   };
+}
+
+export function normalizeProfile(profile: CaptainProfile): CaptainProfile {
+  const unlocked = profile.unlockedShips?.length ? profile.unlockedShips : defaultUnlockedShips();
+  const shipClass = unlocked.includes(profile.shipClass) ? profile.shipClass : "sloop";
+  return { ...profile, unlockedShips: unlocked, shipClass };
 }
 
 export function normalizeHandle(handle: string): string {
@@ -21,8 +30,8 @@ export function normalizeHandle(handle: string): string {
   return `@${body.toLowerCase()}`;
 }
 
-export function createRun(upgrades: Upgrades): RunState {
-  const maxHull = hullStats(upgrades.plating).maxHull;
+export function createRun(upgrades: Upgrades, shipClass: ShipClassId = "sloop"): RunState {
+  const maxHull = hullStats(upgrades.plating).maxHull + shipClassById(shipClass).hearts;
   return {
     unbankedGold: 0,
     hull: maxHull,
@@ -67,7 +76,7 @@ export function sinkRun(
       upgrades: { ...profile.upgrades },
       beacons: { ...profile.beacons },
     },
-    run: createRun(profile.upgrades),
+    run: createRun(profile.upgrades, profile.shipClass ?? "sloop"),
     lostGold: run.unbankedGold,
   };
 }

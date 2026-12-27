@@ -1,3 +1,4 @@
+import { normalizeProfile } from "./economy";
 import type { CaptainProfile } from "./types";
 
 const PROFILE_KEY = "galewake.profile";
@@ -7,7 +8,7 @@ export function loadProfile(): CaptainProfile | null {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as CaptainProfile;
+    return normalizeProfile(JSON.parse(raw) as CaptainProfile);
   } catch {
     return null;
   }

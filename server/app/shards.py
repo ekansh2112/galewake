@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import WebSocket
 
-from .presence import remote_sailors, store_sailor
+from .presence import note_local_presence
 
 MAX_PLAYERS = 40
 
@@ -47,7 +47,7 @@ class SeaShard:
                 await previous.close()
             except Exception:
                 pass
-        store_sailor(self.shard_id, session_id, self.sailors[session_id])
+        note_local_presence(self.shard_id, session_id)
         return True
 
     async def leave(self, session_id: str) -> None:
@@ -55,11 +55,11 @@ class SeaShard:
             self.clients.pop(session_id, None)
             self.sailors.pop(session_id, None)
 
-    async def update_state(self, session_id: str, payload: dict[str, Any]) -> None:
+    async def update_state(self, session_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
         async with self.lock:
             sailor = self.sailors.get(session_id)
             if not sailor:
-                return
+                return None
             sailor.update(
                 {
                     "x": float(payload.get("x", sailor["x"])),
@@ -74,7 +74,8 @@ class SeaShard:
                 }
             )
             snapshot = dict(sailor)
-        store_sailor(self.shard_id, session_id, snapshot)
+        note_local_presence(self.shard_id, session_id)
+        return snapshot
 
     async def emote(self, session_id: str, text: str) -> None:
         async with self.lock:
@@ -84,21 +85,17 @@ class SeaShard:
                 sailor["updated"] = time.time()
 
     def merged_players(self) -> list[dict[str, Any]]:
-        merged: dict[str, dict[str, Any]] = {}
-        for sailor in remote_sailors(self.shard_id):
-            session_id = str(sailor.get("id") or "")
-            if session_id:
-                merged[session_id] = sailor
-        merged.update(self.sailors)
-        return list(merged.values())
+        return list(self.sailors.values())
 
     async def snapshot(self) -> dict[str, Any]:
         async with self.lock:
             players = self.merged_players()
+            live = max(len(players), len(self.clients))
             return {
                 "type": "snapshot",
                 "shard": self.shard_id,
-                "live": len(players),
+                "live": live,
+                "online_count": live,
                 "players": players,
                 "crates": list(self.crates.values()),
             }

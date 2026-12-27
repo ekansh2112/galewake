@@ -99,11 +99,11 @@ export interface ArchipelagoWorld {
 }
 
 export const REGIONS: RegionDef[] = [
-  { id: "sunlit_shallows", name: "Sunlit Shallows", cx: 0, cy: 0, shallow: "#1494B4", deep: "#0E7696", landmark: "Safe Harbor Lighthouse" },
-  { id: "ember_caldera", name: "Ember Caldera", cx: 640, cy: -640, shallow: "#c9843a", deep: "#8a4a28", landmark: "Smoking Caldera Spire" },
-  { id: "wreckers_graveyard", name: "Wreckers' Graveyard", cx: -640, cy: -640, shallow: "#2a9a8a", deep: "#14685e", landmark: "Half-Sunken Galleon Ribs" },
-  { id: "storm_belt", name: "Storm Belt", cx: -640, cy: 640, shallow: "#1d6f86", deep: "#0d3f55", landmark: "Gale Current Ribbons" },
-  { id: "dreadspire_atoll", name: "Dreadspire Atoll", cx: 640, cy: 640, shallow: "#2f9a72", deep: "#1a5c48", landmark: "Dreadspire Citadel" },
+  { id: "sunlit_shallows", name: "Sunlit Shallows", cx: 0, cy: 0, shallow: "#1496B8", deep: "#0E7696", landmark: "Safe Harbor Lighthouse" },
+  { id: "ember_caldera", name: "Ember Caldera", cx: 640, cy: -640, shallow: "#2A6B78", deep: "#1A4A52", landmark: "Smoking Caldera Spire" },
+  { id: "wreckers_graveyard", name: "Wreckers' Graveyard", cx: -640, cy: -640, shallow: "#1B6B68", deep: "#124844", landmark: "Half-Sunken Galleon Ribs" },
+  { id: "storm_belt", name: "Storm Belt", cx: -640, cy: 640, shallow: "#16526E", deep: "#0d3f55", landmark: "Gale Whirlpool" },
+  { id: "dreadspire_atoll", name: "Dreadspire Atoll", cx: 640, cy: 640, shallow: "#174E5A", deep: "#123844", landmark: "Dreadspire Citadel" },
 ];
 
 export function regionById(id: RegionId): RegionDef {

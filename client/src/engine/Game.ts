@@ -26,7 +26,6 @@ import {
 } from "../core/cadence";
 import {
   BUOY_DOCK_RADIUS,
-  DASH_COOLDOWN_MS,
   DASH_DURATION_MS,
   DASH_IFRAMES_MS,
   DASH_MULT,
@@ -34,15 +33,22 @@ import {
   FORT_FIRE_RANGE,
   HARBOR_DOCK_RADIUS,
   HARBOR_NEAR_RADIUS,
+  HIT_STOP_MS,
   KNOT_TO_SPEED,
   PLAYER_RADIUS,
   RAIDER_FIRE_RANGE,
   SAIL_ACCEL,
   SHOT_LIFE,
   SHOT_SPEED,
-  STREAK_WINDOW_MS,
-  TURN_RATE,
+  SINK_ANIM_MS,
+  WHIRLPOOL_RADIUS,
+  WHIRLPOOL_X,
+  WHIRLPOOL_Y,
 } from "../core/constants";
+import { bankBeacon, chainMultiplier, nextChainContract } from "../core/chain";
+import { comboLabel, comboMultiplier, nextCombo } from "../core/combo";
+import { addGaleCharge, GALE_DAMAGE, GALE_RADIUS, GALE_SURGE_MS, galeReady, spendGale } from "../core/gale";
+import { classVolleyCount, shipClassById, unlockShip, type ShipClassId } from "../core/ships";
 import {
   contractBriefing,
   contractObjective,
@@ -58,7 +64,7 @@ import { applyCannonHit, applyHeartHit } from "../core/damage";
 import { applyGoldMultiplier, timeOfDay } from "../core/daynight";
 import { desktopAim, mobileAim, symmetricVolley } from "../core/aiming";
 import { flashing, resolveObstacleHit, type Obstacle } from "../core/collision";
-import { dashCooldownRatio, dashReady, headingFromInput, steerToward, streakMultiplier } from "../core/combat";
+import { dashCooldownRatio, dashReady, headingFromInput, steerToward } from "../core/combat";
 import { inHarborRing, tryDock } from "../core/docking";
 import { addGold, bankRun, createRun, sinkRun } from "../core/economy";
 import { conquerFort, conquerToast, fortReward } from "../core/forts";
@@ -72,7 +78,6 @@ import {
   hasPerk,
   pickupBonus,
   sailMultiplier,
-  volleyCount,
   type PerkDef,
   type PerkId,
   type RunPerks,
@@ -105,6 +110,8 @@ import {
   makeEmber,
   makeEnemyShot,
   makeFort,
+  makeGaleRing,
+  makeGoldSpark,
   makeHarbor,
   makeIsland,
   makeKeg,
@@ -113,6 +120,7 @@ import {
   makeMine,
   makeMistRing,
   makeMortarTarget,
+  makeMuzzleFlash,
   makeOceanMaterial,
   makePalmCluster,
   makePlayerShot,
@@ -121,10 +129,13 @@ import {
   makeShieldRing,
   makeSkullBanner,
   makeSplashBurst,
+  makeSplinter,
   makeTelegraph,
   makeVolcano,
   makeWake,
+  makeWhirlpool,
   makeWreckRibs,
+  dressShipClass,
   tintShip,
 } from "./models";
 
@@ -165,6 +176,13 @@ export interface HudState {
   rivalsSunk: number;
   streak: number;
   streakMult: number;
+  comboLabel: string;
+  galeCharge: number;
+  galeReady: boolean;
+  shipClass: ShipClassId;
+  chainIndex: number;
+  chainMult: number;
+  touchUi: boolean;
   biomeName: string;
   regionToast: string;
   conquerToast: string;
@@ -228,6 +246,7 @@ interface LiveNpc {
   lastFireAt: number;
   homeX: number;
   homeY: number;
+  sinkUntil: number;
 }
 
 interface LiveFort extends FortProp {
@@ -261,7 +280,7 @@ interface LiveKeg {
   x: number;
   y: number;
   alive: boolean;
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
 }
 
 interface Burst {
@@ -323,6 +342,14 @@ export class Game {
   private telegraphs: THREE.Mesh[] = [];
   private mortarMarks: THREE.Mesh[] = [];
   private bursts: Burst[] = [];
+  private particles: { mesh: THREE.Object3D; vx: number; vy: number; vz: number; until: number }[] = [];
+  private whirlpool: THREE.Group | null = null;
+  private hitStopUntil = 0;
+  private galeCharge = 0;
+  private galeSurgeUntil = 0;
+  private chainIndex = 0;
+  private chainMult = 1;
+  private pendingChain = false;
   private floaters: Floater[] = [];
   private lastHud = 0;
   private ready = false;
@@ -372,7 +399,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, profile: CaptainProfile) {
     this.canvas = canvas;
     this.profile = profile;
-    this.run = createRun(profile.upgrades);
+    this.run = createRun(profile.upgrades, profile.shipClass ?? "sloop");
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
@@ -391,7 +418,7 @@ export class Game {
     this.sun.shadow.camera.bottom = -90;
     this.scene.add(this.sun);
     this.oceanMat = makeOceanMaterial();
-    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600, 72, 72), this.oceanMat);
+    this.ocean = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600, 96, 96), this.oceanMat);
     this.ocean.rotation.x = -Math.PI / 2;
     this.scene.add(this.ocean);
     this.harborMesh = makeHarbor();
@@ -406,9 +433,11 @@ export class Game {
     await this.models.load();
     this.playerMesh = this.models.clone("ship");
     brightenSails(this.playerMesh);
+    dressShipClass(this.playerMesh, this.profile.shipClass ?? "sloop");
     this.scene.add(this.playerMesh);
     this.titleShip = this.models.clone("ship");
     brightenSails(this.titleShip);
+    dressShipClass(this.titleShip, this.profile.shipClass ?? "sloop");
     this.titleShip.position.set(22, 0, 14);
     this.titleShip.rotation.y = Math.PI * 0.62;
     this.scene.add(this.titleShip);
@@ -431,8 +460,9 @@ export class Game {
 
   setProfile(profile: CaptainProfile): void {
     this.profile = profile;
-    this.run.maxHull = createRun(profile.upgrades).maxHull;
+    this.run.maxHull = createRun(profile.upgrades, profile.shipClass ?? "sloop").maxHull;
     this.run.hull = Math.min(this.run.hull, this.run.maxHull);
+    this.refreshShipLook();
   }
 
   play(): void {
@@ -566,9 +596,96 @@ export class Game {
     }
     this.perkDraft = [];
     this.paused = false;
-    this.screen = "sail";
+    if (this.pendingChain && this.contract?.complete) {
+      this.screen = "chain";
+      this.paused = true;
+    } else {
+      this.screen = "sail";
+    }
     this.onScreen?.(this.screen);
     this.publishHud(true);
+  }
+
+  galeBurst(): void {
+    this.tryGale(performance.now());
+  }
+
+  pushDeeper(): void {
+    if (this.screen !== "chain" || !this.contract) return;
+    this.chainIndex += 1;
+    this.chainMult = chainMultiplier(this.chainIndex);
+    const next = nextChainContract(this.contract.contract.id.replace(/:chain:\d+$/, ""), this.chainIndex - 1);
+    this.contract = startContract(next);
+    this.waypoint = { x: next.x, y: next.y, name: next.targetName };
+    this.pendingChain = false;
+    this.paused = false;
+    this.screen = "sail";
+    this.briefingUntil = performance.now() + 2800;
+    this.onToast?.(`Push Deeper · ${this.chainMult.toFixed(1)}× gold`);
+    this.onScreen?.(this.screen);
+    this.publishHud(true);
+  }
+
+  sailToBank(): void {
+    if (this.screen !== "chain") return;
+    const buoy = this.world.landmarks
+      .filter((mark) => mark.kind === "buoy")
+      .sort((a, b) => Math.hypot(a.x - this.player.x, a.y - this.player.y) - Math.hypot(b.x - this.player.x, b.y - this.player.y))[0];
+    const harborDist = Math.hypot(this.player.x, this.player.y);
+    const buoyDist = buoy ? Math.hypot(buoy.x - this.player.x, buoy.y - this.player.y) : Infinity;
+    this.waypoint = buoy && buoyDist < harborDist ? { x: buoy.x, y: buoy.y, name: buoy.name } : bankBeacon();
+    this.pendingChain = false;
+    this.paused = false;
+    this.screen = "sail";
+    this.onToast?.(`Sail to Bank · ${this.waypoint.name}`);
+    this.onScreen?.(this.screen);
+    this.publishHud(true);
+  }
+
+  unlockShipClass(id: ShipClassId): boolean {
+    const unlocked = this.profile.unlockedShips ?? ["sloop"];
+    const result = unlockShip(id, this.profile.bankedGold, unlocked);
+    if (!result) return false;
+    this.profile = { ...this.profile, bankedGold: result.bankedGold, unlockedShips: result.unlocked, shipClass: id };
+    this.run.maxHull = createRun(this.profile.upgrades, id).maxHull;
+    this.run.hull = Math.min(this.run.maxHull, this.run.hull + shipClassById(id).hearts);
+    this.refreshShipLook();
+    this.onBank?.(0, this.profile, this.bankStats(0));
+    this.publishHud(true);
+    return true;
+  }
+
+  selectShipClass(id: ShipClassId): boolean {
+    const unlocked = this.profile.unlockedShips ?? ["sloop"];
+    if (!unlocked.includes(id)) return false;
+    this.profile = { ...this.profile, shipClass: id };
+    this.run.maxHull = createRun(this.profile.upgrades, id).maxHull;
+    this.run.hull = Math.min(this.run.hull, this.run.maxHull);
+    this.refreshShipLook();
+    this.onBank?.(0, this.profile, this.bankStats(0));
+    this.publishHud(true);
+    return true;
+  }
+
+  grantBanked(amount: number): void {
+    this.profile = { ...this.profile, bankedGold: this.profile.bankedGold + Math.max(0, amount) };
+    this.publishHud(true);
+  }
+
+  fillGale(): void {
+    this.galeCharge = 100;
+    this.publishHud(true);
+  }
+
+  forceCombo(streak: number): void {
+    this.streak = Math.max(0, streak);
+    this.streakUntil = performance.now() + 10_000;
+    this.publishHud(true);
+  }
+
+  completeActiveContract(): void {
+    if (!this.contract || this.contract.complete) return;
+    this.completeContract({ ...this.contract, progress: this.contract.contract.needed, complete: true });
   }
 
   fire(): void {
@@ -667,6 +784,16 @@ export class Game {
       lastTelegraphDuration: this.lastTelegraphDuration,
       lastVolleyGap: this.lastVolleyGap,
       lastReloadMs: this.lastReloadMs,
+      streak: this.streak,
+      streakMult: comboMultiplier(this.streak),
+      comboLabel: comboLabel(this.streak),
+      galeCharge: this.galeCharge,
+      galeReady: galeReady(this.galeCharge),
+      shipClass: this.profile.shipClass ?? "sloop",
+      chainIndex: this.chainIndex,
+      chainMult: this.chainMult,
+      unlockedShips: this.profile.unlockedShips ?? ["sloop"],
+      maxHull: this.run.maxHull,
       loot: [...this.loot.values()].filter((item) => !item.taken).map((item) => ({ id: item.id, x: item.x, y: item.y, gold: item.gold })),
       forts: [...this.forts.values()].map((fort) => ({
         id: fort.id,
@@ -785,7 +912,7 @@ export class Game {
   }
 
   private resetVoyage(): void {
-    this.run = createRun(this.profile.upgrades);
+    this.run = createRun(this.profile.upgrades, this.profile.shipClass ?? "sloop");
     this.perks = emptyPerks();
     this.perkDraft = [];
     this.contract = null;
@@ -793,6 +920,10 @@ export class Game {
     this.waypoint = null;
     this.fortsConquered = 0;
     this.streak = 0;
+    this.galeCharge = 0;
+    this.chainIndex = 0;
+    this.chainMult = 1;
+    this.pendingChain = false;
     this.nightSpawned = false;
     this.voyageStarted = 0;
     this.ghostPath = [];
@@ -826,9 +957,14 @@ export class Game {
     this.scenery.push(volcano);
     const wreck = makeWreckRibs();
     wreck.position.set(-640, 0, -640);
-    wreck.scale.set(1.6, 1.6, 1.6);
+    wreck.scale.set(1.35, 1.35, 1.35);
     this.scene.add(wreck);
     this.scenery.push(wreck);
+    const whirl = makeWhirlpool();
+    whirl.position.set(WHIRLPOOL_X, 0, WHIRLPOOL_Y);
+    this.scene.add(whirl);
+    this.whirlpool = whirl;
+    this.scenery.push(whirl);
     const mist = makeMistRing();
     mist.position.set(-640, 0.3, -640);
     this.scene.add(mist);
@@ -931,6 +1067,8 @@ export class Game {
       npc.y = npc.homeY;
       npc.mesh.visible = true;
       npc.mesh.position.set(npc.x, 0, npc.y);
+      npc.mesh.rotation.z = 0;
+      npc.sinkUntil = 0;
       npc.cycle = idleCycle();
     }
     for (const item of this.loot.values()) {
@@ -964,12 +1102,15 @@ export class Game {
     window.visualViewport?.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (event) => {
       this.keys.add(event.key.toLowerCase());
-      if (event.key === " " || event.key.toLowerCase() === "e" || event.key.toLowerCase() === "m") event.preventDefault();
+      if (event.key === " " || event.key.toLowerCase() === "e" || event.key.toLowerCase() === "m" || event.key.toLowerCase() === "q") {
+        event.preventDefault();
+      }
       if (event.key === "Escape") this.togglePause();
       if (event.key.toLowerCase() === "m") this.toggleMap();
       if (event.key.toLowerCase() === "e") this.dock();
       if (event.key === "Shift") this.tryDash(performance.now());
       if (event.key === " ") this.tryFire(performance.now());
+      if (event.key.toLowerCase() === "q") this.tryGale(performance.now());
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
     this.canvas.addEventListener("pointermove", (event) => {
@@ -983,9 +1124,11 @@ export class Game {
       if (event.pointerType !== "touch") {
         this.pointer.down = true;
         this.mouseWorld = this.screenToWorld(event.clientX, event.clientY);
-        this.tryFire(performance.now());
+        if (event.button === 2) this.tryGale(performance.now());
+        else this.tryFire(performance.now());
       }
     });
+    this.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     this.canvas.addEventListener("pointerup", () => {
       this.pointer.down = false;
     });
@@ -1021,7 +1164,8 @@ export class Game {
   private loop = (): void => {
     requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta());
-    if (this.ready && this.screen === "sail" && !this.paused) this.tick(dt);
+    const nowLoop = performance.now();
+    if (this.ready && this.screen === "sail" && !this.paused && nowLoop >= this.hitStopUntil) this.tick(dt);
     if (this.ready) this.syncMultiplayer();
     this.draw();
     this.publishHud(false);
@@ -1037,6 +1181,8 @@ export class Game {
     this.tickMines();
     this.tickCapture(dt);
     this.tickWorldEvent(now);
+    this.tickWhirlpool(dt);
+    this.tickSinking(now);
     this.noteBiome();
     this.noteNight();
     this.samplePath();
@@ -1056,7 +1202,8 @@ export class Game {
       iy = this.stick.y;
     }
     const desired = headingFromInput(ix, iy);
-    if (desired !== null) this.player.heading = steerToward(this.player.heading, desired, TURN_RATE, dt);
+    const ship = shipClassById(this.profile.shipClass);
+    if (desired !== null) this.player.heading = steerToward(this.player.heading, desired, ship.turnRate, dt);
     if (!this.usingTouch) this.aim = desktopAim(this.player, this.mouseWorld);
     else this.aim = mobileAim(this.player, this.player.heading, this.threats());
     const now = performance.now();
@@ -1065,6 +1212,7 @@ export class Game {
       sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * sailMultiplier(this.perks) * (dashing ? DASH_MULT : 1);
     speed *= this.currentBoost();
     if (now < this.eventBoostUntil) speed *= 2;
+    if (now < this.galeSurgeUntil) speed *= 1.45;
     const moving = desired !== null || dashing;
     const targetVx = moving ? Math.cos(this.player.heading) * speed : 0;
     const targetVy = moving ? Math.sin(this.player.heading) * speed : 0;
@@ -1120,22 +1268,57 @@ export class Game {
     this.fireReadyAt = now + FIRE_COOLDOWN_MS;
     this.shotsFired += 1;
     const damage = cannonStats(this.profile.upgrades.vane).damage;
-    for (const shot of symmetricVolley(this.player, this.aim, SHOT_SPEED, volleyCount(this.perks))) {
+    const ship = shipClassById(this.profile.shipClass);
+    const count = classVolleyCount(ship.id, hasPerk(this.perks, "twin_broadside"));
+    for (const shot of symmetricVolley(this.player, this.aim, SHOT_SPEED, count, ship.volleySpread)) {
       const mesh = makePlayerShot();
       mesh.position.set(shot.x, 1.4, shot.y);
       this.scene.add(mesh);
       this.shots.push({ ...shot, enemy: false, damage, life: SHOT_LIFE, mesh });
     }
+    this.spawnMuzzle();
     audio.play("cannon");
     seaLink.sendBroadside({ x: this.player.x, y: this.player.y, aim: this.aim });
     this.punch(90, 0.55);
+  }
+
+  private tryGale(now: number): void {
+    if (this.screen !== "sail" || !galeReady(this.galeCharge)) return;
+    this.galeCharge = spendGale(this.galeCharge);
+    this.galeSurgeUntil = now + GALE_SURGE_MS;
+    const ring = makeGaleRing();
+    ring.position.set(this.player.x, 0.32, this.player.y);
+    this.scene.add(ring);
+    this.bursts.push({ mesh: ring, until: now + 520 });
+    for (const npc of this.npcs.values()) {
+      if (!npc.alive) continue;
+      const dist = Math.hypot(npc.x - this.player.x, npc.y - this.player.y);
+      if (dist > GALE_RADIUS) continue;
+      const push = (GALE_RADIUS - dist) * 0.28;
+      const ang = Math.atan2(npc.y - this.player.y, npc.x - this.player.x);
+      npc.x += Math.cos(ang) * push;
+      npc.y += Math.sin(ang) * push;
+      this.damageNpc(npc, GALE_DAMAGE, now);
+    }
+    this.shots = this.shots.filter((shot) => {
+      if (!shot.enemy) return true;
+      if (Math.hypot(shot.x - this.player.x, shot.y - this.player.y) > GALE_RADIUS) return true;
+      this.scene.remove(shot.mesh);
+      if (shot.trail) this.scene.remove(shot.trail);
+      return false;
+    });
+    this.hitStop(HIT_STOP_MS + 4);
+    this.punch(180, 1.15);
+    this.burstBits(this.player.x, this.player.y, 10, "gold");
+    audio.play("cannon");
+    this.onToast?.("Gale Burst!");
   }
 
   private tryDash(now: number): void {
     if (this.screen !== "sail" || !dashReady(now, this.dashReadyAt)) return;
     this.dashUntil = now + DASH_DURATION_MS;
     this.dashCount += 1;
-    this.dashReadyAt = now + dashCooldownMs(DASH_COOLDOWN_MS, this.perks);
+    this.dashReadyAt = now + dashCooldownMs(shipClassById(this.profile.shipClass).dashCooldownMs, this.perks);
     this.iframeUntil = Math.max(this.iframeUntil, now + DASH_IFRAMES_MS);
     const speed = sailStats(this.profile.upgrades.wing).knots * KNOT_TO_SPEED * DASH_MULT * sailMultiplier(this.perks);
     this.player.vx = Math.cos(this.player.heading) * speed;
@@ -1388,8 +1571,11 @@ export class Game {
     const hit = applyCannonHit(fort.hp, damage);
     fort.hp = hit.hp;
     fort.flashUntil = now + 140;
+    this.galeCharge = addGaleCharge(this.galeCharge);
     this.floater(`-${hit.removed}`, fort.x, fort.y, "#fff7d6");
     this.punch(70, 0.35);
+    this.burstBits(fort.x, fort.y, 4, "wood");
+    if (hit.removed >= 16) this.hitStop(HIT_STOP_MS);
     if (!hit.sunk) return;
     if (this.contract?.contract.kind === "siege" && this.contract.contract.targetId === fort.id) {
       fort.hp = 0;
@@ -1411,15 +1597,23 @@ export class Game {
     npc.hp = hit.hp;
     npc.flashUntil = now + 140;
     if (hasPerk(this.perks, "chain_shot")) npc.slowUntil = now + 1800;
+    this.galeCharge = addGaleCharge(this.galeCharge);
     this.floater(`-${hit.removed}`, npc.x, npc.y, "#fff7d6");
     this.punch(70, 0.32);
+    this.burstBits(npc.x, npc.y, 5, "wood");
+    if (hit.removed >= 16) this.hitStop(HIT_STOP_MS);
     if (!hit.sunk) return;
     npc.alive = false;
-    npc.mesh.visible = false;
+    npc.sinkUntil = now + SINK_ANIM_MS;
     this.noteKill();
-    const gold = applyGoldMultiplier(Math.round(npc.gold * streakMultiplier(this.streak)), this.elapsed());
+    const gold = applyGoldMultiplier(
+      Math.round(npc.gold * comboMultiplier(this.streak) * this.chainMult),
+      this.elapsed(),
+    );
     this.run = addGold(this.run, gold);
     this.floater(`+${gold} g`, npc.x, npc.y, "#f5b73b");
+    this.burstBits(npc.x, npc.y, 8, "gold");
+    if (npc.role === "boss" || npc.bounty) this.hitStop(HIT_STOP_MS + 5);
     if (npc.kind === "raider") this.run.rivalsSunk += 1;
     if (npc.bounty && this.contract) {
       const next = noteBounty(this.contract, npc.id);
@@ -1436,7 +1630,10 @@ export class Game {
   private explodeKeg(keg: LiveKeg, now: number): void {
     keg.alive = false;
     keg.mesh.visible = false;
+    this.noteKill();
+    this.hitStop(HIT_STOP_MS + 5);
     this.celebrate(keg.x, keg.y);
+    this.burstBits(keg.x, keg.y, 10, "wood");
     const fort = this.forts.get(keg.fortId);
     if (fort && !fort.captured && !fort.breached) this.damageFort(fort, Math.round(fort.maxHp * 0.3), now);
     for (const other of this.kegs.values()) {
@@ -1451,7 +1648,7 @@ export class Game {
     fort.hp = 0;
     fort.flagFlip = performance.now();
     fort.mesh.visible = true;
-    const gold = applyGoldMultiplier(fortReward(fort), this.elapsed());
+    const gold = applyGoldMultiplier(Math.round(fortReward(fort) * comboMultiplier(this.streak) * this.chainMult), this.elapsed());
     this.run = addGold(this.run, gold);
     this.run.fortsRaided += 1;
     this.fortsConquered += 1;
@@ -1474,9 +1671,10 @@ export class Game {
 
   private completeContract(progress: ContractProgress): void {
     this.contract = progress;
-    const gold = applyGoldMultiplier(progress.contract.reward, this.elapsed());
+    const gold = applyGoldMultiplier(Math.round(progress.contract.reward * this.chainMult), this.elapsed());
     this.run = addGold(this.run, gold);
     this.run.contractsCompleted += 1;
+    this.pendingChain = true;
     this.onToast?.(`Contract complete · +${gold} g`);
     this.openPerkDraft();
   }
@@ -1553,9 +1751,11 @@ export class Game {
         item.mesh.visible = false;
         this.voyageMemory = rememberCollected(this.voyageMemory, item.id);
         if (item.gold > 0) {
-          const gold = applyGoldMultiplier(item.gold, this.elapsed());
+          if (item.kind === "relic" || item.gold >= 70) this.noteKill();
+          const gold = applyGoldMultiplier(Math.round(item.gold * comboMultiplier(this.streak) * this.chainMult), this.elapsed());
           this.run = addGold(this.run, gold);
           this.floater(`+${gold} g`, item.x, item.y, "#f5b73b");
+          this.burstBits(item.x, item.y, 4, "gold");
         } else if (hasPerk(this.perks, "powder_kegs")) {
           for (const npc of this.npcs.values()) {
             if (npc.alive && Math.hypot(npc.x - item.x, npc.y - item.y) < 18) this.damageNpc(npc, 36, performance.now());
@@ -1702,6 +1902,7 @@ export class Game {
       lastFireAt: 0,
       homeX: npc.x,
       homeY: npc.y,
+      sinkUntil: 0,
     });
   }
 
@@ -1759,6 +1960,8 @@ export class Game {
     const deep = this.oceanMat.uniforms.uDeep;
     if (shallow) shallow.value.set(tod.phase === "day" ? region.shallow : tod.shallow);
     if (deep) deep.value.set(tod.phase === "day" ? region.deep : tod.deep);
+    const warmth = this.oceanMat.uniforms.uWarmth;
+    if (warmth) warmth.value = region.id === "ember_caldera" && tod.phase === "day" ? 0.55 : 0;
     this.hemi.intensity = tod.light;
     this.renderer.setClearColor(new THREE.Color(tod.phase === "day" ? region.shallow : tod.sky), 1);
     const scenic = this.screen === "title" || this.screen === "harbor" || this.screen === "sunk" || this.screen === "board";
@@ -1820,6 +2023,7 @@ export class Game {
       }
       return true;
     });
+    this.tickParticles(now);
     this.floaters = this.floaters.filter((item) => now < item.until);
     this.drawGhostTrail();
     this.renderer.render(this.scene, this.camera);
@@ -1883,6 +2087,9 @@ export class Game {
   private spawnWake(dashing: boolean): void {
     const wake = makeWake();
     if (dashing) wake.scale.multiplyScalar(1.35);
+    if (comboMultiplier(this.streak) >= 1.5) {
+      (wake.material as THREE.MeshBasicMaterial).color.set("#f5b73b");
+    }
     wake.position.set(this.player.x - Math.cos(this.player.heading) * 8, 0.12, this.player.y - Math.sin(this.player.heading) * 8);
     this.scene.add(wake);
     this.wakes.push(wake);
@@ -1915,8 +2122,9 @@ export class Game {
 
   private noteKill(): void {
     const now = performance.now();
-    this.streak = now < this.streakUntil ? this.streak + 1 : 1;
-    this.streakUntil = now + STREAK_WINDOW_MS;
+    const next = nextCombo(this.streak, now, this.streakUntil);
+    this.streak = next.streak;
+    this.streakUntil = next.until;
   }
 
   private noteBiome(): void {
@@ -1999,7 +2207,7 @@ export class Game {
       iframe: flashing(now, this.iframeUntil),
       dockReady: inHarborRing(this.player, HARBOR_DOCK_RADIUS) || this.nearBuoy(),
       nearHarbor: Math.hypot(this.player.x, this.player.y) <= HARBOR_NEAR_RADIUS,
-      dashRatio: dashCooldownRatio(now, this.dashReadyAt, dashCooldownMs(DASH_COOLDOWN_MS, this.perks)),
+      dashRatio: dashCooldownRatio(now, this.dashReadyAt, dashCooldownMs(shipClassById(this.profile.shipClass).dashCooldownMs, this.perks)),
       muted: audio.isMuted(),
       paused: this.paused,
       usingTouch: this.usingTouch,
@@ -2017,7 +2225,14 @@ export class Game {
       fortsRaided: this.run.fortsRaided,
       rivalsSunk: this.run.rivalsSunk,
       streak: this.streak,
-      streakMult: streakMultiplier(this.streak),
+      streakMult: comboMultiplier(this.streak),
+      comboLabel: comboLabel(this.streak),
+      galeCharge: this.galeCharge,
+      galeReady: galeReady(this.galeCharge),
+      shipClass: this.profile.shipClass ?? "sloop",
+      chainIndex: this.chainIndex,
+      chainMult: this.chainMult,
+      touchUi: this.usingTouch || (typeof window !== "undefined" && (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 900)),
       biomeName: this.biomeName,
       regionToast: now < this.regionUntil ? this.regionToast : "",
       conquerToast: now < this.conquerUntil ? this.conquerBanner : "",
@@ -2050,21 +2265,32 @@ export class Game {
   }
 
   private contractBeacon(): HudState["beacon"] {
-    if (!this.contract || this.contract.complete || this.screen !== "sail") return null;
+    if (this.screen !== "sail") return null;
+    const trackingBank = Boolean(this.waypoint && this.contract?.complete);
+    const goal =
+      this.contract && !this.contract.complete
+        ? { x: this.contract.contract.x, y: this.contract.contract.y }
+        : this.waypoint;
+    if (!goal) return null;
     const { w, h } = this.viewSize();
-    const target = this.worldToScreenPoint(this.contract.contract.x, this.contract.contract.y);
+    const target = this.worldToScreenPoint(goal.x, goal.y);
     const dx = target.sx - w / 2;
     const dy = target.sy - h / 2;
     const angle = Math.atan2(dy, dx);
-    const margin = 42;
-    const sx = Math.min(w - margin, Math.max(margin, target.sx));
-    const sy = Math.min(h - margin, Math.max(margin, target.sy));
+    const left = 96;
+    const right = 120;
+    const top = 96;
+    const bottom = 110;
+    const half = 28;
+    const label = 20;
+    const sx = Math.min(w - right - half, Math.max(left + half, target.sx));
+    const sy = Math.min(h - bottom - half - label, Math.max(top + half, target.sy));
     return {
       sx,
       sy,
       angle,
-      dist: Math.round(Math.hypot(this.contract.contract.x - this.player.x, this.contract.contract.y - this.player.y)),
-      icon: this.contract.contract.icon,
+      dist: Math.round(Math.hypot(goal.x - this.player.x, goal.y - this.player.y)),
+      icon: trackingBank ? "⚓" : this.contract?.contract.icon ?? "➤",
     };
   }
 
@@ -2140,6 +2366,118 @@ export class Game {
     for (const ribbon of this.currents) {
       const mat = ribbon.material as THREE.MeshBasicMaterial;
       mat.opacity = 0.28 + Math.sin(now / 240) * 0.16;
+    }
+    const pulse = 0.5 + Math.sin(now / 280) * 0.18;
+    for (const isle of this.isles.values()) {
+      const foam = isle.mesh.getObjectByName("foam-ring") as THREE.Mesh | undefined;
+      if (foam && "opacity" in (foam.material as THREE.MeshBasicMaterial)) {
+        (foam.material as THREE.MeshBasicMaterial).opacity = pulse;
+        foam.scale.setScalar(1 + Math.sin(now / 420) * 0.03);
+      }
+    }
+    for (const keg of this.kegs.values()) {
+      if (!keg.alive) continue;
+      const ring = keg.mesh.getObjectByName("keg-danger") as THREE.Mesh | undefined;
+      if (ring && "opacity" in (ring.material as THREE.MeshBasicMaterial)) {
+        (ring.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(now / 160) * 0.28;
+      }
+    }
+    if (this.whirlpool) {
+      const outer = this.whirlpool.getObjectByName("whirl-outer");
+      const inner = this.whirlpool.getObjectByName("whirl-inner");
+      if (outer) outer.rotation.z = now / 700;
+      if (inner) inner.rotation.z = -now / 420;
+    }
+    for (const child of this.scenery) {
+      child.traverse((node) => {
+        if (node.name === "wreck-lantern") node.position.y = 3.4 + Math.sin(now / 320 + node.position.x) * 0.35;
+        if (node.name === "tattered-sail") node.rotation.y = Math.sin(now / 500) * 0.18;
+        if (node.name === "lava-vein" && "emissiveIntensity" in ((node as THREE.Mesh).material as THREE.MeshStandardMaterial)) {
+          ((node as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = 0.8 + Math.sin(now / 180) * 0.35;
+        }
+      });
+    }
+  }
+
+  private refreshShipLook(): void {
+    if (this.playerMesh) dressShipClass(this.playerMesh, this.profile.shipClass ?? "sloop");
+    if (this.titleShip) dressShipClass(this.titleShip, this.profile.shipClass ?? "sloop");
+  }
+
+  private hitStop(ms: number): void {
+    this.hitStopUntil = Math.max(this.hitStopUntil, performance.now() + ms);
+  }
+
+  private spawnMuzzle(): void {
+    const flash = makeMuzzleFlash();
+    flash.position.set(this.player.x + Math.cos(this.aim) * 8, 2.2, this.player.y + Math.sin(this.aim) * 8);
+    this.scene.add(flash);
+    this.bursts.push({ mesh: flash, until: performance.now() + 90 });
+  }
+
+  private burstBits(x: number, y: number, count: number, kind: "wood" | "gold"): void {
+    for (let i = 0; i < count; i += 1) {
+      const mesh = kind === "gold" ? makeGoldSpark() : makeSplinter();
+      mesh.position.set(x, 1.6, y);
+      this.scene.add(mesh);
+      this.particles.push({
+        mesh,
+        vx: (Math.random() - 0.5) * 18,
+        vy: 6 + Math.random() * 10,
+        vz: (Math.random() - 0.5) * 18,
+        until: performance.now() + 520,
+      });
+    }
+  }
+
+  private tickParticles(now: number): void {
+    this.particles = this.particles.filter((bit) => {
+      bit.mesh.position.x += bit.vx * 0.016;
+      bit.mesh.position.y += bit.vy * 0.016;
+      bit.mesh.position.z += bit.vz * 0.016;
+      bit.vy -= 18 * 0.016;
+      if (now > bit.until) {
+        this.scene.remove(bit.mesh);
+        return false;
+      }
+      return true;
+    });
+  }
+
+  private tickSinking(now: number): void {
+    for (const npc of this.npcs.values()) {
+      if (!npc.sinkUntil) continue;
+      const left = npc.sinkUntil - now;
+      if (left <= 0) {
+        npc.mesh.visible = false;
+        npc.sinkUntil = 0;
+        continue;
+      }
+      const t = 1 - left / SINK_ANIM_MS;
+      npc.mesh.visible = true;
+      npc.mesh.rotation.z = t * 1.15;
+      npc.mesh.position.y = -t * 4.2;
+      if (Math.random() < 0.2) this.splash(npc.x + (Math.random() - 0.5) * 4, npc.y + (Math.random() - 0.5) * 4);
+    }
+  }
+
+  private tickWhirlpool(dt: number): void {
+    const pull = (x: number, y: number, strength: number) => {
+      const dx = WHIRLPOOL_X - x;
+      const dy = WHIRLPOOL_Y - y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4 || dist > WHIRLPOOL_RADIUS) return { x, y };
+      const force = ((WHIRLPOOL_RADIUS - dist) / WHIRLPOOL_RADIUS) * strength * dt;
+      return { x: x + (dx / dist) * force, y: y + (dy / dist) * force };
+    };
+    const player = pull(this.player.x, this.player.y, 28);
+    this.player.x = player.x;
+    this.player.y = player.y;
+    for (const npc of this.npcs.values()) {
+      if (!npc.alive) continue;
+      const next = pull(npc.x, npc.y, 22);
+      npc.x = next.x;
+      npc.y = next.y;
     }
   }
 

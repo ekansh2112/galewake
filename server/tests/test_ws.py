@@ -1,4 +1,8 @@
+import time
+
 from fastapi.testclient import TestClient
+
+from app.presence import redis_call_count
 
 from .conftest import guest
 
@@ -81,3 +85,30 @@ def test_private_room_does_not_overwrite_public_presence(client: TestClient) -> 
             world = client.get("/api/world/current").json()
             assert world["live_sailors"] >= 2
             assert world["room_sailors"] >= 1
+
+
+def test_ws_state_loop_skips_redis_and_two_clients_see_each_other_instantly(client: TestClient) -> None:
+    a = guest(client, "mira")
+    b = guest(client, "tala")
+    with client.websocket_connect("/ws/sea/default") as left:
+        left.send_json({"type": "hello", "token": a["token"], "handle": a["player"]["handle"], "session": "laptop"})
+        first = _recv_snapshot(left)
+        assert first["live"] >= 1
+        with client.websocket_connect("/ws/sea/default") as right:
+            right.send_json({"type": "hello", "token": b["token"], "handle": b["player"]["handle"], "session": "phone"})
+            started = time.perf_counter()
+            joined = _recv_snapshot(right)
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            assert joined["live"] == 2 or joined.get("online_count") == 2
+            handles = {player["handle"] for player in joined["players"]}
+            assert a["player"]["handle"] in handles
+            assert b["player"]["handle"] in handles
+            assert elapsed_ms < 200
+            before = redis_call_count()
+            for step in range(12):
+                left.send_json({"type": "state", "x": 10 + step, "y": 20, "heading": 0.2, "gold": 4, "zone": 1, "wake": []})
+                snap = _recv_snapshot(left)
+                assert snap["live"] >= 2
+            time.sleep(0.25)
+            after = redis_call_count()
+            assert after - before < 12, f"Redis was invoked too often during state frames: {after - before}"
