@@ -60,6 +60,11 @@ jobs:
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
+      - name: Install Python image tools
+        run: |
+          python3 -m pip install --disable-pip-version-check pillow || python3 -m pip install --user --break-system-packages pillow
+          python3 -c "from PIL import Image; print('Pillow ready')"
+
       - name: Boot Android 14 emulator and run Screen 1 UI automation
         uses: reactivecircus/android-emulator-runner@v2
         with:
