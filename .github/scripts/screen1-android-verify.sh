@@ -322,9 +322,49 @@ sleep 1
 
 adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
 sleep 0.15
-adb shell input motionevent MOVE "$DRAG_X" "$DRAG_Y"
-sleep 0.45
-adb exec-out screencap -p > "$OUT_DIR/screen1-android-joystick-held.png"
+held_moved=0
+for attempt in 1 2 3; do
+  adb shell input motionevent MOVE "$DRAG_X" "$DRAG_Y"
+  for _ in $(seq 1 12); do
+    sleep 0.2
+    adb exec-out screencap -p > "$OUT_DIR/screen1-android-joystick-held.png"
+    if python3 - "$OUT_DIR/screen1-android-idle.png" "$OUT_DIR/screen1-android-joystick-held.png" <<'PY'
+import sys
+from PIL import Image
+
+def centroid(path):
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    sx = sy = n = 0
+    for y in range(int(h * 0.55), int(h * 0.99)):
+        for x in range(int(w * 0.02), int(w * 0.40)):
+            r, g, b = px[x, y]
+            if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
+                sx += x
+                sy += y
+                n += 1
+    if n < 30:
+        raise SystemExit(1)
+    return sx / n, sy / n
+
+idle = centroid(sys.argv[1])
+held = centroid(sys.argv[2])
+raise SystemExit(0 if held[0] - idle[0] >= 12 and held[1] - idle[1] >= 8 else 1)
+PY
+    then
+      held_moved=1
+      break
+    fi
+  done
+  if [ "$held_moved" -eq 1 ]; then
+    break
+  fi
+  echo "joystick knob had not moved yet; sending the drag again"
+done
+if [ "$held_moved" -ne 1 ]; then
+  echo "Joystick knob did not move while the drag was held." >&2
+fi
 adb shell input motionevent UP "$DRAG_X" "$DRAG_Y"
 returned=0
 for _ in $(seq 1 15); do
