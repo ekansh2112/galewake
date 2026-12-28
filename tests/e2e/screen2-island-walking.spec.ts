@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
-import path from "node:path";
 import { PNG } from "pngjs";
 import {
-  ARTIFACTS,
   TOUCH,
   auditScreen,
   beginTouchDrag,
@@ -36,7 +34,7 @@ function isWater(color: { r: number; g: number; b: number }): boolean {
 }
 
 test.describe("screen 2 island walking", () => {
-  test("docks, walks, talks, and sets sail on Lantern Quay", async ({ page }) => {
+  test("docks, walks, talks, and sets sail on Lantern Quay", async ({ page }, testInfo) => {
     const errors = collectErrors(page);
     await startVoyage(page);
     await page.evaluate(() => window.__galewake?.teleportNear("lantern-quay"));
@@ -57,7 +55,8 @@ test.describe("screen 2 island walking", () => {
 
     const box = await page.locator("canvas").boundingBox();
     if (!box) throw new Error("canvas missing");
-    const idlePath = path.join(ARTIFACTS, "screen2-island-idle.png");
+    const idlePath = testInfo.outputPath("screen2-island-idle.png");
+    await page.screenshot({ path: idlePath, fullPage: true });
     const waterSample = pixelAt(idlePath, box, 48, 520);
     const shoreSample = pixelAt(idlePath, box, 280, 500);
     expect(isWater(waterSample), `ship water pixel ${JSON.stringify(waterSample)}`).toBe(true);
@@ -73,7 +72,11 @@ test.describe("screen 2 island walking", () => {
     expect(walking.player.x - start.x).toBeGreaterThan(18);
     await shot(page, "screen2-joystick-walk.png");
     await drag.end();
-    await page.waitForTimeout(280);
+    await page.waitForFunction(() => {
+      const joystick = window.__GALEWAKE_DEBUG__?.joystick;
+      if (!joystick || joystick.active) return false;
+      return Math.hypot(joystick.knobX - joystick.baseX, joystick.knobY - joystick.baseY) < 4;
+    }, undefined, { timeout: 4000 });
     const released = await debug(page);
     expect(released.joystick.active).toBe(false);
     expect(Math.hypot(released.joystick.knobX - released.joystick.baseX, released.joystick.knobY - released.joystick.baseY)).toBeLessThan(4);
