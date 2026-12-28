@@ -16,21 +16,37 @@ adb shell settings put global hide_error_dialogs 1
 
 adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
 adb shell pm clear "$PKG"
-adb shell am start -W -n "$ACTIVITY"
-sleep 8
 
 current_focus() {
   adb shell dumpsys window | tr -d '\r' | grep 'mCurrentFocus=' | head -n 1 || true
 }
 
+launch_game() {
+  adb shell am start -W -n "$ACTIVITY"
+}
+
+save_failure_evidence() {
+  adb exec-out screencap -p > "$OUT_DIR/screen1-android-failure.png" || true
+  adb logcat -d -t 200 > "$OUT_DIR/logcat.txt" || true
+}
+
+launch_game
+sleep 8
+
 dismiss_blockers() {
   local dump="/tmp/uidump.xml"
   local focus
-  for _ in $(seq 1 8); do
+  for _ in $(seq 1 10); do
     focus="$(current_focus)"
     echo "focus: ${focus:-<none>}"
     if echo "$focus" | grep -q "$PKG" && ! echo "$focus" | grep -Eq 'ImmersiveModeConfirmation|Not Responding|Application Not Responding|ANR'; then
       return 0
+    fi
+    if ! echo "$focus" | grep -Eq 'ImmersiveModeConfirmation|Not Responding|Application Not Responding|ANR|Dialog'; then
+      echo "Galewake is not focused; relaunching."
+      launch_game || true
+      sleep 3
+      continue
     fi
     if ! adb shell uiautomator dump /sdcard/uidump.xml >/tmp/uidump.log 2>&1; then
       echo "uiautomator dump failed"
@@ -112,8 +128,9 @@ if [ "${SHOT_W:-0}" -le "${SHOT_H:-1}" ]; then
 fi
 
 dismiss_blockers || {
-  echo "A system dialog is still covering Galewake." >&2
+  echo "Galewake is not in the foreground." >&2
   current_focus >&2 || true
+  save_failure_evidence
   exit 1
 }
 
@@ -216,6 +233,7 @@ done
 if [ "$reached_sea" -ne 1 ]; then
   echo "Screen 1 did not show the joystick after NEW VOYAGE." >&2
   current_focus >&2 || true
+  save_failure_evidence
   exit 1
 fi
 
@@ -264,6 +282,7 @@ sleep 1.2
 wait "$RECORD_PID" || true
 adb pull /sdcard/screen1-open-sea.mp4 "$OUT_DIR/screen1-open-sea.mp4"
 adb shell rm -f /sdcard/screen1-open-sea.mp4
+adb logcat -d -t 80 > "$OUT_DIR/logcat.txt" || true
 
 python3 - "$OUT_DIR" <<'PY'
 import sys
