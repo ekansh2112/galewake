@@ -49,7 +49,102 @@ function knobCentroid(pngPath: string, box: { x: number; y: number; width: numbe
   return { x: sx / count, y: sy / count, count };
 }
 
+const COMPASS = { x: 74, y: 74 };
+
+function needleTip(
+  pngPath: string,
+  box: { x: number; y: number; width: number; height: number },
+): { x: number; y: number; count: number } {
+  const png = PNG.sync.read(fs.readFileSync(pngPath));
+  const cx = box.x + (COMPASS.x / 1280) * box.width;
+  const cy = box.y + (COMPASS.y / 720) * box.height;
+  const radius = (36 / 1280) * box.width;
+  let tipX = cx;
+  let tipY = cy;
+  let best = -1;
+  let count = 0;
+  const x0 = Math.max(0, Math.floor(cx - radius));
+  const y0 = Math.max(0, Math.floor(cy - radius));
+  const x1 = Math.min(png.width - 1, Math.ceil(cx + radius));
+  const y1 = Math.min(png.height - 1, Math.ceil(cy + radius));
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy > radius * radius) continue;
+      const i = (png.width * y + x) << 2;
+      const r = png.data[i] ?? 0;
+      const g = png.data[i + 1] ?? 0;
+      const b = png.data[i + 2] ?? 0;
+      const goldNeedle = Math.abs(r - 245) <= 8 && Math.abs(g - 200) <= 10 && Math.abs(b - 66) <= 12;
+      if (!goldNeedle) continue;
+      count += 1;
+      const dist = dx * dx + dy * dy;
+      if (dist > best) {
+        best = dist;
+        tipX = x;
+        tipY = y;
+      }
+    }
+  }
+  if (count < 12) {
+    throw new Error(`compass needle pixels missing in ${pngPath}: ${count}`);
+  }
+  return { x: tipX - cx, y: tipY - cy, count };
+}
+
+async function waitForNeedle(page: import("@playwright/test").Page, bearingRad: number): Promise<void> {
+  await page.waitForFunction(
+    (expected) => {
+      const needle = window.__GALEWAKE_DEBUG__?.compassNeedleRad;
+      if (needle === undefined) return false;
+      let delta = needle - expected;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      return Math.abs(delta) < 0.08;
+    },
+    bearingRad,
+    { timeout: 8_000 },
+  );
+}
+
 test.describe("screen 1 open sea", () => {
+  test("compass needle tip points at N, E, S, and W", async ({ page }, testInfo) => {
+    await startVoyage(page);
+    const canvas = await page.locator("canvas").boundingBox();
+    if (!canvas) throw new Error("canvas missing");
+
+    const quay = { x: 1180, y: 4920 };
+    const cases = [
+      { name: "N", ship: { x: quay.x, y: quay.y + 220 }, bearing: -Math.PI / 2 },
+      { name: "E", ship: { x: quay.x - 220, y: quay.y }, bearing: 0 },
+      { name: "S", ship: { x: quay.x, y: quay.y - 220 }, bearing: Math.PI / 2 },
+      { name: "W", ship: { x: quay.x + 220, y: quay.y }, bearing: Math.PI },
+    ] as const;
+
+    for (const sample of cases) {
+      await page.evaluate(({ x, y }) => window.__galewake?.placeAt(x, y), sample.ship);
+      await waitForNeedle(page, sample.bearing);
+      await page.waitForTimeout(80);
+      const shotPath = testInfo.outputPath(`screen1-compass-${sample.name}.png`);
+      await page.screenshot({ path: shotPath, fullPage: true });
+      const tip = needleTip(shotPath, canvas);
+      if (sample.name === "N") {
+        expect(tip.y, "north tip must point up toward N").toBeLessThan(-8);
+        expect(Math.abs(tip.x), "north tip must stay near the vertical axis").toBeLessThan(Math.abs(tip.y));
+      } else if (sample.name === "E") {
+        expect(tip.x, "east tip must point right").toBeGreaterThan(8);
+        expect(Math.abs(tip.y), "east tip must stay near the horizontal axis").toBeLessThan(Math.abs(tip.x));
+      } else if (sample.name === "S") {
+        expect(tip.y, "south tip must point down").toBeGreaterThan(8);
+        expect(Math.abs(tip.x), "south tip must stay near the vertical axis").toBeLessThan(Math.abs(tip.y));
+      } else {
+        expect(tip.x, "west tip must point left").toBeLessThan(-8);
+        expect(Math.abs(tip.y), "west tip must stay near the horizontal axis").toBeLessThan(Math.abs(tip.x));
+      }
+    }
+  });
+
   test("real touch moves the joystick knob, calms the ship, and shows a clear objective", async ({
     page,
   }, testInfo) => {

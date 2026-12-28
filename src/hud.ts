@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { compassNeedleTip } from "./ui/compassNeedle";
 
 export interface HudConfig {
   style: "pixel" | "illustrated";
@@ -58,14 +59,15 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
     .setOrigin(0.5)
     .setDepth(depth + 2);
 
-  const drawNeedle = (deg: number, len: number, color: number, outline: number) => {
-    const rad = Phaser.Math.DegToRad(deg - 90);
-    const tipX = cx + Math.cos(rad) * len;
-    const tipY = cy + Math.sin(rad) * len;
-    const backX = cx - Math.cos(rad) * 10;
-    const backY = cy - Math.sin(rad) * 10;
-    const perpX = -Math.sin(rad) * 4.2;
-    const perpY = Math.cos(rad) * 4.2;
+  const drawNeedle = (bearingRad: number, len: number, color: number, outline: number) => {
+    const tip = compassNeedleTip(bearingRad, len);
+    const back = compassNeedleTip(bearingRad, -10);
+    const tipX = cx + tip.x;
+    const tipY = cy + tip.y;
+    const backX = cx + back.x;
+    const backY = cy + back.y;
+    const perpX = -Math.sin(bearingRad) * 4.2;
+    const perpY = Math.cos(bearingRad) * 4.2;
 
     g.fillStyle(color, 1);
     g.beginPath();

@@ -3,6 +3,7 @@ import type { EchoArtId, WindglassReading } from "../core/types";
 import type { JoystickVisual } from "../input/controls";
 import { PX_FONT } from "../v7/pixelUi";
 import { FONT } from "./fonts";
+import { compassNeedleTip } from "./compassNeedle";
 import { HUD_TOP, JOYSTICK, SAFE, TOUCH_BUTTONS } from "./layout";
 import { runtime } from "../game/runtime";
 
@@ -110,7 +111,7 @@ export class LiveHud {
     this.addText(cx, cy - r + 10, "N", FONT.hud, "#fde047");
 
     const needleRad = model.seaHud?.compassNeedleRad ?? -Math.PI / 2;
-    this.drawNeedle(g, cx, cy, Phaser.Math.RadToDeg(needleRad), r - 12, 0xf5c842);
+    this.drawNeedle(g, cx, cy, needleRad, r - 12, 0xf5c842);
     g.fillStyle(0xf5d682, 1);
     g.fillCircle(cx, cy, 4.5);
 
@@ -124,17 +125,18 @@ export class LiveHud {
     g: Phaser.GameObjects.Graphics,
     cx: number,
     cy: number,
-    deg: number,
+    bearingRad: number,
     len: number,
     color: number,
   ): void {
-    const rad = Phaser.Math.DegToRad(deg - 90);
-    const tipX = cx + Math.cos(rad) * len;
-    const tipY = cy + Math.sin(rad) * len;
-    const backX = cx - Math.cos(rad) * 12;
-    const backY = cy - Math.sin(rad) * 12;
-    const perpX = -Math.sin(rad) * 6;
-    const perpY = Math.cos(rad) * 6;
+    const tip = compassNeedleTip(bearingRad, len);
+    const back = compassNeedleTip(bearingRad, -12);
+    const tipX = cx + tip.x;
+    const tipY = cy + tip.y;
+    const backX = cx + back.x;
+    const backY = cy + back.y;
+    const perpX = -Math.sin(bearingRad) * 6;
+    const perpY = Math.cos(bearingRad) * 6;
     g.fillStyle(color, 1);
     g.beginPath();
     g.moveTo(tipX, tipY);
