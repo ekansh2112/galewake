@@ -3,17 +3,19 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Galewake — The Shattered Wake. Headless core engine and Capacitor Android shell.",
+  "description": "Galewake — The Shattered Wake. Offline 2D sea RPG with a Capacitor Android shell.",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "cap:sync": "npm run build && npx cap sync android"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "fake-indexeddb": "^6.2.9",
     "typescript": "^7.1.2",
@@ -23,6 +25,7 @@
   "dependencies": {
     "@capacitor/android": "^8.7.2",
     "@capacitor/cli": "^8.7.2",
-    "@capacitor/core": "^8.7.2"
+    "@capacitor/core": "^8.7.2",
+    "phaser": "^4.3.0"
   }
 }

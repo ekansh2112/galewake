@@ -39,6 +39,7 @@ import {
 import {
   activateEchoArt,
   addCharge,
+  canActivate,
   createEmptyEchoLoadout,
   echoArtForBoss,
   equipEchoArt,
@@ -83,6 +84,90 @@ export class GameSession {
 
   get snapshot(): SaveState {
     return structuredClone(this.state);
+  }
+
+  get now(): number {
+    return this.nowMs;
+  }
+
+  tick(dtMs: number): void {
+    this.nowMs += dtMs;
+    this.state.playtimeMs += dtMs;
+    this.state.echo = tickCooldowns(this.state.echo, dtMs);
+  }
+
+  addGold(amount: number): void {
+    this.state.gold = Math.max(0, this.state.gold + amount);
+  }
+
+  healHearts(amount: number): void {
+    this.state.player.hearts = Math.min(
+      this.state.player.maxHearts,
+      this.state.player.hearts + amount,
+    );
+  }
+
+  collectRumorSafe(rumorId: string): boolean {
+    if (this.state.rumors.collectedIds.includes(rumorId)) {
+      return false;
+    }
+    this.collectRumorBottleOrWhisper(rumorId);
+    return true;
+  }
+
+  get saveStore(): SaveStore {
+    return this.store;
+  }
+
+  setPlayerPose(position: Vec2, heading: number): void {
+    this.moveShip(position, heading, 0);
+  }
+
+  grantInvulnerability(durationMs: number): void {
+    this.state.player.invulnerableUntil = applyIFrames(this.nowMs, durationMs);
+  }
+
+  canFireEcho(artId: EchoArtId): boolean {
+    return canActivate(this.state.echo, artId);
+  }
+
+  tryFireEchoArt(artId: EchoArtId) {
+    try {
+      return this.fireEchoArt(artId);
+    } catch {
+      return null;
+    }
+  }
+
+  swapEchoSockets(): void {
+    const [a, b] = this.state.echo.sockets;
+    this.state.echo = {
+      ...this.state.echo,
+      sockets: [b, a],
+    };
+    this.emit("echo:equipped", { sockets: this.state.echo.sockets });
+  }
+
+  strikeBossDamage(bossId: BossId, damage: number) {
+    const boss = getBoss(bossId);
+    const runtime = this.state.bosses[bossId];
+    this.chargeEquippedArts();
+    const applied = applyBossDamage(boss, runtime, damage);
+    this.state.bosses[bossId] = applied.runtime;
+    this.emit("combat:hit", { damage, crit: false });
+    if (applied.phaseChanged) {
+      this.emit("boss:phase", { bossId, phaseIndex: applied.runtime.phaseIndex });
+    }
+    if (applied.defeated && !runtime.defeated) {
+      this.onBossDefeated(bossId);
+    }
+    return applied;
+  }
+
+  undockToSea(position: Vec2, heading: number): void {
+    this.state.player.mode = "sea";
+    this.state.player.dockedIslandId = null;
+    this.setPlayerPose(position, heading);
   }
 
   get fogOfWar(): FogOfWar {
@@ -393,7 +478,7 @@ export function createNewSave(fog: FogOfWar, now = Date.now()): SaveState {
   for (const boss of BOSSES) {
     bosses[boss.id] = createBossRuntime(boss);
   }
-  return {
+  const save: SaveState = {
     version: SAVE_SCHEMA_VERSION,
     voyageId: `voyage-${now.toString(36)}`,
     createdAt: now,
@@ -422,6 +507,13 @@ export function createNewSave(fog: FogOfWar, now = Date.now()): SaveState {
     ending: null,
     admiralDefeated: false,
   };
+  save.echo = unlockEchoArt(save.echo, "tempest-blade");
+  save.echo = equipEchoArt(save.echo, "tempest-blade", 0);
+  save.echo = {
+    ...save.echo,
+    charge: { ...save.echo.charge, "tempest-blade": 100 },
+  };
+  return save;
 }
 
 function clamp(value: number, min: number, max: number): number {

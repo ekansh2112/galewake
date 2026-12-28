@@ -15,6 +15,8 @@ describe("gameSession", () => {
     session.on("island:discovered", ({ islandId }) => events.push(islandId));
     const state = session.startNewVoyage(1000);
     expect(state.player.dockedIslandId).toBe("lantern-quay");
+    expect(state.echo.unlocked).toContain("tempest-blade");
+    expect(state.echo.sockets[0]).toBe("tempest-blade");
     expect(state.discoveredIslandIds).toContain("lantern-quay");
     expect(events).toContain("started");
     expect(session.fogOfWar.explorationPercent()).toBeGreaterThan(0);

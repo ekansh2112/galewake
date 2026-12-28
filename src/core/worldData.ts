@@ -191,32 +191,25 @@ export const ISLANDS: IslandDef[] = [
     choices: [
       {
         id: "bm-tariff",
-        npcName: "Bellfactor Iri",
-        prompt: "The Bellwarden levies every hull. The stalls want a free quay.",
+        npcName: "Broker Vex",
+        prompt:
+          "Armada tax boats dock at dusk. Burn their manifest for the smugglers, or tip off the town watch before the auction?",
         options: [
           {
             id: "aid",
-            label: "Stand with the stalls",
+            label: "Warn town watch",
             stance: "aid",
             heatDelta: -1,
-            goldDelta: -20,
+            goldDelta: 80,
             faction: "townsfolk",
           },
           {
             id: "smuggle",
-            label: "Run untaxed cargo",
+            label: "Take smuggler's cut",
             stance: "smuggle",
             heatDelta: 1,
-            goldDelta: 80,
+            goldDelta: 250,
             faction: "corsairs",
-          },
-          {
-            id: "broker",
-            label: "Buy a stamped waiver",
-            stance: "broker",
-            heatDelta: 0,
-            goldDelta: -10,
-            faction: "brokers",
           },
         ],
       },
