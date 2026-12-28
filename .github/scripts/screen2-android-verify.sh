@@ -251,10 +251,12 @@ w, h = im.size
 px = im.load()
 sx = sy = n = 0
 # Skip the harbor water strip. Teal wave pixels there swamp the captain coat.
+# Search the rest of the canvas so a camera-follow walk can still find the
+# captain at the right or bottom edge.
 x0 = left + int((right - left) * 0.18)
-x1 = left + int((right - left) * 0.78)
-for y in range(int(h * 0.28), int(h * 0.82)):
-    for x in range(max(0, x0), min(w, x1)):
+x1 = min(w - 1, right)
+for y in range(int(h * 0.22), h - 1):
+    for x in range(max(0, x0), min(w, x1 + 1)):
         r, g, b = px[x, y]
         if 10 < r < 70 and 150 < g < 220 and 170 < b < 240 and b > r + 80:
             sx += x
@@ -366,30 +368,41 @@ PY
 
 read -r IDLE_CX IDLE_CY IDLE_CN <<<"$(captain_centroid "$OUT_DIR/screen2-android-island-idle.png")"
 echo "idle captain ${IDLE_CX},${IDLE_CY} n=${IDLE_CN}"
+IDLE_WATER="$(harbor_water_pixels "$OUT_DIR/screen2-android-island-idle.png")"
+echo "idle harbor water ${IDLE_WATER}"
 
 adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
 sleep 0.15
 held_moved=0
 WALK_X=$((JOY_X + 48))
-WALK_Y=$((JOY_Y + 8))
+WALK_Y="$JOY_Y"
 for attempt in 1 2 3; do
   adb shell input motionevent MOVE "$WALK_X" "$WALK_Y"
-  for _ in $(seq 1 14); do
+  for _ in $(seq 1 10); do
     sleep 0.2
     adb exec-out screencap -p > "$OUT_DIR/screen2-android-joystick-walk.png"
-    if python3 - "$OUT_DIR/screen2-android-island-idle.png" "$OUT_DIR/screen2-android-joystick-walk.png" "$IDLE_CX" <<'PY'
+    if python3 - "$OUT_DIR/screen2-android-island-idle.png" "$OUT_DIR/screen2-android-joystick-walk.png" "$IDLE_CX" "$JOY_X" "$JOY_Y" "$CANVAS_LEFT" "$CANVAS_TOP" "$CANVAS_RIGHT" "$CANVAS_BOTTOM" "$IDLE_WATER" <<'PY'
 import sys
 from PIL import Image
+
+idle_path, walk_path = sys.argv[1], sys.argv[2]
+idle_cap = float(sys.argv[3])
+joy_x, joy_y = int(sys.argv[4]), int(sys.argv[5])
+left, top, right, bottom = map(int, sys.argv[6:10])
+idle_water = int(sys.argv[10])
 
 def knob(path):
     im = Image.open(path).convert("RGB")
     w, h = im.size
     px = im.load()
     sx = sy = n = 0
-    for y in range(int(h * 0.55), int(h * 0.99)):
-        for x in range(int(w * 0.02), int(w * 0.40)):
+    # Sample only around the stick. After a camera-follow walk, sand and path
+    # pixels enter the lower-left and pull a full-region cream centroid left.
+    rad = 90
+    for y in range(max(0, joy_y - rad), min(h, joy_y + rad)):
+        for x in range(max(0, joy_x - rad), min(w, joy_x + rad)):
             r, g, b = px[x, y]
-            if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
+            if r > 220 and g > 200 and 140 < b < 220 and r - b > 15:
                 sx += x
                 sy += y
                 n += 1
@@ -402,21 +415,49 @@ def captain(path):
     w, h = im.size
     px = im.load()
     sx = n = 0
-    for y in range(int(h * 0.28), int(h * 0.82)):
-        for x in range(int(w * 0.18), int(w * 0.72)):
+    x0 = left + int((right - left) * 0.18)
+    x1 = min(w - 1, right)
+    for y in range(int(h * 0.22), h - 1):
+        for x in range(max(0, x0), min(w, x1 + 1)):
             r, g, b = px[x, y]
             if 10 < r < 70 and 150 < g < 220 and 170 < b < 240 and b > r + 80:
                 sx += x
                 n += 1
     if n < 12:
-        raise SystemExit(1)
+        return None
     return sx / n
 
-idle_knob = knob(sys.argv[1])
-held_knob = knob(sys.argv[2])
-idle_cap = float(sys.argv[3])
-held_cap = captain(sys.argv[2])
-raise SystemExit(0 if held_knob[0] - idle_knob[0] >= 12 and held_cap - idle_cap >= 10 else 1)
+def harbor_water(path):
+    im = Image.open(path).convert("RGB")
+    px = im.load()
+    water = fog = 0
+    x0 = left + 6
+    x1 = left + int((right - left) * 0.05)
+    y0 = top + int((bottom - top) * 0.32)
+    y1 = top + int((bottom - top) * 0.72)
+    for y in range(y0, y1, 2):
+        for x in range(x0, x1, 2):
+            r, g, b = px[x, y]
+            if r + g + b < 100:
+                fog += 1
+            if b > r + 20 and b > 100 and g > 70:
+                water += 1
+    return water if water > fog else 0
+
+idle_knob = knob(idle_path)
+held_knob = knob(walk_path)
+held_cap = captain(walk_path)
+walk_water = harbor_water(walk_path)
+knob_ok = held_knob[0] - idle_knob[0] >= 12
+captain_ok = held_cap is not None and held_cap - idle_cap >= 10
+# Camera follow can keep the captain near the same screen x while the harbor
+# water scrolls off the left edge.
+camera_ok = idle_water >= 80 and walk_water <= idle_water * 0.45
+print(
+    f"walk check knob {idle_knob[0]:.1f}->{held_knob[0]:.1f} "
+    f"captain {idle_cap:.1f}->{held_cap} water {idle_water}->{walk_water}"
+)
+raise SystemExit(0 if knob_ok and (captain_ok or camera_ok) else 1)
 PY
     then
       held_moved=1
