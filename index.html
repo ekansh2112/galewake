@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#07141c" />
+    <title>Galewake — Engine Shell</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #07141c;
+        --panel: #102430;
+        --ink: #e7f3f7;
+        --muted: #8fb0bd;
+        --ok: #7dcea0;
+        --warn: #e0b15a;
+        --bad: #e07a7a;
+        --line: #1e3a48;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.45 ui-sans-serif, system-ui, sans-serif;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 32px 20px 48px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.6rem;
+        letter-spacing: 0.04em;
+      }
+      p.lead {
+        margin: 0 0 24px;
+        color: var(--muted);
+      }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px 18px;
+        margin-bottom: 14px;
+      }
+      h2 {
+        margin: 0 0 10px;
+        font-size: 0.85rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+      dl {
+        display: grid;
+        grid-template-columns: 160px 1fr;
+        gap: 6px 12px;
+        margin: 0;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .ok {
+        color: var(--ok);
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .bad {
+        color: var(--bad);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Galewake</h1>
+      <p class="lead">
+        The Shattered Wake — headless core engine shell. Game screens wait on
+        approved Figma designs.
+      </p>
+      <section>
+        <h2>Engine readiness</h2>
+        <dl id="engine-status">
+          <dt>Status</dt>
+          <dd id="engine-ready">Booting…</dd>
+          <dt>World</dt>
+          <dd id="engine-world">—</dd>
+          <dt>Islands</dt>
+          <dd id="engine-islands">—</dd>
+          <dt>Bosses</dt>
+          <dd id="engine-bosses">—</dd>
+        </dl>
+      </section>
+      <section>
+        <h2>Save health</h2>
+        <dl id="save-status">
+          <dt>Store</dt>
+          <dd id="save-backend">—</dd>
+          <dt>Health</dt>
+          <dd id="save-health">—</dd>
+          <dt>Continue</dt>
+          <dd id="save-continue">—</dd>
+        </dl>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
