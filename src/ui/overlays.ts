@@ -211,12 +211,23 @@ export class OverlayLayer {
   private drawDialogue(): void {
     const dialogue = runtime.dialogue;
     if (!dialogue) return;
-    this.track(drawPixelPanel(this.scene, 160, 400, 960, 290, 1200));
+    this.track(drawPixelPanel(this.scene, 160, 400, 960, 290, 1200, { bg: 0x0b1628, border: 0xf2c962 }));
     this.track(
       this.scene.add.image(240, 490, dialogue.portraitKey).setScale(3).setDepth(1222).setScrollFactor(0),
     );
     this.text(320, 440, `${dialogue.speaker}  [${dialogue.role}]`, FONT.body, "#fae18c", 0);
     this.text(320, 500, dialogue.text, FONT.body, "#eef5fc", 0);
+    this.button(1008, 412, 96, 44, "CLOSE", () => {
+      runtime.overlay = "none";
+      runtime.dialogue = null;
+    }, "gold");
+    if (dialogue.loreOnly) {
+      this.button(500, 575, 280, 72, "CLOSE", () => {
+        runtime.overlay = "none";
+        runtime.dialogue = null;
+      }, "gold");
+      return;
+    }
     this.button(190, 575, 430, 80, dialogue.optionA.title, () => {
       runtime.debugActions.choose?.(dialogue.optionA.id);
     }, "teal", dialogue.optionA.meta);

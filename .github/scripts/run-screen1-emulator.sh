@@ -17,3 +17,7 @@ export PATH="$PATH:$HOME/.maestro/bin"
 maestro test "$ROOT/.maestro/screen1-open-sea.yaml" --debug-output "$OUT_DIR/maestro"
 
 bash "$ROOT/.github/scripts/screen1-android-verify.sh" "$OUT_DIR"
+
+maestro test "$ROOT/.maestro/screen2-island-walking.yaml" --debug-output "$OUT_DIR/maestro-screen2"
+
+bash "$ROOT/.github/scripts/screen2-android-verify.sh" "$OUT_DIR"

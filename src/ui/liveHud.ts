@@ -43,7 +43,9 @@ export class LiveHud {
     const g = this.scene.add.graphics().setDepth(1000).setScrollFactor(0);
     this.nodes.push(g);
 
-    this.drawCompass(g, model);
+    if (model.mode === "sea") {
+      this.drawCompass(g, model);
+    }
     this.drawVitals(g, model);
     this.drawLocation(model);
     this.drawHeat(g, model);

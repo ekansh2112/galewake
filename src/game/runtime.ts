@@ -26,6 +26,7 @@ export interface DialogueState {
   portraitKey: string;
   optionA: { id: string; title: string; meta: string };
   optionB: { id: string; title: string; meta: string };
+  loreOnly?: boolean;
 }
 
 export interface ClaimedState {
@@ -84,6 +85,7 @@ export interface GalewakeInspection {
   joystick: JoystickVisual;
   compassNeedleRad?: number;
   objectiveBanner?: string;
+  camera?: { x: number; y: number };
   colliders: Rect[];
   water: Rect[];
   interactTarget: string | null;

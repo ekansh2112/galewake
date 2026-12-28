@@ -1,0 +1,465 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+OUT_DIR="${1:-android-ui-artifacts}"
+mkdir -p "$OUT_DIR"
+PKG="tech.projectbase.galewake"
+ACTIVITY="${PKG}/.MainActivity"
+
+adb wait-for-device
+adb shell input keyevent 82 >/dev/null 2>&1 || true
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+adb shell settings put system accelerometer_rotation 0
+adb shell wm set-user-rotation lock 1 >/dev/null 2>&1 || adb shell settings put system user_rotation 1
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put global hide_error_dialogs 1
+
+adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+adb shell pm clear "$PKG"
+
+current_focus() {
+  adb shell dumpsys window | tr -d '\r' | grep 'mCurrentFocus=' | head -n 1 || true
+}
+
+launch_game() {
+  adb shell am start -W -n "$ACTIVITY"
+}
+
+save_failure_evidence() {
+  adb exec-out screencap -p > "$OUT_DIR/screen2-android-failure.png" || true
+  adb logcat -d -t 200 > "$OUT_DIR/screen2-logcat.txt" || true
+}
+
+launch_game
+sleep 8
+
+landscape_ready=0
+for _ in $(seq 1 20); do
+  SHOT_SIZE="$(adb exec-out screencap -p | python3 -c 'import sys; data=sys.stdin.buffer.read(); print(int.from_bytes(data[16:20],"big"), int.from_bytes(data[20:24],"big"))')"
+  SHOT_W="${SHOT_SIZE% *}"
+  SHOT_H="${SHOT_SIZE#* }"
+  if [ "$SHOT_W" -gt "$SHOT_H" ]; then
+    landscape_ready=1
+    break
+  fi
+  adb shell wm set-user-rotation lock 1 >/dev/null 2>&1 || adb shell settings put system user_rotation 1
+  sleep 1
+done
+if [ "$landscape_ready" -ne 1 ]; then
+  echo "Emulator stayed in portrait; Screen 2 needs landscape." >&2
+  save_failure_evidence
+  exit 1
+fi
+
+adb exec-out screencap -p > "$OUT_DIR/screen2-android-title.png"
+read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$(python3 - "$OUT_DIR/screen2-android-title.png" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+
+def differs(color, ref):
+    return abs(color[0] - ref[0]) + abs(color[1] - ref[1]) + abs(color[2] - ref[2]) > 36
+
+left_ref = px[2, h // 2]
+right_ref = px[w - 3, h // 2]
+top_ref = px[w // 2, 2]
+bottom_ref = px[w // 2, h - 3]
+letterbox = px[2, h // 2]
+
+def is_letterbox(color):
+    return sum(color) < 90 and differs(color, (255, 255, 255))
+
+left = 0
+if is_letterbox(left_ref):
+    left = next((x for x in range(w) if differs(px[x, h // 2], left_ref)), 0)
+right = w - 1
+if is_letterbox(right_ref):
+    right = next((x for x in range(w - 1, -1, -1) if differs(px[x, h // 2], right_ref)), w - 1)
+top = 0
+if is_letterbox(top_ref) and is_letterbox(letterbox):
+    top = next((y for y in range(h) if differs(px[w // 2, y], top_ref)), 0)
+bottom = h - 1
+if is_letterbox(bottom_ref) and is_letterbox(letterbox):
+    bottom = next((y for y in range(h - 1, -1, -1) if differs(px[w // 2, y], bottom_ref)), h - 1)
+if right - left < w * 0.4 or bottom - top < h * 0.4:
+    raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
+print(left, top, right, bottom)
+PY
+)"
+echo "canvas ${CANVAS_LEFT},${CANVAS_TOP} ${CANVAS_RIGHT},${CANVAS_BOTTOM}"
+
+map_x() {
+  python3 - "$1" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
+import sys
+gx, left, right = map(float, sys.argv[1:])
+print(int(round(left + gx * ((right - left + 1.0) / 1280.0))))
+PY
+}
+
+map_y() {
+  python3 - "$1" "$CANVAS_TOP" "$CANVAS_BOTTOM" <<'PY'
+import sys
+gy, top, bottom = map(float, sys.argv[1:])
+print(int(round(top + gy * ((bottom - top + 1.0) / 720.0))))
+PY
+}
+
+NEW_X="$(map_x 640)"
+NEW_Y="$(map_y 245)"
+INTERACT_X="$(map_x 1148)"
+INTERACT_Y="$(map_y 428)"
+CLOSE_X="$(map_x 1056)"
+CLOSE_Y="$(map_y 434)"
+
+knob_pixels() {
+  python3 - "$1" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+n = 0
+for y in range(int(h * 0.55), h):
+    for x in range(int(w * 0.02), int(w * 0.40)):
+        r, g, b = px[x, y]
+        if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
+            n += 1
+print(n)
+PY
+}
+
+gold_action_pixels() {
+  python3 - "$1" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+n = 0
+for y in range(int(h * 0.42), int(h * 0.78)):
+    for x in range(int(w * 0.72), int(w * 0.98)):
+        r, g, b = px[x, y]
+        if r > 200 and g > 150 and b < 120 and r - b > 80:
+            n += 1
+print(n)
+PY
+}
+
+island_green_pixels() {
+  python3 - "$1" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+n = 0
+for y in range(int(h * 0.18), int(h * 0.82)):
+    for x in range(int(w * 0.28), int(w * 0.78)):
+        r, g, b = px[x, y]
+        if g > r + 15 and g > b + 10 and g > 90:
+            n += 1
+print(n)
+PY
+}
+
+dialogue_navy_pixels() {
+  python3 - "$1" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+n = 0
+for y in range(int(h * 0.52), int(h * 0.92)):
+    for x in range(int(w * 0.22), int(w * 0.78)):
+        r, g, b = px[x, y]
+        if r < 40 and g < 50 and 20 < b < 80:
+            n += 1
+print(n)
+PY
+}
+
+captain_centroid() {
+  python3 - "$1" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+sx = sy = n = 0
+for y in range(int(h * 0.28), int(h * 0.82)):
+    for x in range(int(w * 0.18), int(w * 0.72)):
+        r, g, b = px[x, y]
+        if 10 < r < 70 and 150 < g < 220 and 170 < b < 240 and b > r + 80:
+            sx += x
+            sy += y
+            n += 1
+if n < 12:
+    raise SystemExit(f"captain teal pixels missing ({n})")
+print(f"{sx / n:.2f} {sy / n:.2f} {n}")
+PY
+}
+
+reached_sea=0
+for attempt in 1 2 3 4; do
+  echo "NEW VOYAGE attempt ${attempt} at ${NEW_X},${NEW_Y}"
+  adb shell input tap "$NEW_X" "$NEW_Y"
+  sleep 4
+  adb exec-out screencap -p > "$OUT_DIR/screen2-android-sea.png"
+  KNOBS="$(knob_pixels "$OUT_DIR/screen2-android-sea.png")"
+  echo "sea knob pixels: ${KNOBS}"
+  if [ "$KNOBS" -ge 30 ]; then
+    reached_sea=1
+    break
+  fi
+done
+if [ "$reached_sea" -ne 1 ]; then
+  echo "Screen 2 did not reach Open Sea." >&2
+  save_failure_evidence
+  exit 1
+fi
+
+read -r JOY_X JOY_Y <<<"$(python3 - "$OUT_DIR/screen2-android-sea.png" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+sx = sy = n = 0
+for y in range(int(h * 0.55), h):
+    for x in range(int(w * 0.02), int(w * 0.40)):
+        r, g, b = px[x, y]
+        if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
+            sx += x
+            sy += y
+            n += 1
+if n < 30:
+    raise SystemExit("joystick knob not found")
+print(int(round(sx / n)), int(round(sy / n)))
+PY
+)"
+echo "joystick ${JOY_X},${JOY_Y}"
+
+adb shell screenrecord --time-limit 90 --bit-rate 4000000 /sdcard/screen2-island-walking.mp4 &
+RECORD_PID=$!
+sleep 1
+
+docked=0
+for attempt in $(seq 1 16); do
+  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+  adb shell input motionevent MOVE "$JOY_X" "$((JOY_Y - 46))"
+  sleep 0.7
+  adb shell input motionevent UP "$JOY_X" "$((JOY_Y - 46))"
+  sleep 0.35
+  adb exec-out screencap -p > /tmp/screen2-seek-dock.png
+  GOLD="$(gold_action_pixels /tmp/screen2-seek-dock.png)"
+  echo "dock seek ${attempt}: gold action pixels ${GOLD}"
+  if [ "$GOLD" -ge 80 ]; then
+    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
+    sleep 1.4
+    adb exec-out screencap -p > "$OUT_DIR/screen2-android-island-idle.png"
+    GREEN="$(island_green_pixels "$OUT_DIR/screen2-android-island-idle.png")"
+    echo "island green pixels: ${GREEN}"
+    if [ "$GREEN" -ge 400 ]; then
+      docked=1
+      break
+    fi
+  fi
+done
+if [ "$docked" -ne 1 ]; then
+  echo "Failed to dock onto Lantern Quay." >&2
+  save_failure_evidence
+  exit 1
+fi
+
+python3 - "$OUT_DIR/screen2-android-island-idle.png" "$CANVAS_LEFT" "$CANVAS_TOP" "$CANVAS_RIGHT" "$CANVAS_BOTTOM" <<'PY'
+import sys
+from PIL import Image
+
+path, left, top, right, bottom = sys.argv[1], *map(int, sys.argv[2:])
+im = Image.open(path).convert("RGB")
+px = im.load()
+
+def game_pixel(gx, gy):
+    x = int(round(left + gx * ((right - left + 1) / 1280.0)))
+    y = int(round(top + gy * ((bottom - top + 1) / 720.0)))
+    return px[x, y]
+
+ship = game_pixel(74, 330)
+land = game_pixel(420, 500)
+print({"ship_water": ship, "land": land})
+if not (ship[2] > ship[0] + 15 and ship[2] > 80):
+    raise SystemExit(f"ship is not sitting in water: {ship}")
+if land[1] > land[0] + 10 and land[2] > land[0] + 20 and land[2] > 90:
+    raise SystemExit(f"captain spawn area looks like water: {land}")
+PY
+
+read -r IDLE_CX IDLE_CY IDLE_CN <<<"$(captain_centroid "$OUT_DIR/screen2-android-island-idle.png")"
+echo "idle captain ${IDLE_CX},${IDLE_CY} n=${IDLE_CN}"
+
+adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+sleep 0.15
+held_moved=0
+WALK_X=$((JOY_X + 48))
+WALK_Y=$((JOY_Y + 8))
+for attempt in 1 2 3; do
+  adb shell input motionevent MOVE "$WALK_X" "$WALK_Y"
+  for _ in $(seq 1 14); do
+    sleep 0.2
+    adb exec-out screencap -p > "$OUT_DIR/screen2-android-joystick-walk.png"
+    if python3 - "$OUT_DIR/screen2-android-island-idle.png" "$OUT_DIR/screen2-android-joystick-walk.png" "$IDLE_CX" <<'PY'
+import sys
+from PIL import Image
+
+def knob(path):
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    sx = sy = n = 0
+    for y in range(int(h * 0.55), int(h * 0.99)):
+        for x in range(int(w * 0.02), int(w * 0.40)):
+            r, g, b = px[x, y]
+            if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
+                sx += x
+                sy += y
+                n += 1
+    if n < 30:
+        raise SystemExit(1)
+    return sx / n, sy / n
+
+def captain(path):
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    sx = n = 0
+    for y in range(int(h * 0.28), int(h * 0.82)):
+        for x in range(int(w * 0.18), int(w * 0.72)):
+            r, g, b = px[x, y]
+            if 10 < r < 70 and 150 < g < 220 and 170 < b < 240 and b > r + 80:
+                sx += x
+                n += 1
+    if n < 12:
+        raise SystemExit(1)
+    return sx / n
+
+idle_knob = knob(sys.argv[1])
+held_knob = knob(sys.argv[2])
+idle_cap = float(sys.argv[3])
+held_cap = captain(sys.argv[2])
+raise SystemExit(0 if held_knob[0] - idle_knob[0] >= 12 and held_cap - idle_cap >= 10 else 1)
+PY
+    then
+      held_moved=1
+      break
+    fi
+  done
+  if [ "$held_moved" -eq 1 ]; then
+    break
+  fi
+  echo "joystick walk had not moved yet; sending the drag again"
+done
+adb shell input motionevent UP "$WALK_X" "$WALK_Y"
+sleep 0.4
+if [ "$held_moved" -ne 1 ]; then
+  echo "Island joystick did not displace the knob and walk the captain." >&2
+  save_failure_evidence
+  exit 1
+fi
+
+talked=0
+for attempt in $(seq 1 10); do
+  adb exec-out screencap -p > /tmp/screen2-seek-npc.png
+  GOLD="$(gold_action_pixels /tmp/screen2-seek-npc.png)"
+  echo "npc seek ${attempt}: gold action pixels ${GOLD}"
+  if [ "$GOLD" -ge 70 ]; then
+    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
+    sleep 0.8
+    adb exec-out screencap -p > "$OUT_DIR/screen2-android-npc-dialogue.png"
+    NAVY="$(dialogue_navy_pixels "$OUT_DIR/screen2-android-npc-dialogue.png")"
+    echo "dialogue navy pixels: ${NAVY}"
+    if [ "$NAVY" -ge 800 ]; then
+      talked=1
+      break
+    fi
+  fi
+  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+  adb shell input motionevent MOVE "$((JOY_X + 40))" "$JOY_Y"
+  sleep 0.35
+  adb shell input motionevent UP "$((JOY_X + 40))" "$JOY_Y"
+  sleep 0.25
+done
+if [ "$talked" -ne 1 ]; then
+  echo "NPC dialogue did not open." >&2
+  save_failure_evidence
+  exit 1
+fi
+
+adb shell input tap "$CLOSE_X" "$CLOSE_Y"
+sleep 0.7
+adb exec-out screencap -p > /tmp/screen2-after-dialogue.png
+NAVY_AFTER="$(dialogue_navy_pixels /tmp/screen2-after-dialogue.png)"
+echo "navy after close: ${NAVY_AFTER}"
+if [ "$NAVY_AFTER" -ge 800 ]; then
+  echo "Dialogue panel stayed open after CLOSE." >&2
+  save_failure_evidence
+  exit 1
+fi
+
+sailed=0
+for attempt in $(seq 1 12); do
+  adb exec-out screencap -p > /tmp/screen2-seek-sail.png
+  GOLD="$(gold_action_pixels /tmp/screen2-seek-sail.png)"
+  GREEN="$(island_green_pixels /tmp/screen2-seek-sail.png)"
+  echo "sail seek ${attempt}: gold ${GOLD} green ${GREEN}"
+  if [ "$GREEN" -lt 200 ]; then
+    sailed=1
+    break
+  fi
+  if [ "$GOLD" -ge 70 ]; then
+    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
+    sleep 1.2
+    adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
+    GREEN_AFTER="$(island_green_pixels "$OUT_DIR/screen2-android-undocked.png")"
+    if [ "$GREEN_AFTER" -lt 200 ]; then
+      sailed=1
+      break
+    fi
+  fi
+  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+  adb shell input motionevent MOVE "$((JOY_X - 42))" "$JOY_Y"
+  sleep 0.4
+  adb shell input motionevent UP "$((JOY_X - 42))" "$JOY_Y"
+  sleep 0.25
+done
+if [ "$sailed" -ne 1 ]; then
+  echo "Failed to set sail back to Open Sea." >&2
+  save_failure_evidence
+  exit 1
+fi
+
+wait "$RECORD_PID" || true
+adb pull /sdcard/screen2-island-walking.mp4 "$OUT_DIR/screen2-island-walking.mp4"
+adb shell rm -f /sdcard/screen2-island-walking.mp4
+adb logcat -d -t 80 > "$OUT_DIR/screen2-logcat.txt" || true
+
+for required in \
+  screen2-android-island-idle.png \
+  screen2-android-joystick-walk.png \
+  screen2-android-npc-dialogue.png \
+  screen2-island-walking.mp4
+do
+  if [ ! -s "$OUT_DIR/$required" ]; then
+    echo "Missing Screen 2 artifact ${required}" >&2
+    exit 1
+  fi
+done
+echo "Screen 2 Android verification passed."
