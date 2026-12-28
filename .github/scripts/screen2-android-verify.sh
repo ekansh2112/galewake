@@ -241,16 +241,20 @@ PY
 }
 
 captain_centroid() {
-  python3 - "$1" <<'PY'
+  python3 - "$1" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
 import sys
 from PIL import Image
 
-im = Image.open(sys.argv[1]).convert("RGB")
+path, left, right = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+im = Image.open(path).convert("RGB")
 w, h = im.size
 px = im.load()
 sx = sy = n = 0
+# Skip the harbor water strip. Teal wave pixels there swamp the captain coat.
+x0 = left + int((right - left) * 0.18)
+x1 = left + int((right - left) * 0.78)
 for y in range(int(h * 0.28), int(h * 0.82)):
-    for x in range(int(w * 0.18), int(w * 0.72)):
+    for x in range(max(0, x0), min(w, x1)):
         r, g, b = px[x, y]
         if 10 < r < 70 and 150 < g < 220 and 170 < b < 240 and b > r + 80:
             sx += x
@@ -526,6 +530,7 @@ PY
         sailed=1
         break
       fi
+      continue
     fi
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
