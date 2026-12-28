@@ -439,10 +439,12 @@ fi
 
 adb shell input tap "$CLOSE_X" "$CLOSE_Y"
 sleep 0.7
-adb exec-out screencap -p > /tmp/screen2-after-dialogue.png
-NAVY_AFTER="$(dialogue_navy_pixels /tmp/screen2-after-dialogue.png)"
-echo "navy after close: ${NAVY_AFTER}"
-if [ "$NAVY_AFTER" -ge 800 ]; then
+adb exec-out screencap -p > "$OUT_DIR/screen2-android-dialogue-closed.png"
+NAVY_AFTER="$(dialogue_navy_pixels "$OUT_DIR/screen2-android-dialogue-closed.png")"
+echo "navy after close: ${NAVY_AFTER} (open was ${NAVY})"
+# Open dialogue fills this region with dark navy. Closed quay still has a few
+# thousand dark pixels from water shadows and HUD, so require a large drop.
+if [ "$NAVY_AFTER" -ge 20000 ] || [ "$NAVY_AFTER" -ge $((NAVY / 8)) ]; then
   echo "Dialogue panel stayed open after CLOSE." >&2
   save_failure_evidence
   exit 1
