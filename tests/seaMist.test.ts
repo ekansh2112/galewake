@@ -80,9 +80,9 @@ describe("sea mist density", () => {
   });
 
   it("rounds the fog edge from distance instead of snapping a cell off", () => {
-    const inside = mistFieldDensity(20, 80, 40, vision, cell);
-    const rim = mistFieldDensity(70, 20, 280, vision, cell);
-    const deep = mistFieldDensity(220, 10, 800, vision, cell);
+    const inside = mistFieldDensity(0, 80, 40, vision, cell);
+    const rim = mistFieldDensity(24, 0, 280, vision, cell);
+    const deep = mistFieldDensity(160, 0, 800, vision, cell);
     expect(inside).toBeLessThan(0.2);
     expect(rim).toBeGreaterThan(inside);
     expect(rim).toBeLessThan(deep);

@@ -27,11 +27,11 @@ export function mistFieldDensity(
   cellSize: number,
 ): number {
   const lantern = 1 - smoothstep(visionRadius * 0.72, visionRadius * 1.35, distToShip);
-  if (nearestRevealed <= cellSize * 0.92) {
-    const fringe = 1 - smoothstep(cellSize * 0.15, cellSize * 1.15, nearestFog);
+  if (nearestRevealed <= 1) {
+    const fringe = 1 - smoothstep(0, cellSize * 1.2, nearestFog);
     return Math.max(0, fringe * 0.38 * (1 - lantern * 0.4));
   }
-  const open = smoothstep(cellSize * 0.78, cellSize * 2.35, nearestRevealed);
+  const open = smoothstep(0, cellSize * 1.7, nearestRevealed);
   return Math.max(0, open * (1 - lantern * 0.55));
 }
 

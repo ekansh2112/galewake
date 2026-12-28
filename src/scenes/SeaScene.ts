@@ -68,6 +68,9 @@ export class SeaScene extends Phaser.Scene {
   private shots: Shot[] = [];
   private pickups: Pickup[] = [];
   private fogPixels: ImageData | null = null;
+  private fogMask: Uint8Array | null = null;
+  private fogDistRevealed: Float32Array | null = null;
+  private fogDistClear: Float32Array | null = null;
   private mistBanks: Phaser.GameObjects.Image[] = [];
   private mistWisps: Phaser.GameObjects.Image[] = [];
   private seaGlints: Phaser.GameObjects.Image[] = [];
@@ -507,6 +510,12 @@ export class SeaScene extends Phaser.Scene {
     fogTexture?.setFilter(Phaser.Textures.FilterMode.NEAREST);
     this.add.image(0, 0, SEA_FOG_VIEW_KEY).setOrigin(0).setScrollFactor(0).setDepth(37).setScale(2);
     this.fogPixels = fogTexture?.getContext().createImageData(SEA_FOG_VIEW_WIDTH, SEA_FOG_VIEW_HEIGHT) ?? null;
+    const fogPad = 80;
+    const fogW = SEA_FOG_VIEW_WIDTH + fogPad * 2;
+    const fogH = SEA_FOG_VIEW_HEIGHT + fogPad * 2;
+    this.fogMask = new Uint8Array(fogW * fogH);
+    this.fogDistRevealed = new Float32Array(fogW * fogH);
+    this.fogDistClear = new Float32Array(fogW * fogH);
     for (let i = 0; i < 96; i += 1) {
       this.mistBanks.push(this.add.image(0, 0, SEA_MIST_EDGE_KEYS[i % SEA_MIST_EDGE_KEYS.length] ?? SEA_MIST_EDGE_KEYS[0]).setDepth(39).setAlpha(0));
     }
@@ -518,6 +527,9 @@ export class SeaScene extends Phaser.Scene {
     }
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.fogPixels = null;
+      this.fogMask = null;
+      this.fogDistRevealed = null;
+      this.fogDistClear = null;
       this.mistBanks = [];
       this.mistWisps = [];
       this.seaGlints = [];
@@ -636,14 +648,39 @@ export class SeaScene extends Phaser.Scene {
     const texture = this.textures.get(SEA_FOG_VIEW_KEY);
     if (!(texture instanceof Phaser.Textures.CanvasTexture) || !this.fogPixels) return;
     const pixels = this.fogPixels.data;
+    const mask = this.fogMask;
+    const distRevealed = this.fogDistRevealed;
+    const distClear = this.fogDistClear;
+    if (!mask || !distRevealed || !distClear) return;
     const stepX = cam.width / SEA_FOG_VIEW_WIDTH;
     const stepY = cam.height / SEA_FOG_VIEW_HEIGHT;
-    const band = this.fogBandMask(fog, cam);
+    const step = (stepX + stepY) * 0.5;
+    const pad = 80;
+    const width = SEA_FOG_VIEW_WIDTH + pad * 2;
+    const height = SEA_FOG_VIEW_HEIGHT + pad * 2;
+    for (let y = 0; y < height; y += 1) {
+      const wy = cam.scrollY + (y - pad + 0.5) * stepY;
+      const cy = Math.max(0, Math.min(fog.gridSize - 1, Math.floor(wy / fog.cellHeight)));
+      for (let x = 0; x < width; x += 1) {
+        const wx = cam.scrollX + (x - pad + 0.5) * stepX;
+        const cx = Math.max(0, Math.min(fog.gridSize - 1, Math.floor(wx / fog.cellWidth)));
+        mask[y * width + x] = fog.isRevealedCell(cx, cy) ? 1 : 0;
+      }
+    }
+    chamferDistance(mask, width, height, distRevealed, true);
+    chamferDistance(mask, width, height, distClear, false);
     for (let y = 0; y < SEA_FOG_VIEW_HEIGHT; y += 1) {
       const wy = cam.scrollY + (y + 0.5) * stepY;
       for (let x = 0; x < SEA_FOG_VIEW_WIDTH; x += 1) {
         const wx = cam.scrollX + (x + 0.5) * stepX;
-        const density = this.fogDensityAt(fog, wx, wy, vision, band);
+        const src = (y + pad) * width + (x + pad);
+        const density = mistFieldDensity(
+          (distRevealed[src] ?? 0) * step,
+          (distClear[src] ?? 0) * step,
+          Math.hypot(wx - this.ship.x, wy - this.ship.y),
+          vision,
+          fog.cellWidth,
+        );
         const color = fogViewColor(density, bayer8(x, y));
         const i = (y * SEA_FOG_VIEW_WIDTH + x) * 4;
         pixels[i] = color[0];
@@ -655,75 +692,6 @@ export class SeaScene extends Phaser.Scene {
     const ctx = texture.getContext();
     ctx.putImageData(this.fogPixels, 0, 0);
     texture.refresh();
-  }
-
-  private fogBandMask(
-    fog: {
-      cellWidth: number;
-      cellHeight: number;
-      gridSize: number;
-      isRevealedCell(cx: number, cy: number): boolean;
-    },
-    cam: Phaser.Cameras.Scene2D.Camera,
-  ): Uint8Array {
-    const band = new Uint8Array(fog.gridSize * fog.gridSize);
-    const minCx = Math.max(0, Math.floor(cam.scrollX / fog.cellWidth) - 4);
-    const maxCx = Math.min(fog.gridSize - 1, Math.ceil((cam.scrollX + cam.width) / fog.cellWidth) + 4);
-    const minCy = Math.max(0, Math.floor(cam.scrollY / fog.cellHeight) - 4);
-    const maxCy = Math.min(fog.gridSize - 1, Math.ceil((cam.scrollY + cam.height) / fog.cellHeight) + 4);
-    for (let cy = minCy; cy <= maxCy; cy += 1) {
-      for (let cx = minCx; cx <= maxCx; cx += 1) {
-        const revealed = fog.isRevealedCell(cx, cy);
-        let edge = false;
-        for (let oy = -3; oy <= 3 && !edge; oy += 1) {
-          for (let ox = -3; ox <= 3; ox += 1) {
-            if (fog.isRevealedCell(cx + ox, cy + oy) !== revealed) {
-              edge = true;
-              break;
-            }
-          }
-        }
-        if (edge) band[cy * fog.gridSize + cx] = 1;
-      }
-    }
-    return band;
-  }
-
-  private fogDensityAt(
-    fog: {
-      cellWidth: number;
-      cellHeight: number;
-      gridSize: number;
-      cellCenter(cx: number, cy: number): { x: number; y: number };
-      isRevealedCell(cx: number, cy: number): boolean;
-    },
-    x: number,
-    y: number,
-    vision: number,
-    band: Uint8Array,
-  ): number {
-    const cx = Math.max(0, Math.min(fog.gridSize - 1, Math.floor(x / fog.cellWidth)));
-    const cy = Math.max(0, Math.min(fog.gridSize - 1, Math.floor(y / fog.cellHeight)));
-    const revealed = fog.isRevealedCell(cx, cy);
-    const distToShip = Math.hypot(x - this.ship.x, y - this.ship.y);
-    if ((band[cy * fog.gridSize + cx] ?? 0) === 0) {
-      if (revealed) return 0;
-      if (distToShip > vision * 1.35) return 1;
-    }
-    let nearestRevealed = fog.cellWidth * 4;
-    let nearestFog = fog.cellWidth * 4;
-    for (let oy = -3; oy <= 3; oy += 1) {
-      for (let ox = -3; ox <= 3; ox += 1) {
-        const nx = cx + ox;
-        const ny = cy + oy;
-        if (nx < 0 || ny < 0 || nx >= fog.gridSize || ny >= fog.gridSize) continue;
-        const center = fog.cellCenter(nx, ny);
-        const dist = Math.hypot(x - center.x, y - center.y);
-        if (fog.isRevealedCell(nx, ny)) nearestRevealed = Math.min(nearestRevealed, dist);
-        else nearestFog = Math.min(nearestFog, dist);
-      }
-    }
-    return mistFieldDensity(nearestRevealed, nearestFog, distToShip, vision, fog.cellWidth);
   }
 
   private updateMistWisps(
@@ -983,6 +951,42 @@ export class SeaScene extends Phaser.Scene {
         this.scene.start("sea");
       },
     };
+  }
+}
+
+function chamferDistance(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  out: Float32Array,
+  towardSet: boolean,
+): void {
+  const inf = 1e6;
+  for (let i = 0; i < mask.length; i += 1) {
+    const inside = (mask[i] ?? 0) > 0;
+    out[i] = inside === towardSet ? 0 : inf;
+  }
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = y * width + x;
+      let dist = out[i] ?? inf;
+      if (x > 0) dist = Math.min(dist, (out[i - 1] ?? inf) + 1);
+      if (y > 0) dist = Math.min(dist, (out[i - width] ?? inf) + 1);
+      if (x > 0 && y > 0) dist = Math.min(dist, (out[i - width - 1] ?? inf) + 1.4142);
+      if (x + 1 < width && y > 0) dist = Math.min(dist, (out[i - width + 1] ?? inf) + 1.4142);
+      out[i] = dist;
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const i = y * width + x;
+      let dist = out[i] ?? inf;
+      if (x + 1 < width) dist = Math.min(dist, (out[i + 1] ?? inf) + 1);
+      if (y + 1 < height) dist = Math.min(dist, (out[i + width] ?? inf) + 1);
+      if (x + 1 < width && y + 1 < height) dist = Math.min(dist, (out[i + width + 1] ?? inf) + 1.4142);
+      if (x > 0 && y + 1 < height) dist = Math.min(dist, (out[i + width - 1] ?? inf) + 1.4142);
+      out[i] = dist;
+    }
   }
 }
 
