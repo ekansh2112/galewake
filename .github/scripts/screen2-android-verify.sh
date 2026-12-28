@@ -176,12 +176,50 @@ print(water if water > fog else 0)
 PY
 }
 
+scene_kind() {
+  python3 - "$1" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+green = water = navy = 0
+for y in range(int(h * 0.25), int(h * 0.85), 3):
+    for x in range(int(w * 0.25), int(w * 0.80), 3):
+        r, g, b = px[x, y]
+        if g > r + 20 and g > b + 10 and g > 70:
+            green += 1
+        if b > r + 20 and b > 90 and g > 70:
+            water += 1
+        if r < 40 and g < 50 and 20 < b < 80:
+            navy += 1
+if water >= 12000 and green < 8000:
+    print("sea")
+elif navy >= 8000:
+    print("dialogue")
+elif green >= 8000:
+    print("island")
+else:
+    print("unknown")
+PY
+}
+
 on_island() {
   local shot="$1"
-  local water grass
+  local kind water
+  kind="$(scene_kind "$shot")"
   water="$(harbor_water_pixels "$shot")"
-  echo "island detect edge water=${water}"
-  [ "$water" -ge 80 ]
+  echo "island detect kind=${kind} edge water=${water}"
+  [ "$kind" = "island" ] || [ "$kind" = "dialogue" ] || [ "$water" -ge 80 ]
+}
+
+on_sea() {
+  local shot="$1"
+  local kind
+  kind="$(scene_kind "$shot")"
+  echo "sea detect kind=${kind}"
+  [ "$kind" = "sea" ]
 }
 
 dialogue_navy_pixels() {
@@ -451,28 +489,50 @@ if [ "$NAVY_AFTER" -ge 20000 ] || [ "$NAVY_AFTER" -ge $((NAVY / 8)) ]; then
 fi
 
 sailed=0
-for attempt in $(seq 1 12); do
+for attempt in $(seq 1 24); do
   adb exec-out screencap -p > /tmp/screen2-seek-sail.png
+  KIND="$(scene_kind /tmp/screen2-seek-sail.png)"
   GOLD="$(dock_button_pixels /tmp/screen2-seek-sail.png)"
-  echo "sail seek ${attempt}: interact button pixels ${GOLD}"
-  if ! on_island /tmp/screen2-seek-sail.png; then
+  echo "sail seek ${attempt}: kind=${KIND} interact button pixels ${GOLD}"
+  if [ "$KIND" = "sea" ]; then
+    cp /tmp/screen2-seek-sail.png "$OUT_DIR/screen2-android-undocked.png"
     sailed=1
     break
   fi
-  if [ "$GOLD" -ge 80 ]; then
-    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-    sleep 1.2
-    adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
-    if ! on_island "$OUT_DIR/screen2-android-undocked.png"; then
-      sailed=1
-      break
+  if [ "$KIND" = "dialogue" ]; then
+    adb shell input tap "$CLOSE_X" "$CLOSE_Y"
+    sleep 0.6
+    continue
+  fi
+  CAP_X="$(captain_centroid /tmp/screen2-seek-sail.png | awk '{print $1}')"
+  GAME_X="$(python3 - "$CAP_X" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
+import sys
+cap, left, right = map(float, sys.argv[1:])
+print((cap - left) * 1280.0 / (right - left + 1.0))
+PY
+)"
+  echo "sail seek captain game x ${GAME_X}"
+  # TALK and SET SAIL share the same gold button. Only tap once the captain is on the pier.
+  if python3 - "$GAME_X" <<'PY'
+import sys
+raise SystemExit(0 if float(sys.argv[1]) <= 340 else 1)
+PY
+  then
+    if [ "$GOLD" -ge 80 ]; then
+      adb shell input tap "$INTERACT_X" "$INTERACT_Y"
+      sleep 1.2
+      adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
+      if on_sea "$OUT_DIR/screen2-android-undocked.png"; then
+        sailed=1
+        break
+      fi
     fi
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 42))" "$((JOY_Y - 18))"
-  sleep 0.45
-  adb shell input motionevent UP "$((JOY_X - 42))" "$((JOY_Y - 18))"
-  sleep 0.25
+  adb shell input motionevent MOVE "$((JOY_X - 46))" "$((JOY_Y - 22))"
+  sleep 0.7
+  adb shell input motionevent UP "$((JOY_X - 46))" "$((JOY_Y - 22))"
+  sleep 0.2
 done
 if [ "$sailed" -ne 1 ]; then
   echo "Failed to set sail back to Open Sea." >&2
@@ -489,6 +549,7 @@ for required in \
   screen2-android-island-idle.png \
   screen2-android-joystick-walk.png \
   screen2-android-npc-dialogue.png \
+  screen2-android-undocked.png \
   screen2-island-walking.mp4
 do
   if [ ! -s "$OUT_DIR/$required" ]; then
