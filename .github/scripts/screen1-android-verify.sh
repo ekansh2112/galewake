@@ -21,8 +21,64 @@ current_focus() {
   adb shell dumpsys window | tr -d '\r' | grep 'mCurrentFocus=' | head -n 1 || true
 }
 
+resumed_activity() {
+  adb shell dumpsys activity activities | tr -d '\r' | grep -E 'topResumedActivity=|mResumedActivity:' | head -n 1 || true
+}
+
+screen_shows_game() {
+  local shot="/tmp/galewake-foreground.png"
+  adb exec-out screencap -p > "$shot" || return 1
+  python3 - "$shot" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+if w <= h:
+    raise SystemExit(1)
+left = im.getpixel((2, h // 2))
+right = im.getpixel((w - 3, h // 2))
+# Landscape Galewake is letterboxed on this emulator.
+if sum(left) < 50 or sum(right) < 50:
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
+game_is_foreground() {
+  local focus resumed
+  focus="$(current_focus)"
+  resumed="$(resumed_activity)"
+  echo "focus: ${focus:-<none>}"
+  echo "resumed: ${resumed:-<none>}"
+  if echo "$focus" | grep -Eq 'ImmersiveModeConfirmation|Not Responding|Application Not Responding|ANR'; then
+    return 1
+  fi
+  if echo "$focus" | grep -q "$PKG"; then
+    return 0
+  fi
+  if echo "$resumed" | grep -q "$PKG"; then
+    return 0
+  fi
+  if screen_shows_game; then
+    echo "Galewake is visible even though window focus is elsewhere."
+    return 0
+  fi
+  return 1
+}
+
 launch_game() {
   adb shell am start -W -n "$ACTIVITY"
+}
+
+bring_game_forward() {
+  if screen_shows_game; then
+    launch_game || true
+    return 0
+  fi
+  echo "Galewake is not visible; force-stopping and relaunching."
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  launch_game || true
 }
 
 save_failure_evidence() {
@@ -37,14 +93,13 @@ dismiss_blockers() {
   local dump="/tmp/uidump.xml"
   local focus
   for _ in $(seq 1 10); do
-    focus="$(current_focus)"
-    echo "focus: ${focus:-<none>}"
-    if echo "$focus" | grep -q "$PKG" && ! echo "$focus" | grep -Eq 'ImmersiveModeConfirmation|Not Responding|Application Not Responding|ANR'; then
+    if game_is_foreground; then
       return 0
     fi
+    focus="$(current_focus)"
     if ! echo "$focus" | grep -Eq 'ImmersiveModeConfirmation|Not Responding|Application Not Responding|ANR|Dialog'; then
       echo "Galewake is not focused; relaunching."
-      launch_game || true
+      bring_game_forward
       sleep 3
       continue
     fi
@@ -271,8 +326,44 @@ adb shell input motionevent MOVE "$DRAG_X" "$DRAG_Y"
 sleep 0.45
 adb exec-out screencap -p > "$OUT_DIR/screen1-android-joystick-held.png"
 adb shell input motionevent UP "$DRAG_X" "$DRAG_Y"
-sleep 0.5
-adb exec-out screencap -p > "$OUT_DIR/screen1-android-joystick-released.png"
+returned=0
+for _ in $(seq 1 15); do
+  sleep 0.2
+  adb exec-out screencap -p > "$OUT_DIR/screen1-android-joystick-released.png"
+  if python3 - "$OUT_DIR/screen1-android-idle.png" "$OUT_DIR/screen1-android-joystick-released.png" <<'PY'
+import sys
+from PIL import Image
+
+def centroid(path):
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    px = im.load()
+    sx = sy = n = 0
+    for y in range(int(h * 0.55), int(h * 0.99)):
+        for x in range(int(w * 0.02), int(w * 0.40)):
+            r, g, b = px[x, y]
+            if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
+                sx += x
+                sy += y
+                n += 1
+    if n < 30:
+        raise SystemExit(1)
+    return sx / n, sy / n
+
+idle = centroid(sys.argv[1])
+released = centroid(sys.argv[2])
+dist = ((released[0] - idle[0]) ** 2 + (released[1] - idle[1]) ** 2) ** 0.5
+print(f"release settle distance {dist:.2f}")
+raise SystemExit(0 if dist <= 12 else 1)
+PY
+  then
+    returned=1
+    break
+  fi
+done
+if [ "$returned" -ne 1 ]; then
+  echo "Joystick knob had not returned before the release screenshot." >&2
+fi
 
 adb shell input tap "$CANNON_X" "$CANNON_Y"
 sleep 0.3

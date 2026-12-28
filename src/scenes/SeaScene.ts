@@ -111,7 +111,7 @@ export class SeaScene extends Phaser.Scene {
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.dockTarget !== null && runtime.overlay === "none";
-    this.controls.update(dt);
+    this.controls.update(delta);
     const input = this.controls.poll();
 
     if (runtime.overlay === "none") {
