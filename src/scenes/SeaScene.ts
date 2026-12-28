@@ -3,7 +3,11 @@ import { ISLANDS, allRumors, distance, dockableIslandAt, getIsland } from "../co
 import type { EchoArtId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
-import { LiveHud, echoChargeRatio } from "../ui/liveHud";
+import { SEA_MAX_SPEED, SEA_TURN_RATE, turnToward } from "../input/stickMath";
+import { LiveHud, echoChargeRatio, socketsShowSwap } from "../ui/liveHud";
+import { FONT } from "../ui/fonts";
+import { HUD_UI } from "../ui/layout";
+import { PX_FONT } from "../v7/pixelUi";
 import { OverlayLayer } from "../ui/overlays";
 import { runtime } from "../game/runtime";
 import { soundEngine } from "../audio/soundEngine";
@@ -99,8 +103,10 @@ export class SeaScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const session = runtime.requireSession();
     const dt = Math.min(32, delta);
-    session.tick(0);
+    session.tick(dt);
     this.controls.hideTouch = runtime.overlay !== "none";
+    this.controls.showSwap = socketsShowSwap();
+    this.controls.showInteract = this.dockTarget !== null && runtime.overlay === "none";
     const input = this.controls.poll();
 
     if (runtime.overlay === "none") {
@@ -125,6 +131,7 @@ export class SeaScene extends Phaser.Scene {
     this.updateDockPrompt();
     this.renderHud();
     this.overlays.refresh();
+    runtime.publishInspection(this.inspect());
 
     this.saveTimer += dt;
     if (this.saveTimer > 8000) {
@@ -166,9 +173,10 @@ export class SeaScene extends Phaser.Scene {
       this.add.image(island.position.x + 36, island.position.y + 8, "px_lighthouse_small").setScale(1.4).setDepth(9);
       this.add
         .text(island.position.x, island.position.y + island.radius * 0.7, island.name.toUpperCase(), {
-          fontFamily: "Courier New, monospace",
-          fontSize: "16px",
-          color: "#f2e5c6",
+          fontFamily: PX_FONT,
+          fontSize: FONT.body,
+          fontStyle: "bold",
+          color: "#f8fafc",
         })
         .setOrigin(0.5)
         .setDepth(10);
@@ -222,22 +230,26 @@ export class SeaScene extends Phaser.Scene {
   }
 
   private steer(axisX: number, axisY: number, dt: number): void {
-    const stats = runtime.requireSession().derivedStats();
-    const speed = stats.sailSpeed * (this.dashMs > 0 ? 1.85 : 1) * (this.stealthMs > 0 ? 1.2 : 1);
-    if (axisX !== 0 || axisY !== 0) {
+    const mag = Math.hypot(axisX, axisY);
+    const dashMul = this.dashMs > 0 ? 1.55 : 1;
+    const stealthMul = this.stealthMs > 0 ? 1.12 : 1;
+    const maxSpeed = SEA_MAX_SPEED * dashMul * stealthMul;
+    if (mag > 0.02) {
       const target = Math.atan2(axisY, axisX);
-      let diff = Phaser.Math.Angle.Wrap(target - this.heading);
-      this.heading += Phaser.Math.Clamp(diff, -0.08, 0.08) * (dt / 16);
-      this.vx += Math.cos(this.heading) * 0.18 * (dt / 16);
-      this.vy += Math.sin(this.heading) * 0.18 * (dt / 16);
+      this.heading = turnToward(this.heading, target, SEA_TURN_RATE * (dt / 1000));
+      const desired = maxSpeed * Math.min(1, mag);
+      const accel = 4.8 * (dt / 16);
+      this.vx += (Math.cos(this.heading) * desired - this.vx) * Math.min(1, accel * 0.08);
+      this.vy += (Math.sin(this.heading) * desired - this.vy) * Math.min(1, accel * 0.08);
+    } else {
+      this.vx *= 0.9;
+      this.vy *= 0.9;
     }
-    const mag = Math.hypot(this.vx, this.vy);
-    if (mag > speed / 18) {
-      this.vx = (this.vx / mag) * (speed / 18);
-      this.vy = (this.vy / mag) * (speed / 18);
+    const speed = Math.hypot(this.vx, this.vy);
+    if (speed > maxSpeed) {
+      this.vx = (this.vx / speed) * maxSpeed;
+      this.vy = (this.vy / speed) * maxSpeed;
     }
-    this.vx *= 0.96;
-    this.vy *= 0.96;
   }
 
   private integrate(dt: number): void {
@@ -247,8 +259,8 @@ export class SeaScene extends Phaser.Scene {
     this.cannonCd = Math.max(0, this.cannonCd - dt);
     this.stealthMs = Math.max(0, this.stealthMs - dt);
     this.cinderMs = Math.max(0, this.cinderMs - dt);
-    const x = Phaser.Math.Clamp(this.ship.x + this.vx * (dt / 16) * 3.2, 40, 6360);
-    const y = Phaser.Math.Clamp(this.ship.y + this.vy * (dt / 16) * 3.2, 40, 6360);
+    const x = Phaser.Math.Clamp(this.ship.x + this.vx * (dt / 1000), 40, 6360);
+    const y = Phaser.Math.Clamp(this.ship.y + this.vy * (dt / 1000), 40, 6360);
     this.ship.setPosition(x, y);
     this.ship.setRotation(this.heading + Math.PI / 2);
     session.moveShip({ x, y }, this.heading, dt);
@@ -273,8 +285,8 @@ export class SeaScene extends Phaser.Scene {
     if (this.dashCd > 0) return;
     this.dashMs = 280;
     this.dashCd = 1100;
-    this.vx += Math.cos(this.heading) * 6;
-    this.vy += Math.sin(this.heading) * 6;
+    this.vx += Math.cos(this.heading) * 90;
+    this.vy += Math.sin(this.heading) * 90;
     runtime.requireSession().grantInvulnerability(320);
     soundEngine.sfx("dash");
   }
@@ -284,8 +296,9 @@ export class SeaScene extends Phaser.Scene {
     this.cannonCd = 420;
     const left = this.heading + Math.PI / 2;
     const right = this.heading - Math.PI / 2;
-    this.spawnShot(left, true, 16);
-    this.spawnShot(right, true, 16);
+    const damage = runtime.requireSession().derivedStats().cannonDamage;
+    this.spawnShot(left, true, damage);
+    this.spawnShot(right, true, damage);
     soundEngine.sfx("cannon");
   }
 
@@ -314,8 +327,8 @@ export class SeaScene extends Phaser.Scene {
   private applySeaEcho(artId: EchoArtId, damage: number, radius: number, durationMs: number): void {
     if (artId === "tempest-blade") {
       soundEngine.sfx("tempest");
-      this.vx += Math.cos(this.heading) * 7;
-      this.vy += Math.sin(this.heading) * 7;
+      this.vx += Math.cos(this.heading) * 110;
+      this.vy += Math.sin(this.heading) * 110;
       this.add.image(this.ship.x, this.ship.y, "px_tempest_arc").setScale(2.4).setDepth(32).setRotation(this.heading);
       this.damagePatrolsInRadius(radius + 20, damage);
     } else if (artId === "cinderwake") {
@@ -348,6 +361,7 @@ export class SeaScene extends Phaser.Scene {
       patrol.sprite.destroy();
       patrol.cone.destroy();
       runtime.requireSession().addGold(patrol.bounty ? 40 : 22);
+      runtime.requireSession().raiseHeat(1);
       runtime.requireSession().chargeEquippedArts();
       soundEngine.sfx("coin");
       return false;
@@ -407,6 +421,7 @@ export class SeaScene extends Phaser.Scene {
       patrol.sprite.destroy();
       patrol.cone.destroy();
       session.addGold(22);
+      session.raiseHeat(1);
       return false;
     });
   }
@@ -510,7 +525,7 @@ export class SeaScene extends Phaser.Scene {
       mode: "sea",
       locationLabel: near ? `UNCHARTED SEA — ${near.name.toUpperCase()} APPROACH` : "UNCHARTED SEA — OPEN WATER",
       hideTouch: runtime.overlay !== "none",
-      interactPrompt: runtime.overlay === "none" && near ? `[E] DOCK: ${near.name.toUpperCase()}` : null,
+      interactPrompt: runtime.overlay === "none" && near ? `DOCK: ${near.name.toUpperCase()}` : null,
       windglass: session.windglass(),
       echoCharge: def && artId ? echoChargeRatio(artId, snap.echo.charge[artId] ?? 0, def.maxCharge) : 0,
       echoName: runtime.activeEchoName(),
@@ -520,7 +535,31 @@ export class SeaScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       dashReady: this.dashCd <= 0,
+      joystick: this.controls.visual(),
+      showSwap: socketsShowSwap(),
     });
+  }
+
+  private inspect() {
+    return {
+      player: { x: this.ship.x, y: this.ship.y },
+      ship: { x: this.ship.x, y: this.ship.y },
+      joystick: this.controls.visual(),
+      colliders: [],
+      water: [],
+      interactTarget: this.dockTarget,
+      hudTop: this.hud.hudTop(),
+      chestsRemaining: 0,
+      guardsAlive: 0,
+      bossHp: 0,
+      bossPhase: 0,
+      bossDefeated: false,
+      dashReady: this.dashCd <= 0,
+      patrolCount: this.patrols.length,
+      patrolHp: this.patrols[0]?.hp ?? 0,
+      ui: [...HUD_UI],
+      ...runtime.sessionFields(),
+    };
   }
 
   private dock(islandId: IslandId): void {
@@ -562,7 +601,67 @@ export class SeaScene extends Phaser.Scene {
       },
       setSail: () => {
         runtime.overlay = "none";
+        const session = runtime.requireSession();
+        session.undockToSea(session.snapshot.player.position, session.snapshot.player.heading);
         this.scene.restart();
+      },
+      shipwreck: () => {
+        runtime.requireSession().forceShipwreck();
+      },
+      grantGold: (amount) => runtime.requireSession().addGold(amount),
+      healFull: () => runtime.requireSession().healFull(),
+      setHeat: (heat) => runtime.requireSession().setHeat(heat),
+      autosave: async () => {
+        await runtime.requireSession().autosave();
+        runtime.continueSummary = runtime.requireSession().continueSummary();
+      },
+      placeAt: (x, y) => {
+        this.ship.setPosition(x, y);
+        this.vx = 0;
+        this.vy = 0;
+      },
+      teleportToBottle: () => {
+        const bottle = this.pickups.find((pickup) => pickup.kind === "bottle");
+        if (!bottle) return;
+        this.ship.setPosition(bottle.sprite.x, bottle.sprite.y);
+        this.vx = 0;
+        this.vy = 0;
+      },
+      placeNearPatrol: () => {
+        const patrol = this.patrols[0];
+        if (!patrol) return;
+        this.ship.setPosition(patrol.x - 50, patrol.y);
+        this.vx = 0;
+        this.vy = 0;
+      },
+      defeatNearestPatrol: () => {
+        const patrol = this.patrols[0];
+        if (!patrol) return;
+        patrol.hp = 0;
+      },
+      placeForBroadside: () => {
+        const patrol = this.patrols[0];
+        if (!patrol) return;
+        patrol.state = "patrol";
+        patrol.heading = Math.PI;
+        this.heading = 0;
+        this.ship.setPosition(patrol.x, patrol.y + 32);
+        this.ship.setRotation(this.heading + Math.PI / 2);
+        this.vx = 0;
+        this.vy = 0;
+      },
+      unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
+      forceChoice: (choiceId, optionId) => {
+        try {
+          runtime.requireSession().resolveChoice(choiceId, optionId);
+        } catch {
+          // Choice may already be recorded.
+        }
+      },
+      returnToTitle: () => {
+        runtime.overlay = "none";
+        runtime.continueSummary = runtime.requireSession().continueSummary();
+        this.scene.start("title");
       },
       newVoyage: () => {
         runtime.startNewVoyage();

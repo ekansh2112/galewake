@@ -47,6 +47,12 @@ jobs:
       - name: Build web assets
         run: npm run build
 
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright mobile E2E
+        run: npx playwright test
+
       - name: Sync Capacitor Android
         run: npx cap sync android
 

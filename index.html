@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no"
     />
-    <meta name="theme-color" content="#07141c" />
+    <meta name="theme-color" content="#061019" />
     <title>Galewake — The Shattered Wake</title>
     <style>
       html,
@@ -15,7 +15,10 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: #07141c;
+        background: #061019;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+          env(safe-area-inset-left);
+        box-sizing: border-box;
       }
       #game-root {
         width: 100%;
@@ -24,6 +27,7 @@
       canvas {
         image-rendering: pixelated;
         image-rendering: crisp-edges;
+        touch-action: none;
       }
     </style>
   </head>

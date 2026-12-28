@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { JOYSTICK, TOUCH_BUTTONS } from "../ui/layout";
+import { applyStickCurve, clampStickKnob } from "./stickMath";
 
 export interface ControlState {
   axisX: number;
@@ -12,11 +14,23 @@ export interface ControlState {
   build: boolean;
 }
 
+export interface JoystickVisual {
+  baseX: number;
+  baseY: number;
+  knobX: number;
+  knobY: number;
+  dx: number;
+  dy: number;
+  active: boolean;
+}
+
 export class GameControls {
-  private readonly keys: Record<string, Phaser.Input.Keyboard.Key>;
+  private readonly keys: Record<string, Phaser.Input.Keyboard.Key> | null;
   private pointerId: number | null = null;
   private stickX = 0;
   private stickY = 0;
+  private knobX: number = JOYSTICK.baseX;
+  private knobY: number = JOYSTICK.baseY;
   private attackQueued = false;
   private dashQueued = false;
   private echoQueued = false;
@@ -25,43 +39,36 @@ export class GameControls {
   private logQueued = false;
   private buildQueued = false;
   hideTouch = false;
-  private readonly stickOrigin = { x: 122, y: 594 };
-  private readonly buttons = {
-    attack: { x: 1178, y: 598, r: 48 },
-    dash: { x: 1068, y: 626, r: 38 },
-    echo: { x: 1118, y: 512, r: 40 },
-    log: { x: 986, y: 46, r: 28 },
-    build: { x: 1055, y: 46, r: 28 },
-    interact: { x: 1140, y: 440, r: 36 },
-  };
+  showSwap = false;
+  showInteract = false;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(private readonly scene: Phaser.Scene) {
     const keyboard = scene.input.keyboard;
-    if (!keyboard) {
-      throw new Error("Keyboard input is required");
-    }
-    this.keys = keyboard.addKeys({
-      up: "W",
-      down: "S",
-      left: "A",
-      right: "D",
-      up2: "UP",
-      down2: "DOWN",
-      left2: "LEFT",
-      right2: "RIGHT",
-      attack: "SPACE",
-      attack2: "J",
-      dash: "SHIFT",
-      dash2: "K",
-      echo: "L",
-      echo2: "Q",
-      swap: "R",
-      interact: "E",
-      log: "TAB",
-      log2: "M",
-      build: "B",
-    }) as Record<string, Phaser.Input.Keyboard.Key>;
+    this.keys = keyboard
+      ? (keyboard.addKeys({
+          up: "W",
+          down: "S",
+          left: "A",
+          right: "D",
+          up2: "UP",
+          down2: "DOWN",
+          left2: "LEFT",
+          right2: "RIGHT",
+          attack: "SPACE",
+          attack2: "J",
+          dash: "SHIFT",
+          dash2: "K",
+          echo: "L",
+          echo2: "Q",
+          swap: "R",
+          interact: "E",
+          log: "TAB",
+          log2: "M",
+          build: "B",
+        }) as Record<string, Phaser.Input.Keyboard.Key>)
+      : null;
 
+    scene.input.addPointer(2);
     scene.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       this.onPointerDown(pointer);
     });
@@ -71,6 +78,10 @@ export class GameControls {
     scene.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
       this.onPointerUp(pointer);
     });
+    scene.input.on("pointerupoutside", (pointer: Phaser.Input.Pointer) => {
+      this.onPointerUp(pointer);
+    });
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
   }
 
   poll(): ControlState {
@@ -83,14 +94,15 @@ export class GameControls {
     if (this.pointerId !== null) {
       axisX = this.stickX;
       axisY = this.stickY;
-    }
-    const mag = Math.hypot(axisX, axisY);
-    if (mag > 1) {
-      axisX /= mag;
-      axisY /= mag;
+    } else {
+      const mag = Math.hypot(axisX, axisY);
+      if (mag > 1) {
+        axisX /= mag;
+        axisY /= mag;
+      }
     }
 
-    const state: ControlState = {
+    return {
       axisX,
       axisY,
       attack: this.consume("attack") || this.just("attack") || this.just("attack2"),
@@ -101,19 +113,34 @@ export class GameControls {
       log: this.consume("log") || this.just("log") || this.just("log2"),
       build: this.consume("build") || this.just("build"),
     };
-    return state;
   }
 
-  stickVector(): { x: number; y: number } {
-    return { x: this.stickX, y: this.stickY };
+  visual(): JoystickVisual {
+    return {
+      baseX: JOYSTICK.baseX,
+      baseY: JOYSTICK.baseY,
+      knobX: this.knobX,
+      knobY: this.knobY,
+      dx: this.knobX - JOYSTICK.baseX,
+      dy: this.knobY - JOYSTICK.baseY,
+      active: this.pointerId !== null,
+    };
+  }
+
+  destroy(): void {
+    this.scene.input.off("pointerdown");
+    this.scene.input.off("pointermove");
+    this.scene.input.off("pointerup");
+    this.scene.input.off("pointerupoutside");
+    this.resetStick();
   }
 
   private down(name: string): boolean {
-    return this.keys[name]?.isDown ?? false;
+    return this.keys?.[name]?.isDown ?? false;
   }
 
   private just(name: string): boolean {
-    const key = this.keys[name];
+    const key = this.keys?.[name];
     return key ? Phaser.Input.Keyboard.JustDown(key) : false;
   }
 
@@ -134,25 +161,30 @@ export class GameControls {
   }
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.hideTouch) return;
     const { x, y } = pointer;
-    if (!this.hideTouch && this.inCircle(x, y, this.stickOrigin.x, this.stickOrigin.y, 78)) {
+    if (this.inCircle(x, y, JOYSTICK.baseX, JOYSTICK.baseY, JOYSTICK.hitRadius)) {
       this.pointerId = pointer.id;
       this.updateStick(x, y);
       return;
     }
-    if (this.hideTouch) return;
-    if (this.inCircle(x, y, this.buttons.attack.x, this.buttons.attack.y, this.buttons.attack.r)) {
+    if (this.inCircle(x, y, TOUCH_BUTTONS.attack.x, TOUCH_BUTTONS.attack.y, TOUCH_BUTTONS.attack.r)) {
       this.attackQueued = true;
-    } else if (this.inCircle(x, y, this.buttons.dash.x, this.buttons.dash.y, this.buttons.dash.r)) {
+    } else if (this.inCircle(x, y, TOUCH_BUTTONS.dash.x, TOUCH_BUTTONS.dash.y, TOUCH_BUTTONS.dash.r)) {
       this.dashQueued = true;
-    } else if (this.inCircle(x, y, this.buttons.echo.x, this.buttons.echo.y, this.buttons.echo.r)) {
+    } else if (this.inCircle(x, y, TOUCH_BUTTONS.echo.x, TOUCH_BUTTONS.echo.y, TOUCH_BUTTONS.echo.r)) {
       this.echoQueued = true;
-    } else if (this.inCircle(x, y, this.buttons.log.x, this.buttons.log.y, this.buttons.log.r)) {
+    } else if (this.inCircle(x, y, TOUCH_BUTTONS.log.x, TOUCH_BUTTONS.log.y, TOUCH_BUTTONS.log.r)) {
       this.logQueued = true;
-    } else if (this.inCircle(x, y, this.buttons.build.x, this.buttons.build.y, this.buttons.build.r)) {
+    } else if (this.inCircle(x, y, TOUCH_BUTTONS.build.x, TOUCH_BUTTONS.build.y, TOUCH_BUTTONS.build.r)) {
       this.buildQueued = true;
-    } else if (this.inCircle(x, y, this.buttons.interact.x, this.buttons.interact.y, this.buttons.interact.r)) {
+    } else if (
+      this.showInteract &&
+      this.inCircle(x, y, TOUCH_BUTTONS.interact.x, TOUCH_BUTTONS.interact.y, TOUCH_BUTTONS.interact.r)
+    ) {
       this.interactQueued = true;
+    } else if (this.showSwap && this.inCircle(x, y, TOUCH_BUTTONS.swap.x, TOUCH_BUTTONS.swap.y, TOUCH_BUTTONS.swap.r)) {
+      this.swapQueued = true;
     }
   }
 
@@ -164,19 +196,25 @@ export class GameControls {
 
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
     if (this.pointerId === pointer.id) {
-      this.pointerId = null;
-      this.stickX = 0;
-      this.stickY = 0;
+      this.resetStick();
     }
   }
 
   private updateStick(x: number, y: number): void {
-    const dx = x - this.stickOrigin.x;
-    const dy = y - this.stickOrigin.y;
-    const mag = Math.hypot(dx, dy) || 1;
-    const clamped = Math.min(1, mag / 54);
-    this.stickX = (dx / mag) * clamped;
-    this.stickY = (dy / mag) * clamped;
+    const knob = clampStickKnob(x, y, JOYSTICK.baseX, JOYSTICK.baseY, JOYSTICK.maxRadius);
+    this.knobX = knob.knobX;
+    this.knobY = knob.knobY;
+    const curved = applyStickCurve(knob.rawX, knob.rawY);
+    this.stickX = curved.x;
+    this.stickY = curved.y;
+  }
+
+  private resetStick(): void {
+    this.pointerId = null;
+    this.stickX = 0;
+    this.stickY = 0;
+    this.knobX = JOYSTICK.baseX;
+    this.knobY = JOYSTICK.baseY;
   }
 
   private inCircle(x: number, y: number, cx: number, cy: number, r: number): boolean {

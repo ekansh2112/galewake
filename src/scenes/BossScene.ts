@@ -3,7 +3,10 @@ import { getBoss, getIsland } from "../core/worldData";
 import type { BossId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
-import { LiveHud, echoChargeRatio } from "../ui/liveHud";
+import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
+import { LiveHud, echoChargeRatio, socketsShowSwap } from "../ui/liveHud";
+import { FONT } from "../ui/fonts";
+import { HUD_UI } from "../ui/layout";
 import { OverlayLayer } from "../ui/overlays";
 import { PX_FONT, drawBossHpBar } from "../v7/pixelUi";
 import { runtime } from "../game/runtime";
@@ -134,6 +137,8 @@ export class BossScene extends Phaser.Scene {
     }
     session.tick(dt);
     this.controls.hideTouch = runtime.overlay !== "none";
+    this.controls.showSwap = socketsShowSwap();
+    this.controls.showInteract = false;
     const input = this.controls.poll();
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.dashMs = Math.max(0, this.dashMs - dt);
@@ -147,6 +152,7 @@ export class BossScene extends Phaser.Scene {
       if (input.dash || this.queuedDash) this.tryDash();
       if (input.attack || this.queuedAttack) this.slash();
       if (input.echo || this.queuedEcho) this.fireEcho();
+      if (input.swap) session.swapEchoSockets();
       this.separateFromBoss();
     }
     this.queuedAttack = false;
@@ -161,6 +167,7 @@ export class BossScene extends Phaser.Scene {
     this.drawTelegraphs();
     this.renderHud();
     this.overlays.refresh();
+    runtime.publishInspection(this.inspect());
 
     const runtimeBoss = session.snapshot.bosses[this.bossId];
     if (runtimeBoss.defeated && runtime.overlay !== "claimed" && runtime.overlay !== "ending") {
@@ -169,9 +176,9 @@ export class BossScene extends Phaser.Scene {
   }
 
   private walk(axisX: number, axisY: number, dt: number): void {
-    const speed = (this.dashMs > 0 ? 5.2 : 2.6) * (dt / 16);
-    const nx = Phaser.Math.Clamp(this.player.x + axisX * speed * 18, 170, 1110);
-    const ny = Phaser.Math.Clamp(this.player.y + axisY * speed * 18, 140, 600);
+    const speed = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * (dt / 1000);
+    const nx = Phaser.Math.Clamp(this.player.x + axisX * speed, 170, 1110);
+    const ny = Phaser.Math.Clamp(this.player.y + axisY * speed, 140, 600);
     this.player.setPosition(nx, ny);
     if (axisX !== 0) this.facing = axisX > 0 ? 1 : -1;
     this.player.setFlipX(this.facing < 0);
@@ -441,7 +448,7 @@ export class BossScene extends Phaser.Scene {
     const text = this.add
       .text(x, y, crit ? `-${damage} CRIT!` : `-${damage}!`, {
         fontFamily: PX_FONT,
-        fontSize: "24px",
+        fontSize: FONT.button,
         fontStyle: "bold",
         color: crit ? "#ffe08a" : "#8ef7ff",
         stroke: "#09101a",
@@ -510,7 +517,32 @@ export class BossScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       dashReady: this.dashCd <= 0,
+      joystick: this.controls.visual(),
+      showSwap: socketsShowSwap(),
     });
+  }
+
+  private inspect() {
+    return {
+      player: { x: this.player.x, y: this.player.y },
+      ship: { x: this.player.x, y: this.player.y },
+      joystick: this.controls.visual(),
+      colliders: [],
+      water: [],
+      interactTarget: null,
+      hudTop: this.hud.hudTop(),
+      boss: { x: this.boss.x, y: this.boss.y },
+      chestsRemaining: 0,
+      guardsAlive: this.minions.length,
+      bossHp: runtime.requireSession().snapshot.bosses[this.bossId].hp,
+      bossPhase: runtime.requireSession().snapshot.bosses[this.bossId].phaseIndex,
+      bossDefeated: runtime.requireSession().snapshot.bosses[this.bossId].defeated,
+      dashReady: this.dashCd <= 0,
+      patrolCount: 0,
+      patrolHp: 0,
+      ui: [...HUD_UI],
+      ...runtime.sessionFields(),
+    };
   }
 
   private bindDebug(): void {
@@ -545,6 +577,31 @@ export class BossScene extends Phaser.Scene {
       },
       bossHp: () => runtime.requireSession().snapshot.bosses[this.bossId].hp,
       bossTelegraph: () => this.telegraphActive || this.telegraphs.length > 0,
+      shipwreck: () => {
+        runtime.requireSession().forceShipwreck();
+      },
+      grantGold: (amount) => runtime.requireSession().addGold(amount),
+      healFull: () => runtime.requireSession().healFull(),
+      setHeat: (heat) => runtime.requireSession().setHeat(heat),
+      autosave: async () => {
+        await runtime.requireSession().autosave();
+        runtime.continueSummary = runtime.requireSession().continueSummary();
+      },
+      placeNearBoss: () => this.player.setPosition(this.boss.x - 80, this.boss.y),
+      setBossHp: (hp) => runtime.requireSession().setBossHp(this.bossId, hp),
+      unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
+      forceChoice: (choiceId, optionId) => {
+        try {
+          runtime.requireSession().resolveChoice(choiceId, optionId);
+        } catch {
+          // Choice may already be recorded.
+        }
+      },
+      returnToTitle: () => {
+        runtime.overlay = "none";
+        runtime.continueSummary = runtime.requireSession().continueSummary();
+        this.scene.start("title");
+      },
       newVoyage: () => {
         runtime.startNewVoyage();
         this.scene.start("sea");

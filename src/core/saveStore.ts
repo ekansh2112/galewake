@@ -139,7 +139,11 @@ function assertSaveState(record: Record<string, unknown>): SaveState {
   if (!record.fog || typeof record.fog !== "object") {
     throw new Error("Save is missing fog snapshot");
   }
-  return record as unknown as SaveState;
+  const save = record as unknown as SaveState;
+  if (save.upgrades && typeof save.upgrades.cannon !== "number") {
+    save.upgrades.cannon = 0;
+  }
+  return save;
 }
 
 export function summarizeSave(state: SaveState): VoyageSummary {

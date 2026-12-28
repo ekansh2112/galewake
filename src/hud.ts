@@ -51,7 +51,7 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
   scene.add
     .text(cx, cy - r + 9, "N", {
       fontFamily,
-      fontSize: "11px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#f7dfa0",
     })
@@ -105,7 +105,7 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
     scene.add
       .text(item.x + 7, 125, item.label, {
         fontFamily,
-        fontSize: "10px",
+        fontSize: "16px",
         fontStyle: "bold",
         color: "#dce8f5",
       })
@@ -148,7 +148,7 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
   scene.add
     .text(bx + 173, by + 20, String(cfg.gold) + "g", {
       fontFamily,
-      fontSize: "14px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#fae18c",
     })
@@ -171,7 +171,7 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
   scene.add
     .text(barX + 8, barY + 9, "ECHO: " + cfg.echoName, {
       fontFamily,
-      fontSize: "10px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#f8fafc",
       stroke: "#09121c",
@@ -187,7 +187,7 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
   scene.add
     .text(640, 30, cfg.locationLabel, {
       fontFamily,
-      fontSize: "12px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#f2e5c6",
       letterSpacing: 1.2,
@@ -206,7 +206,7 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
   scene.add
     .text(hx + 14, hy + 27, "HEAT", {
       fontFamily,
-      fontSize: "13px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#f0cfa0",
       letterSpacing: 1,
@@ -321,7 +321,7 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
     scene.add
       .text(b.x, b.y + 16, b.label, {
         fontFamily,
-        fontSize: "10px",
+        fontSize: "16px",
         fontStyle: "bold",
         color: "#f2e8cf",
       })

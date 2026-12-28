@@ -16,10 +16,12 @@ describe("upgrades", () => {
       "sail-speed": 3,
       "cutlass-edge": 1,
       "max-hearts": 2,
+      cannon: 2,
     });
     expect(upgraded.maxHull).toBeGreaterThan(base.maxHull);
     expect(upgraded.sailSpeed).toBeGreaterThan(base.sailSpeed);
     expect(upgraded.cutlassDamage).toBeGreaterThan(base.cutlassDamage);
+    expect(upgraded.cannonDamage).toBeGreaterThan(base.cannonDamage);
     expect(upgraded.maxHearts).toBe(base.maxHearts + 2);
   });
 

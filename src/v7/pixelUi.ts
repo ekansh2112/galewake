@@ -12,7 +12,7 @@ export function drawPixelPanel(
   depth = 1200,
   opts?: { bg?: number; border?: number; innerBorder?: number; alpha?: number }
 ) {
-  const g = scene.add.graphics().setDepth(depth);
+  const g = scene.add.graphics().setDepth(depth).setScrollFactor(0);
   const bg = opts?.bg ?? 0x0d1724;
   const border = opts?.border ?? 0xc49a45;
   const inner = opts?.innerBorder ?? 0x3b506b;
@@ -67,7 +67,7 @@ export function drawPixelButton(
     crimson: { fill: 0x8f1d28, top: 0xd93848, border: 0xff8a95, text: "#ffffff", sub: "#ffd4d8" },
   }[variant];
 
-  const g = scene.add.graphics().setDepth(depth);
+  const g = scene.add.graphics().setDepth(depth).setScrollFactor(0);
   g.fillStyle(0x05090f, 0.55);
   g.fillRect(x + 3, y + 4, w, h);
   g.fillStyle(palette.fill, 1);
@@ -81,31 +81,34 @@ export function drawPixelButton(
     scene.add
       .text(x + w / 2, y + h / 2 - 9, label, {
         fontFamily: PX_FONT,
-        fontSize: opts.fontSize ?? "15px",
+        fontSize: opts.fontSize ?? "20px",
         fontStyle: "bold",
         color: palette.text,
       })
       .setOrigin(0.5)
-      .setDepth(depth + 2);
+      .setDepth(depth + 2)
+      .setScrollFactor(0);
     scene.add
-      .text(x + w / 2, y + h / 2 + 11, opts.sublabel, {
+      .text(x + w / 2, y + h / 2 + 14, opts.sublabel, {
         fontFamily: PX_FONT,
-        fontSize: "11px",
+        fontSize: "16px",
         fontStyle: "bold",
         color: palette.sub,
       })
       .setOrigin(0.5)
-      .setDepth(depth + 2);
+      .setDepth(depth + 2)
+      .setScrollFactor(0);
   } else {
     scene.add
       .text(x + w / 2, y + h / 2, label, {
         fontFamily: PX_FONT,
-        fontSize: opts?.fontSize ?? "15px",
+        fontSize: opts?.fontSize ?? "20px",
         fontStyle: "bold",
         color: palette.text,
       })
       .setOrigin(0.5)
-      .setDepth(depth + 2);
+      .setDepth(depth + 2)
+      .setScrollFactor(0);
   }
 }
 
@@ -118,35 +121,37 @@ export function drawBossHpBar(
   depth = 1050
 ) {
   const bx = 408;
-  const by = 52;
+  const by = 70;
   const bw = 464;
-  const bh = 44;
+  const bh = 52;
 
-  const g = scene.add.graphics().setDepth(depth);
+  const g = scene.add.graphics().setDepth(depth).setScrollFactor(0);
   g.fillStyle(0x09111c, 0.88);
   g.fillRect(bx, by, bw, bh);
   g.lineStyle(2, 0xd93848, 0.95);
   g.strokeRect(bx, by, bw, bh);
 
   scene.add
-    .text(bx + 12, by + 11, bossName + " — " + subtitle, {
+    .text(bx + 12, by + 14, bossName + " — " + subtitle, {
       fontFamily: PX_FONT,
-      fontSize: "12px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#ffe4b8",
     })
     .setOrigin(0, 0.5)
-    .setDepth(depth + 2);
+    .setDepth(depth + 2)
+    .setScrollFactor(0);
 
   scene.add
-    .text(bx + bw - 12, by + 11, phaseLabel, {
+    .text(bx + bw - 12, by + 14, phaseLabel, {
       fontFamily: PX_FONT,
-      fontSize: "11px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#ff7a85",
     })
     .setOrigin(1, 0.5)
-    .setDepth(depth + 2);
+    .setDepth(depth + 2)
+    .setScrollFactor(0);
 
   const barX = bx + 12;
   const barY = by + 23;
@@ -191,7 +196,7 @@ export function drawDialogueChoiceBox(
   scene.add
     .text(x + 128, y + 24, opts.speaker, {
       fontFamily: PX_FONT,
-      fontSize: "16px",
+      fontSize: "18px",
       fontStyle: "bold",
       color: "#fae18c",
     })
@@ -199,7 +204,7 @@ export function drawDialogueChoiceBox(
   scene.add
     .text(x + 128 + opts.speaker.length * 10 + 16, y + 27, "[" + opts.role + "]", {
       fontFamily: PX_FONT,
-      fontSize: "12px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#8eb8d9",
     })
@@ -209,7 +214,7 @@ export function drawDialogueChoiceBox(
   scene.add
     .text(x + 128, y + 50, opts.text, {
       fontFamily: PX_FONT,
-      fontSize: "15px",
+      fontSize: "18px",
       color: "#eef5fc",
       wordWrap: { width: w - 152 },
       lineSpacing: 5,
@@ -223,12 +228,12 @@ export function drawDialogueChoiceBox(
   drawPixelButton(scene, x + 22, btnY, btnW, btnH, opts.choiceA.title, 1220, {
     variant: opts.choiceA.variant ?? "teal",
     sublabel: opts.choiceA.meta,
-    fontSize: "14px",
+    fontSize: "18px",
   });
   drawPixelButton(scene, x + 22 + btnW + 20, btnY, btnW, btnH, opts.choiceB.title, 1220, {
     variant: opts.choiceB.variant ?? "crimson",
     sublabel: opts.choiceB.meta,
-    fontSize: "14px",
+    fontSize: "18px",
   });
 }
 
@@ -240,15 +245,15 @@ export function renderStyleAPlayHud(
 
   // Compact top-right [LOG] and [BUILD] icon buttons beside HEAT plate
   if (cfg.showTopIcons !== false) {
-    drawPixelButton(scene, 956, 22, 60, 48, "LOG", 1010, { variant: "slate", fontSize: "12px" });
-    drawPixelButton(scene, 1024, 22, 62, 48, "BUILD", 1010, { variant: "slate", fontSize: "12px" });
+    drawPixelButton(scene, 956, 22, 60, 48, "LOG", 1010, { variant: "slate", fontSize: "16px" });
+    drawPixelButton(scene, 1024, 22, 62, 48, "BUILD", 1010, { variant: "slate", fontSize: "16px" });
   }
 
   // Optional contextual [DOCK] action pill above the right touch buttons
   if (cfg.dockPrompt) {
     drawPixelButton(scene, 1034, 418, 214, 44, cfg.dockPrompt, 1015, {
       variant: "gold",
-      fontSize: "13px",
+      fontSize: "16px",
     });
   }
 }

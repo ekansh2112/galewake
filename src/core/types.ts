@@ -43,7 +43,7 @@ export type EchoArtId =
   | "tidebreaker"
   | "ash-shadow";
 
-export type UpgradeId = "hull" | "sail-speed" | "cutlass-edge" | "max-hearts";
+export type UpgradeId = "hull" | "sail-speed" | "cutlass-edge" | "max-hearts" | "cannon";
 
 export type NeedleId = "gold" | "crimson" | "cyan";
 
@@ -176,6 +176,7 @@ export interface UpgradeLevels {
   "sail-speed": number;
   "cutlass-edge": number;
   "max-hearts": number;
+  cannon: number;
 }
 
 export interface EchoLoadout {
@@ -265,6 +266,7 @@ export interface DerivedStats {
   maxHull: number;
   sailSpeed: number;
   cutlassDamage: number;
+  cannonDamage: number;
   maxHearts: number;
   visionRadius: number;
 }

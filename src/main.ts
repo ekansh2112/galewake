@@ -25,9 +25,10 @@ async function boot(): Promise<void> {
       keyboard: true,
       mouse: true,
       touch: true,
+      activePointers: 3,
     },
   });
-  void game;
+  (window as unknown as { __galewakeGame?: Phaser.Game }).__galewakeGame = game;
 }
 
 boot().catch((error: unknown) => {

@@ -1,12 +1,17 @@
 import Phaser from "phaser";
 import { getBoss, getIsland } from "../core/worldData";
 import type { IslandId } from "../core/types";
+import { getIslandLayout, isOnPier, slideMove } from "../core/islandLayout";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
-import { LiveHud, echoChargeRatio } from "../ui/liveHud";
+import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
+import { LiveHud, echoChargeRatio, socketsShowSwap } from "../ui/liveHud";
 import { OverlayLayer } from "../ui/overlays";
 import { runtime } from "../game/runtime";
 import { soundEngine } from "../audio/soundEngine";
+import { FONT } from "../ui/fonts";
+import { HUD_UI } from "../ui/layout";
+import { PX_FONT } from "../v7/pixelUi";
 
 interface Walker {
   sprite: Phaser.GameObjects.Image;
@@ -32,10 +37,12 @@ export class IslandScene extends Phaser.Scene {
   private hud!: LiveHud;
   private overlays!: OverlayLayer;
   private player!: Phaser.GameObjects.Image;
+  private ship!: Phaser.GameObjects.Image;
   private facing = 1;
   private attackCd = 0;
   private dashMs = 0;
   private dashCd = 0;
+  private walkBob = 0;
   private npcs: IslandNpc[] = [];
   private guards: Walker[] = [];
   private crates: Phaser.GameObjects.Image[] = [];
@@ -59,7 +66,8 @@ export class IslandScene extends Phaser.Scene {
     soundEngine.playMusic("island");
     this.cameras.main.setBackgroundColor("#1d89ab");
     this.buildMap();
-    this.player = this.add.image(220, 430, "tiny_dungeon", 112).setScale(3.4).setDepth(40);
+    const layout = getIslandLayout(this.islandId);
+    this.player = this.add.image(layout.spawn.x, layout.spawn.y, "tiny_dungeon", 112).setScale(3.4).setDepth(40);
     this.controls = new GameControls(this);
     this.hud = new LiveHud(this);
     this.overlays = new OverlayLayer(this);
@@ -77,6 +85,8 @@ export class IslandScene extends Phaser.Scene {
     const dt = Math.min(32, delta);
     session.tick(dt);
     this.controls.hideTouch = runtime.overlay !== "none";
+    this.controls.showSwap = socketsShowSwap();
+    this.controls.showInteract = this.prompt !== null && runtime.overlay === "none";
     const input = this.controls.poll();
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.dashMs = Math.max(0, this.dashMs - dt);
@@ -104,12 +114,12 @@ export class IslandScene extends Phaser.Scene {
     this.updatePrompt();
     this.renderHud();
     this.overlays.refresh();
-
+    runtime.publishInspection(this.inspect());
   }
 
   private buildMap(): void {
     const island = getIsland(this.islandId);
-    const T = 48;
+    const layout = getIslandLayout(this.islandId);
     for (let r = 0; r < 15; r += 1) {
       for (let c = 0; c < 27; c += 1) {
         if (c < 4) {
@@ -134,33 +144,33 @@ export class IslandScene extends Phaser.Scene {
 
     const pier = this.add.graphics().setDepth(12);
     pier.fillStyle(0x362010, 1);
-    pier.fillRect(114, 336, 198, 66);
+    pier.fillRect(layout.pier.x, layout.pier.y, layout.pier.w, layout.pier.h);
     pier.fillStyle(island.biome === "cinder-volcanic" ? 0x635b6b : 0x9e6738, 1);
-    pier.fillRect(118, 340, 190, 58);
-    this.add.image(146, 454, "px_player_sloop").setScale(2.7).setRotation(1.57).setDepth(22);
+    pier.fillRect(layout.pier.x + 4, layout.pier.y + 4, layout.pier.w - 8, layout.pier.h - 8);
+    this.ship = this.add
+      .image(layout.ship.x, layout.ship.y, "px_player_sloop")
+      .setScale(2.4)
+      .setRotation(1.57)
+      .setDepth(22);
 
-    this.buildHouse(9, 1, true);
-    this.buildHouse(15, 1, island.biome !== "iron-citadel");
+    for (const house of layout.houses) {
+      this.buildHouse(house.x, house.y, house.redRoof);
+    }
     if (island.biome === "bell-market") {
-      this.buildHouse(20, 1, true);
-      for (const x of [470, 625, 815, 975]) {
+      for (const x of [500, 640, 820, 980]) {
         this.add.image(x, 322, "px_market_stall").setScale(3).setDepth(26);
       }
     }
     if (island.biome === "glass-reef") {
       this.add.image(900, 220, "px_shrine_pedestal").setScale(2.6).setDepth(26);
-      this.add.image(760, 280, "px_coral").setScale(2.4).setDepth(24);
-      this.add.image(1040, 300, "px_coral").setScale(2.2).setDepth(24);
     }
     if (island.biome === "mire-mangrove") {
-      this.add.image(820, 200, "px_mangrove").setScale(2.4).setDepth(24);
       this.add.image(980, 260, "px_swamp_lantern").setScale(2.4).setDepth(24);
       this.add.image(700, 300, "px_swamp_lantern").setScale(2.2).setDepth(24);
     }
     if (island.biome === "iron-citadel") {
       this.add.image(500, 160, "px_armada_banner").setScale(2.6).setDepth(24);
       this.add.image(900, 160, "px_armada_banner").setScale(2.6).setDepth(24);
-      this.add.image(1100, 220, "px_iron_wall").setScale(3).setDepth(24);
       this.add.image(1080, 360, "px_cannon_fort").setScale(2.6).setDepth(24);
     }
     if (island.biome === "cinder-volcanic") {
@@ -174,43 +184,47 @@ export class IslandScene extends Phaser.Scene {
     }
     if (island.biome === "lantern-harbor") {
       this.add.image(980, 180, "px_lighthouse_small").setScale(2.2).setDepth(24);
-      this.add.image(1080, 240, "px_palm_tree").setScale(2.6).setDepth(24);
+    }
+    for (const tree of layout.trees) {
+      const key = island.biome === "mire-mangrove" ? "px_mangrove" : island.biome === "glass-reef" ? "px_coral" : "px_palm_tree";
+      this.add.image(tree.x, tree.y, key).setScale(2.4).setDepth(24);
     }
 
     const choice = island.choices[0];
     this.npcs.push({
-      sprite: this.add.image(11 * T, 6.4 * T, "tiny_dungeon", 86).setScale(3.4).setDepth(35),
-      x: 11 * T,
-      y: 6.4 * T,
+      sprite: this.add.image(layout.npc.x, layout.npc.y, "tiny_dungeon", 86).setScale(3.4).setDepth(35),
+      x: layout.npc.x,
+      y: layout.npc.y,
       choiceId: choice?.id ?? null,
       rumorId: island.rumors[0]?.id ?? null,
       name: choice?.npcName ?? "Harbor Voice",
     });
-    this.add.image(11 * T + 6, 5.2 * T, "px_bottle_bubble").setScale(2.2).setDepth(45);
+    this.add.image(layout.npc.x + 6, layout.npc.y - 48, "px_bottle_bubble").setScale(2.2).setDepth(45);
 
-    const chest = this.add.image(20 * T, 8 * T, "tiny_dungeon", 89).setScale(3).setDepth(26);
-    this.crates.push(chest);
-    const crate = this.add.image(18 * T, 10 * T, "px_crate").setScale(2.6).setDepth(26);
-    this.crates.push(crate);
+    for (const chestPos of layout.chests) {
+      const chest = this.add.image(chestPos.x, chestPos.y, "tiny_dungeon", 89).setScale(3).setDepth(26);
+      this.crates.push(chest);
+    }
 
     const heat = runtime.requireSession().snapshot.heat;
     const guardCount = island.tier + heat;
     for (let i = 0; i < guardCount; i += 1) {
       const x = 860 + i * 70;
-      const y = 300 + (i % 2) * 50;
+      const y = 340 + (i % 2) * 50;
       const sprite = this.add.image(x, y, "tiny_dungeon", 96).setScale(3.4).setDepth(36);
       this.guards.push({ sprite, x, y, hp: 28 + island.tier * 8, homeX: x, homeY: y });
     }
 
     const boss = getBoss(island.bossId);
-    this.add.image(1148, 128, "px_iron_wall").setScale(3.4).setDepth(20);
-    this.add.image(1184, 128, "px_iron_wall").setScale(3.4).setDepth(20);
-    this.add.image(1166, 168, "tiny_dungeon", 57).setScale(3.2).setDepth(21);
+    this.add.image(layout.bossGate.x - 28, layout.bossGate.y - 20, "px_iron_wall").setScale(3.2).setDepth(20);
+    this.add.image(layout.bossGate.x + 28, layout.bossGate.y - 20, "px_iron_wall").setScale(3.2).setDepth(20);
+    this.add.image(layout.bossGate.x, layout.bossGate.y + 18, "tiny_dungeon", 57).setScale(3.2).setDepth(21);
     this.add
-      .text(1165, 70, runtime.requireSession().snapshot.bosses[boss.id].defeated ? "CLAIMED" : "BOSS GATE", {
-        fontFamily: "Courier New, monospace",
-        fontSize: "12px",
-        color: "#fae18c",
+      .text(layout.bossGate.x, layout.bossGate.y - 78, runtime.requireSession().snapshot.bosses[boss.id].defeated ? "CLAIMED" : "BOSS GATE", {
+        fontFamily: PX_FONT,
+        fontSize: FONT.hud,
+        fontStyle: "bold",
+        color: "#fde047",
       })
       .setOrigin(0.5)
       .setDepth(21);
@@ -221,29 +235,32 @@ export class IslandScene extends Phaser.Scene {
     this.add.image(col * T + T / 2, row * T + T / 2, sheet, frame).setScale(3).setDepth(depth);
   }
 
-  private buildHouse(startCol: number, startRow: number, redRoof: boolean): void {
+  private buildHouse(x: number, y: number, redRoof: boolean): void {
     const rTop = redRoof ? [52, 53, 53, 54] : [48, 49, 49, 50];
     const rBot = redRoof ? [64, 65, 65, 66] : [60, 61, 61, 62];
     const wall = redRoof ? [72, 73, 73, 75] : [76, 77, 77, 79];
     const door = redRoof ? [84, 85, 84, 84] : [88, 89, 88, 88];
     for (let i = 0; i < 4; i += 1) {
-      this.place("tiny_town", rTop[i] ?? 52, startCol + i, startRow, 25);
-      this.place("tiny_town", rBot[i] ?? 64, startCol + i, startRow + 1, 25);
-      this.place("tiny_town", wall[i] ?? 72, startCol + i, startRow + 2, 24);
-      this.place("tiny_town", door[i] ?? 84, startCol + i, startRow + 3, 24);
+      this.add.image(x + i * 48 + 24, y + 24, "tiny_town", rTop[i] ?? 52).setScale(3).setDepth(25);
+      this.add.image(x + i * 48 + 24, y + 72, "tiny_town", rBot[i] ?? 64).setScale(3).setDepth(25);
+      this.add.image(x + i * 48 + 24, y + 120, "tiny_town", wall[i] ?? 72).setScale(3).setDepth(24);
+      this.add.image(x + i * 48 + 24, y + 168, "tiny_town", door[i] ?? 84).setScale(3).setDepth(24);
     }
   }
 
   private walk(axisX: number, axisY: number, dt: number): void {
-    const speed = (this.dashMs > 0 ? 4.4 : 2.4) * (dt / 16);
-    let nx = this.player.x + axisX * speed * 18;
-    let ny = this.player.y + axisY * speed * 18;
-    nx = Phaser.Math.Clamp(nx, 200, 1220);
-    ny = Phaser.Math.Clamp(ny, 90, 680);
-    if (nx < 200) nx = 200;
-    this.player.setPosition(nx, ny);
-    if (axisX !== 0) this.facing = axisX > 0 ? 1 : -1;
-    this.player.setFlipX(this.facing < 0);
+    const layout = getIslandLayout(this.islandId);
+    const speed = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * (dt / 1000);
+    const nx = this.player.x + axisX * speed;
+    const ny = this.player.y + axisY * speed;
+    const next = slideMove(layout, this.player.x, this.player.y, nx, ny, 16);
+    this.player.setPosition(next.x, next.y);
+    if (axisX !== 0 || axisY !== 0) {
+      this.walkBob += dt / 90;
+      this.player.y += Math.sin(this.walkBob) * 1.4;
+      if (axisX !== 0) this.facing = axisX > 0 ? 1 : -1;
+      this.player.setFlipX(this.facing < 0);
+    }
   }
 
   private tryDash(): void {
@@ -329,26 +346,25 @@ export class IslandScene extends Phaser.Scene {
 
   private updatePrompt(): void {
     this.prompt = null;
-    if (this.player.x < 280 && this.player.y > 340) {
-      this.prompt = "[E] SET SAIL";
+    const layout = getIslandLayout(this.islandId);
+    if (isOnPier(layout, this.player.x, this.player.y) || (this.player.x < 360 && this.player.y > 320 && this.player.y < 430)) {
+      this.prompt = "SET SAIL";
       return;
     }
-    if (this.player.x > 1100 && this.player.y < 220) {
+    if (Phaser.Math.Distance.Between(this.player.x, this.player.y, layout.bossGate.x, layout.bossGate.y) < 80) {
       const boss = getBoss(getIsland(this.islandId).bossId);
-      this.prompt = runtime.requireSession().snapshot.bosses[boss.id].defeated
-        ? "[E] CLAIMED GATE"
-        : "[E] ENTER BOSS";
+      this.prompt = runtime.requireSession().snapshot.bosses[boss.id].defeated ? "CLAIMED GATE" : "ENTER BOSS";
       return;
     }
     for (const npc of this.npcs) {
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, npc.x, npc.y) < 70) {
-        this.prompt = `[E] TALK: ${npc.name.toUpperCase()}`;
+        this.prompt = `TALK: ${npc.name.toUpperCase()}`;
         return;
       }
     }
     for (const crate of this.crates) {
       if (crate.active && Phaser.Math.Distance.Between(this.player.x, this.player.y, crate.x, crate.y) < 46) {
-        this.prompt = "[E] OPEN LOOT";
+        this.prompt = "OPEN LOOT";
         return;
       }
     }
@@ -399,12 +415,12 @@ export class IslandScene extends Phaser.Scene {
         portraitKey: "px_portrait_barkeep",
         optionA: {
           id: a.id,
-          title: `[A] ${a.label.toUpperCase()}`,
+          title: a.label.toUpperCase(),
           meta: `${a.heatDelta >= 0 ? "+" : ""}${a.heatDelta} Heat · ${a.goldDelta >= 0 ? "+" : ""}${a.goldDelta}g`,
         },
         optionB: {
           id: b.id,
-          title: `[B] ${b.label.toUpperCase()}`,
+          title: b.label.toUpperCase(),
           meta: `${b.heatDelta >= 0 ? "+" : ""}${b.heatDelta} Heat · ${b.goldDelta >= 0 ? "+" : ""}${b.goldDelta}g`,
         },
       };
@@ -468,13 +484,38 @@ export class IslandScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       dashReady: this.dashCd <= 0,
+      joystick: this.controls.visual(),
+      showSwap: socketsShowSwap(),
     });
+  }
+
+  private inspect() {
+    const layout = getIslandLayout(this.islandId);
+    return {
+      player: { x: this.player.x, y: this.player.y },
+      ship: { x: this.ship.x, y: this.ship.y },
+      joystick: this.controls.visual(),
+      colliders: layout.colliders,
+      water: [layout.water],
+      interactTarget: this.prompt,
+      hudTop: this.hud.hudTop(),
+      chestsRemaining: this.crates.filter((crate) => crate.active).length,
+      guardsAlive: this.guards.length,
+      bossHp: 0,
+      bossPhase: 0,
+      bossDefeated: false,
+      dashReady: this.dashCd <= 0,
+      patrolCount: 0,
+      patrolHp: 0,
+      ui: [...HUD_UI],
+      ...runtime.sessionFields(),
+    };
   }
 
   private bindDebug(): void {
     runtime.debugActions = {
       talk: () => {
-        this.player.setPosition(this.npcs[0]?.x ?? 528, (this.npcs[0]?.y ?? 307) + 20);
+        this.player.setPosition(this.npcs[0]?.x ?? 560, (this.npcs[0]?.y ?? 404) + 20);
         this.talk();
       },
       choose: (optionId) => this.choose(optionId),
@@ -497,6 +538,35 @@ export class IslandScene extends Phaser.Scene {
       },
       fireEcho: () => {
         this.queuedEcho = true;
+      },
+      shipwreck: () => {
+        runtime.requireSession().forceShipwreck();
+      },
+      grantGold: (amount) => runtime.requireSession().addGold(amount),
+      healFull: () => runtime.requireSession().healFull(),
+      setHeat: (heat) => runtime.requireSession().setHeat(heat),
+      autosave: async () => {
+        await runtime.requireSession().autosave();
+        runtime.continueSummary = runtime.requireSession().continueSummary();
+      },
+      placeAt: (x, y) => this.player.setPosition(x, y),
+      placeNearGuard: () => {
+        const guard = this.guards[0];
+        if (!guard) return;
+        this.player.setPosition(guard.x - 36, guard.y);
+      },
+      unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
+      forceChoice: (choiceId, optionId) => {
+        try {
+          runtime.requireSession().resolveChoice(choiceId, optionId);
+        } catch {
+          // Choice may already be recorded.
+        }
+      },
+      returnToTitle: () => {
+        runtime.overlay = "none";
+        runtime.continueSummary = runtime.requireSession().continueSummary();
+        this.scene.start("title");
       },
       newVoyage: () => {
         runtime.startNewVoyage();

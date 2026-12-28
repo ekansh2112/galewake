@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./worldData";
+export * from "./islandLayout";
 export * from "./fogOfWar";
 export * from "./windglass";
 export * from "./heatAndChoices";

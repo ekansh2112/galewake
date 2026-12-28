@@ -39,9 +39,31 @@ export class TitleScene extends Phaser.Scene {
       if (cloud.x > 1360) cloud.x = -80;
     }
     this.overlays.refresh();
+    runtime.publishInspection({
+      player: { x: 0, y: 0 },
+      ship: { x: 0, y: 0 },
+      joystick: { baseX: 128, baseY: 592, knobX: 128, knobY: 592, dx: 0, dy: 0, active: false },
+      colliders: [],
+      water: [],
+      interactTarget: null,
+      hudTop: 18,
+      chestsRemaining: 0,
+      guardsAlive: 0,
+      bossHp: 0,
+      bossPhase: 0,
+      bossDefeated: false,
+      dashReady: true,
+      patrolCount: 0,
+      patrolHp: 0,
+      ui: [],
+      ...runtime.sessionFields(),
+    });
   }
 
   private drawOcean(): void {
+    if (this.textures.exists("title_ocean")) {
+      this.textures.remove("title_ocean");
+    }
     const oceanTex = this.textures.createCanvas("title_ocean", 320, 180);
     if (oceanTex) {
       const ctx = oceanTex.getContext();
@@ -96,7 +118,7 @@ export class TitleScene extends Phaser.Scene {
     this.add
       .text(640, 68, "GALEWAKE", {
         fontFamily: PX_FONT,
-        fontSize: "42px",
+        fontSize: "46px",
         fontStyle: "bold",
         color: "#fae18c",
       })
@@ -105,7 +127,7 @@ export class TitleScene extends Phaser.Scene {
     this.add
       .text(640, 104, "THE SHATTERED WAKE  ·  OFFLINE 2D SEA RPG", {
         fontFamily: PX_FONT,
-        fontSize: "13px",
+        fontSize: "16px",
         fontStyle: "bold",
         color: "#8ef7ff",
       })
@@ -117,6 +139,7 @@ export class TitleScene extends Phaser.Scene {
     if (summary) {
       drawPixelButton(this, 430, 196, 420, 70, "CONTINUE VOYAGE", 42, {
         variant: "gold",
+        fontSize: "22px",
         sublabel: `${summary.claimedIslandCount}/6 Islands Claimed · ${summary.gold}g · Heat ${summary.heat}/3`,
       });
       this.add.zone(640, 231, 420, 70).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
@@ -127,6 +150,7 @@ export class TitleScene extends Phaser.Scene {
     const newY = summary ? 280 : 210;
     drawPixelButton(this, 430, newY, 420, 70, "NEW VOYAGE", 42, {
       variant: "teal",
+      fontSize: "22px",
       sublabel: "Start fresh on an uncharted archipelago",
     });
     this.add.zone(640, newY + 35, 420, 70).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
@@ -134,7 +158,7 @@ export class TitleScene extends Phaser.Scene {
     });
 
     const howY = summary ? 364 : 294;
-    drawPixelButton(this, 430, howY, 420, 58, "HOW TO PLAY", 42, { variant: "slate" });
+    drawPixelButton(this, 430, howY, 420, 58, "HOW TO PLAY", 42, { variant: "slate", fontSize: "22px" });
     this.add.zone(640, howY + 29, 420, 58).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
       runtime.overlay = "howto";
       this.overlays.refresh();
@@ -143,44 +167,46 @@ export class TitleScene extends Phaser.Scene {
     this.add
       .text(640, 470, "AUTOSAVE READY  ·  LOCAL DEVICE STORAGE", {
         fontFamily: PX_FONT,
-        fontSize: "12px",
-        color: "#dce8f5",
+        fontSize: "16px",
+        color: "#f8fafc",
       })
       .setOrigin(0.5)
       .setDepth(42);
     this.add
       .text(640, 496, "v1.0 ANDROID BUILD  ·  100% SOLO OFFLINE", {
         fontFamily: PX_FONT,
-        fontSize: "12px",
-        color: "#a7bed6",
+        fontSize: "16px",
+        color: "#dce8f5",
       })
       .setOrigin(0.5)
       .setDepth(42);
 
-    drawPixelButton(this, 1040, 24, 100, 40, "MUSIC", 42, { variant: "slate", fontSize: "12px" });
-    drawPixelButton(this, 1150, 24, 100, 40, "SFX", 42, { variant: "slate", fontSize: "12px" });
+    drawPixelButton(this, 1028, 28, 112, 48, "MUSIC", 42, { variant: "slate", fontSize: "18px" });
+    drawPixelButton(this, 1150, 28, 112, 48, "SFX", 42, { variant: "slate", fontSize: "18px" });
     this.musicLabel = this.add
-      .text(1090, 72, soundEngine.musicMuted ? "MUSIC OFF" : "MUSIC ON", {
+      .text(1084, 88, soundEngine.musicMuted ? "MUSIC OFF" : "MUSIC ON", {
         fontFamily: PX_FONT,
-        fontSize: "11px",
-        color: "#f2e8cf",
+        fontSize: "16px",
+        fontStyle: "bold",
+        color: "#f8fafc",
       })
       .setOrigin(0.5)
       .setDepth(43);
     this.sfxLabel = this.add
-      .text(1200, 72, soundEngine.sfxMuted ? "SFX OFF" : "SFX ON", {
+      .text(1206, 88, soundEngine.sfxMuted ? "SFX OFF" : "SFX ON", {
         fontFamily: PX_FONT,
-        fontSize: "11px",
-        color: "#f2e8cf",
+        fontSize: "16px",
+        fontStyle: "bold",
+        color: "#f8fafc",
       })
       .setOrigin(0.5)
       .setDepth(43);
-    this.add.zone(1090, 44, 100, 40).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
+    this.add.zone(1084, 52, 112, 48).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
       soundEngine.unlock();
       soundEngine.toggleMusic();
       this.musicLabel.setText(soundEngine.musicMuted ? "MUSIC OFF" : "MUSIC ON");
     });
-    this.add.zone(1200, 44, 100, 40).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
+    this.add.zone(1206, 52, 112, 48).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
       soundEngine.unlock();
       soundEngine.toggleSfx();
       this.sfxLabel.setText(soundEngine.sfxMuted ? "SFX OFF" : "SFX ON");
@@ -214,6 +240,17 @@ export class TitleScene extends Phaser.Scene {
       closeOverlay: () => {
         runtime.overlay = "none";
         this.overlays.refresh();
+      },
+      autosave: async () => {
+        await runtime.requireSession().autosave();
+        runtime.continueSummary = runtime.requireSession().continueSummary();
+      },
+      returnToTitle: () => {
+        runtime.overlay = "none";
+        if (runtime.session) {
+          runtime.continueSummary = runtime.session.continueSummary();
+        }
+        this.scene.restart();
       },
     };
   }

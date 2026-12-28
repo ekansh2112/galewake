@@ -100,11 +100,42 @@ export class GameSession {
     this.state.gold = Math.max(0, this.state.gold + amount);
   }
 
+  raiseHeat(delta = 1): void {
+    const previousHeat = this.state.heat;
+    this.state.heat = Math.max(0, Math.min(3, this.state.heat + delta)) as HeatLevel;
+    if (previousHeat !== this.state.heat) {
+      this.emit("heat:changed", { heat: this.state.heat });
+    }
+  }
+
+  setHeat(heat: number): void {
+    this.state.heat = Math.max(0, Math.min(3, Math.round(heat))) as HeatLevel;
+  }
+
+  setBossHp(bossId: BossId, hp: number): void {
+    const runtime = this.state.bosses[bossId];
+    const nextHp = Math.max(0, Math.min(runtime.maxHp, hp));
+    this.state.bosses[bossId] = {
+      ...runtime,
+      hp: nextHp,
+      phaseIndex: nextHp <= 0 ? runtime.phaseIndex : nextHp / runtime.maxHp <= 0.33 ? 2 : nextHp / runtime.maxHp <= 0.66 ? 1 : 0,
+      defeated: nextHp <= 0,
+    };
+    if (nextHp <= 0 && !runtime.defeated) {
+      this.onBossDefeated(bossId);
+    }
+  }
+
   healHearts(amount: number): void {
     this.state.player.hearts = Math.min(
       this.state.player.maxHearts,
       this.state.player.hearts + amount,
     );
+  }
+
+  healFull(): void {
+    this.state.player.hearts = this.state.player.maxHearts;
+    this.state.player.invulnerableUntil = 0;
   }
 
   collectRumorSafe(rumorId: string): boolean {
@@ -137,6 +168,10 @@ export class GameSession {
     } catch {
       return null;
     }
+  }
+
+  unlockEcho(artId: EchoArtId): void {
+    this.state.echo = unlockEchoArt(this.state.echo, artId);
   }
 
   swapEchoSockets(): void {
@@ -367,6 +402,12 @@ export class GameSession {
       this.onBossDefeated(bossId);
     }
     return { hit, ...applied };
+  }
+
+  forceShipwreck(): void {
+    this.state.player.invulnerableUntil = 0;
+    this.state.player.hearts = 0;
+    this.salvage();
   }
 
   damagePlayer(amount: number): boolean {

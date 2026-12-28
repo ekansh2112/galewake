@@ -44,6 +44,13 @@ export const UPGRADE_DEFS: Record<UpgradeId, UpgradeDef> = {
     costGrowth: 1.55,
     perLevel: 1,
   },
+  cannon: {
+    id: "cannon",
+    name: "Cannon",
+    baseCost: 42,
+    costGrowth: 1.44,
+    perLevel: 4,
+  },
 };
 
 export const UPGRADE_IDS = Object.keys(UPGRADE_DEFS) as UpgradeId[];
@@ -54,6 +61,7 @@ export function createStartingUpgrades(): UpgradeLevels {
     "sail-speed": 0,
     "cutlass-edge": 0,
     "max-hearts": 0,
+    cannon: 0,
   };
 }
 
@@ -111,6 +119,7 @@ export function deriveStats(upgrades: UpgradeLevels): DerivedStats {
     maxHull: 100 + upgrades.hull * UPGRADE_DEFS.hull.perLevel,
     sailSpeed: 42 + upgrades["sail-speed"] * UPGRADE_DEFS["sail-speed"].perLevel,
     cutlassDamage: 10 + upgrades["cutlass-edge"] * UPGRADE_DEFS["cutlass-edge"].perLevel,
+    cannonDamage: 16 + (upgrades.cannon ?? 0) * UPGRADE_DEFS.cannon.perLevel,
     maxHearts: STARTING_HEARTS + upgrades["max-hearts"] * UPGRADE_DEFS["max-hearts"].perLevel,
     visionRadius: 260 + upgrades.hull * 8,
   };
