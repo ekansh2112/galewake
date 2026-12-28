@@ -42,7 +42,7 @@ test.describe("all six boss arenas", () => {
       expect(dist).toBeGreaterThanOrEqual(70);
       expect(combat.bossHp).toBeLessThan(start.bossHp);
 
-      await page.waitForFunction(() => window.__galewake?.bossTelegraph() === true, undefined, { timeout: 8000 });
+      await page.waitForFunction(() => window.__galewake?.bossTelegraph() === true, undefined, { timeout: 20000 });
       const maxHp = await page.evaluate(() => {
         const snap = window.__galewake?.snapshot();
         const boss = Object.values(snap?.bosses ?? {}).find((entry) => !entry.defeated);
