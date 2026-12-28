@@ -9,6 +9,8 @@ adb wait-for-device
 adb shell input keyevent 82 >/dev/null 2>&1 || true
 adb shell settings put system accelerometer_rotation 0
 adb shell wm set-user-rotation lock 1 >/dev/null 2>&1 || adb shell settings put system user_rotation 1
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put global hide_error_dialogs 1
 adb install -r "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 
 export PATH="$PATH:$HOME/.maestro/bin"
