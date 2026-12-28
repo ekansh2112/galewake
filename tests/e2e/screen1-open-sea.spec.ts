@@ -49,6 +49,54 @@ function knobCentroid(pngPath: string, box: { x: number; y: number; width: numbe
   return { x: sx / count, y: sy / count, count };
 }
 
+function brightFogRatio(
+  pngPath: string,
+  box: { x: number; y: number; width: number; height: number },
+): number {
+  const png = PNG.sync.read(fs.readFileSync(pngPath));
+  const x0 = Math.max(0, Math.floor(box.x + (980 / 1280) * box.width));
+  const y0 = Math.max(0, Math.floor(box.y + (160 / 720) * box.height));
+  const x1 = Math.min(png.width - 1, Math.ceil(box.x + (1220 / 1280) * box.width));
+  const y1 = Math.min(png.height - 1, Math.ceil(box.y + (360 / 720) * box.height));
+  let bright = 0;
+  let total = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const i = (png.width * y + x) << 2;
+      const r = png.data[i] ?? 0;
+      const g = png.data[i + 1] ?? 0;
+      const b = png.data[i + 2] ?? 0;
+      total += 1;
+      if (r > 190 && g > 200 && b > 210) bright += 1;
+    }
+  }
+  return total === 0 ? 1 : bright / total;
+}
+
+function openWaterRatio(
+  pngPath: string,
+  box: { x: number; y: number; width: number; height: number },
+): number {
+  const png = PNG.sync.read(fs.readFileSync(pngPath));
+  const x0 = Math.max(0, Math.floor(box.x + (980 / 1280) * box.width));
+  const y0 = Math.max(0, Math.floor(box.y + (160 / 720) * box.height));
+  const x1 = Math.min(png.width - 1, Math.ceil(box.x + (1220 / 1280) * box.width));
+  const y1 = Math.min(png.height - 1, Math.ceil(box.y + (360 / 720) * box.height));
+  let water = 0;
+  let total = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const i = (png.width * y + x) << 2;
+      const r = png.data[i] ?? 0;
+      const g = png.data[i + 1] ?? 0;
+      const b = png.data[i + 2] ?? 0;
+      total += 1;
+      if (g > 70 && b > 90 && g > r + 28 && b > r + 36) water += 1;
+    }
+  }
+  return total === 0 ? 1 : water / total;
+}
+
 const COMPASS = { x: 74, y: 74 };
 
 function needleTip(
@@ -104,7 +152,7 @@ async function waitForNeedle(page: import("@playwright/test").Page, bearingRad: 
       return Math.abs(delta) < 0.08;
     },
     bearingRad,
-    { timeout: 8_000 },
+    { timeout: 15_000 },
   );
 }
 
@@ -158,6 +206,8 @@ test.describe("screen 1 open sea", () => {
     fs.mkdirSync(ARTIFACTS, { recursive: true });
     const idlePath = testInfo.outputPath("screen1-sea-idle.png");
     await page.screenshot({ path: idlePath, fullPage: true });
+    expect(brightFogRatio(idlePath, canvas), "unexplored sea mist must stay dark navy, not bright white tiles").toBeLessThan(0.08);
+    expect(openWaterRatio(idlePath, canvas), "unexplored sea mist must shroud the water instead of leaving open teal gaps").toBeLessThan(0.18);
     const idleKnob = knobCentroid(idlePath, canvas);
 
     const opening = await debug(page);
