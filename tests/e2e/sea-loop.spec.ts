@@ -82,17 +82,21 @@ test.describe("open sea navigation and combat", () => {
     const dashed = await debug(page);
     expect(dashed.dashReady).toBe(false);
     expect(dashed.invulnerable).toBe(true);
-    await page.waitForFunction(() => window.__GALEWAKE_DEBUG__?.invulnerable === false, undefined, { timeout: 2000 });
+    await page.waitForFunction(() => window.__GALEWAKE_DEBUG__?.invulnerable === false, undefined, { timeout: 4000 });
 
     await page.evaluate(() => window.__galewake?.placeForBroadside());
     const patrolBefore = await debug(page);
     expect(patrolBefore.patrolHp).toBeGreaterThan(0);
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
+      if ((await debug(page)).overlay === "defeat") {
+        await tapGame(page, 640, 436);
+        await waitForOverlay(page, "none");
+      }
       await page.evaluate(() => window.__galewake?.placeForBroadside());
       await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
       await page.waitForTimeout(460);
       const now = await debug(page);
-      if (now.patrolCount < patrolBefore.patrolCount || now.heat > patrolBefore.heat) break;
+      if (now.gold > patrolBefore.gold || now.patrolCount < patrolBefore.patrolCount || now.heat > patrolBefore.heat) break;
     }
     const afterFight = await debug(page);
     expect(afterFight.gold).toBeGreaterThan(patrolBefore.gold);

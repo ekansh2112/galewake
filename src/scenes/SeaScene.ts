@@ -660,7 +660,7 @@ export class SeaScene extends Phaser.Scene {
         patrol.state = "patrol";
         patrol.heading = Math.PI;
         this.heading = 0;
-        this.ship.setPosition(patrol.x, patrol.y + 32);
+        this.ship.setPosition(patrol.x, patrol.y + 96);
         this.ship.setRotation(this.heading + Math.PI / 2);
         this.vx = 0;
         this.vy = 0;
