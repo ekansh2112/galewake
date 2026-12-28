@@ -145,7 +145,7 @@ n = 0
 for y in range(max(0, cy - 55), min(h, cy + 55)):
     for x in range(max(0, cx - 55), min(w, cx + 55)):
         r, g, b = px[x, y]
-        if r > 200 and g > 150 and b < 130 and r - b > 70:
+        if r > 170 and g > 110 and b < 160 and r - b > 40:
             n += 1
 print(n)
 PY
@@ -279,7 +279,7 @@ for attempt in $(seq 1 16); do
   adb exec-out screencap -p > /tmp/screen2-seek-dock.png
   GOLD="$(dock_button_pixels /tmp/screen2-seek-dock.png)"
   echo "dock seek ${attempt}: dock button pixels ${GOLD}"
-  if [ "$GOLD" -ge 120 ]; then
+  if [ "$GOLD" -ge 80 ]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     for _ in $(seq 1 8); do
       sleep 0.4
@@ -395,11 +395,11 @@ if [ "$held_moved" -ne 1 ]; then
 fi
 
 talked=0
-for attempt in $(seq 1 10); do
+for attempt in $(seq 1 18); do
   adb exec-out screencap -p > /tmp/screen2-seek-npc.png
   GOLD="$(dock_button_pixels /tmp/screen2-seek-npc.png)"
   echo "npc seek ${attempt}: interact button pixels ${GOLD}"
-  if [ "$GOLD" -ge 120 ]; then
+  if [ "$GOLD" -ge 80 ]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     sleep 0.8
     adb exec-out screencap -p > "$OUT_DIR/screen2-android-npc-dialogue.png"
@@ -410,10 +410,25 @@ for attempt in $(seq 1 10); do
       break
     fi
   fi
-  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X + 40))" "$((JOY_Y - 12))"
-  sleep 0.35
-  adb shell input motionevent UP "$((JOY_X + 40))" "$((JOY_Y - 12))"
+  CAP_X="$(captain_centroid /tmp/screen2-seek-npc.png | awk '{print $1}')"
+  echo "npc seek captain x ${CAP_X}"
+  if python3 - "$CAP_X" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
+import sys
+cap, left, right = map(float, sys.argv[1:])
+game_x = (cap - left) * 1280.0 / (right - left + 1.0)
+raise SystemExit(0 if game_x > 640 else 1)
+PY
+  then
+    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+    adb shell input motionevent MOVE "$((JOY_X - 36))" "$((JOY_Y - 8))"
+    sleep 0.28
+    adb shell input motionevent UP "$((JOY_X - 36))" "$((JOY_Y - 8))"
+  else
+    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+    adb shell input motionevent MOVE "$((JOY_X + 36))" "$((JOY_Y - 10))"
+    sleep 0.28
+    adb shell input motionevent UP "$((JOY_X + 36))" "$((JOY_Y - 10))"
+  fi
   sleep 0.25
 done
 if [ "$talked" -ne 1 ]; then
@@ -442,7 +457,7 @@ for attempt in $(seq 1 12); do
     sailed=1
     break
   fi
-  if [ "$GOLD" -ge 120 ]; then
+  if [ "$GOLD" -ge 80 ]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     sleep 1.2
     adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
