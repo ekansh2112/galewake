@@ -1,0 +1,20 @@
+appId: tech.projectbase.galewake
+---
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd:
+    timeout: 8000
+- tapOn:
+    point: "50%,34%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- startRecording: screen1-open-sea
+- swipe:
+    start: "18%,82%"
+    end: "28%,88%"
+    duration: 900
+- tapOn:
+    point: "86%,82%"
+- tapOn:
+    point: "78%,86%"
+- stopRecording

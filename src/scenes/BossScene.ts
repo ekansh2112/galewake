@@ -139,6 +139,7 @@ export class BossScene extends Phaser.Scene {
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = false;
+    this.controls.update(dt);
     const input = this.controls.poll();
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.dashMs = Math.max(0, this.dashMs - dt);

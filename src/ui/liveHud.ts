@@ -6,6 +6,13 @@ import { FONT } from "./fonts";
 import { HUD_TOP, JOYSTICK, SAFE, TOUCH_BUTTONS } from "./layout";
 import { runtime } from "../game/runtime";
 
+export interface SeaHudModel {
+  objectiveBanner: string;
+  compassNeedleRad: number;
+  compassCue: string;
+  dockReady: boolean;
+}
+
 export interface LiveHudModel {
   mode: "sea" | "island" | "boss";
   locationLabel: string;
@@ -22,6 +29,7 @@ export interface LiveHudModel {
   dashReady: boolean;
   joystick: JoystickVisual;
   showSwap: boolean;
+  seaHud?: SeaHudModel | null;
 }
 
 export class LiveHud {
@@ -34,13 +42,13 @@ export class LiveHud {
     const g = this.scene.add.graphics().setDepth(1000).setScrollFactor(0);
     this.nodes.push(g);
 
-    this.drawWindglass(g, model);
+    this.drawCompass(g, model);
     this.drawVitals(g, model);
     this.drawLocation(model);
     this.drawHeat(g, model);
     this.drawTopButtons();
     if (model.interactPrompt) {
-      this.drawInteract(model.interactPrompt);
+      this.drawInteract(model.interactPrompt, Boolean(model.seaHud?.dockReady));
     }
     if (!model.hideTouch) {
       this.drawTouch(g, model);
@@ -87,7 +95,7 @@ export class LiveHud {
     return node;
   }
 
-  private drawWindglass(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
+  private drawCompass(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
     const cx = 66 + SAFE.side - 8;
     const cy = 64 + HUD_TOP - 8;
     const r = 44;
@@ -101,30 +109,15 @@ export class LiveHud {
     g.fillCircle(cx, cy, r - 4);
     this.addText(cx, cy - r + 10, "N", FONT.hud, "#fde047");
 
-    const reading = model.windglass;
-    const goldDeg = reading ? Phaser.Math.RadToDeg(reading.gold.bearingRad + reading.gold.wobbleRad) : 20;
-    const crimsonDeg = reading
-      ? Phaser.Math.RadToDeg(reading.crimson.bearingRad + reading.crimson.wobbleRad)
-      : 80;
-    const cyanDeg = reading ? Phaser.Math.RadToDeg(reading.cyan.bearingRad + reading.cyan.wobbleRad) : 140;
-    this.drawNeedle(g, cx, cy, goldDeg, r - 11, 0xf5c842);
-    this.drawNeedle(g, cx, cy, crimsonDeg, r - 10, 0xf24452);
-    this.drawNeedle(g, cx, cy, cyanDeg, r - 10, 0x36e6f5);
+    const needleRad = model.seaHud?.compassNeedleRad ?? -Math.PI / 2;
+    this.drawNeedle(g, cx, cy, Phaser.Math.RadToDeg(needleRad), r - 12, 0xf5c842);
     g.fillStyle(0xf5d682, 1);
     g.fillCircle(cx, cy, 4.5);
 
-    g.fillStyle(0x0b1623, 0.9);
-    g.fillRoundedRect(14 + SAFE.side - 8, 118 + HUD_TOP - 8, 148, 26, 3);
-    const legend = [
-      { x: 26, color: 0xf5c842, label: "TRD" },
-      { x: 72, color: 0xf24452, label: "DNG" },
-      { x: 118, color: 0x36e6f5, label: "RLC" },
-    ];
-    for (const item of legend) {
-      g.fillStyle(item.color, 1);
-      g.fillCircle(item.x, 131 + HUD_TOP - 8, 4);
-      this.addText(item.x + 8, 131 + HUD_TOP - 8, item.label, FONT.badge, "#f8fafc", 0, 0.5);
-    }
+    const cue = model.seaHud?.compassCue ?? "HOLD COURSE";
+    g.fillStyle(0x0b1623, 0.92);
+    g.fillRoundedRect(14 + SAFE.side - 8, 118 + HUD_TOP - 8, 156, 28, 3);
+    this.addText(22 + SAFE.side - 8, 132 + HUD_TOP - 8, cue, FONT.body, "#fde047", 0, 0.5);
   }
 
   private drawNeedle(
@@ -138,10 +131,10 @@ export class LiveHud {
     const rad = Phaser.Math.DegToRad(deg - 90);
     const tipX = cx + Math.cos(rad) * len;
     const tipY = cy + Math.sin(rad) * len;
-    const backX = cx - Math.cos(rad) * 10;
-    const backY = cy - Math.sin(rad) * 10;
-    const perpX = -Math.sin(rad) * 4.2;
-    const perpY = Math.cos(rad) * 4.2;
+    const backX = cx - Math.cos(rad) * 12;
+    const backY = cy - Math.sin(rad) * 12;
+    const perpX = -Math.sin(rad) * 6;
+    const perpY = Math.cos(rad) * 6;
     g.fillStyle(color, 1);
     g.beginPath();
     g.moveTo(tipX, tipY);
@@ -153,7 +146,7 @@ export class LiveHud {
   }
 
   private drawVitals(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
-    const bx = 128;
+    const bx = 178;
     const by = HUD_TOP + 8;
     g.fillStyle(0x0b1623, 0.9);
     g.fillRoundedRect(bx, by, 248, 82, 4);
@@ -197,12 +190,13 @@ export class LiveHud {
 
   private drawLocation(model: LiveHudModel): void {
     const g = this.scene.add.graphics().setDepth(1008).setScrollFactor(0);
-    g.fillStyle(0x0b1623, 0.9);
-    g.fillRoundedRect(400, HUD_TOP, 480, 38, 3);
-    g.lineStyle(1.2, 0x8f7344, 0.8);
-    g.strokeRoundedRect(400, HUD_TOP, 480, 38, 3);
+    const banner = model.seaHud?.objectiveBanner ?? model.locationLabel;
+    g.fillStyle(0x0b1623, 0.92);
+    g.fillRoundedRect(440, HUD_TOP, 492, 42, 3);
+    g.lineStyle(1.4, model.seaHud?.dockReady ? 0xf5c842 : 0x8f7344, 0.95);
+    g.strokeRoundedRect(440, HUD_TOP, 492, 42, 3);
     this.nodes.push(g);
-    this.addText(640, HUD_TOP + 19, model.locationLabel, FONT.hud, "#f8fafc");
+    this.addText(686, HUD_TOP + 21, banner, FONT.body, model.seaHud?.dockReady ? "#fde047" : "#f8fafc");
   }
 
   private drawHeat(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
@@ -246,27 +240,49 @@ export class LiveHud {
     this.addText(x + w / 2, y + h / 2, label, FONT.hud, "#f8fafc");
   }
 
-  private drawInteract(label: string): void {
+  private drawInteract(label: string, dockReady: boolean): void {
     const g = this.scene.add.graphics().setDepth(1015).setScrollFactor(0);
     const x = TOUCH_BUTTONS.interact.x;
     const y = TOUCH_BUTTONS.interact.y;
-    g.fillStyle(0xb88424, 1);
-    g.fillCircle(x, y, TOUCH_BUTTONS.interact.r);
-    g.lineStyle(3, 0xffe49e, 1);
-    g.strokeCircle(x, y, TOUCH_BUTTONS.interact.r);
+    const radius = dockReady ? TOUCH_BUTTONS.interact.r + 4 : TOUCH_BUTTONS.interact.r;
+    if (dockReady) {
+      g.fillStyle(0xf5c842, 0.28);
+      g.fillCircle(x, y, radius + 10);
+    }
+    g.fillStyle(dockReady ? 0xf0c14a : 0xb88424, 1);
+    g.fillCircle(x, y, radius);
+    g.lineStyle(4, 0xffe49e, 1);
+    g.strokeCircle(x, y, radius);
     this.nodes.push(g);
-    this.addText(x, y - 52, label, FONT.hud, "#fde047", 0.5, 0.5, "#09121c");
-    this.addText(x, y, interactAction(label), FONT.hud, "#140d04");
+    this.addText(x, y - 58, label, FONT.hud, "#fde047", 0.5, 0.5, "#09121c");
+    this.addText(x, y, interactAction(label), FONT.button, "#140d04");
   }
 
   private drawTouch(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
     const stick = model.joystick;
-    g.fillStyle(0x0b1521, stick.active ? 0.62 : 0.42);
-    g.fillCircle(JOYSTICK.baseX, JOYSTICK.baseY, JOYSTICK.ring);
-    g.lineStyle(3, stick.active ? 0xfde047 : 0xd9e8f5, stick.active ? 0.9 : 0.42);
-    g.strokeCircle(JOYSTICK.baseX, JOYSTICK.baseY, JOYSTICK.ring);
-    g.fillStyle(stick.active ? 0xfde047 : 0xf0e4c8, 0.92);
-    g.fillCircle(stick.knobX, stick.knobY, 24);
+    g.fillStyle(0x0b1521, stick.active ? 0.72 : 0.5);
+    g.fillCircle(stick.baseX, stick.baseY, JOYSTICK.ring);
+    g.lineStyle(4, stick.active ? 0xfde047 : 0xd9e8f5, stick.active ? 1 : 0.7);
+    g.strokeCircle(stick.baseX, stick.baseY, JOYSTICK.ring);
+    g.lineStyle(2, 0xe8f3ff, stick.active ? 0.7 : 0.35);
+    g.strokeCircle(stick.baseX, stick.baseY, JOYSTICK.ring - 14);
+    const ticks = [
+      [0, -1],
+      [0, 1],
+      [-1, 0],
+      [1, 0],
+    ] as const;
+    for (const [tx, ty] of ticks) {
+      g.fillStyle(stick.active ? 0xfde047 : 0xe8f3ff, 0.9);
+      g.fillCircle(stick.baseX + tx * (JOYSTICK.ring - 8), stick.baseY + ty * (JOYSTICK.ring - 8), 3.4);
+    }
+
+    g.fillStyle(0x060b12, 0.45);
+    g.fillCircle(stick.knobX + 2, stick.knobY + 3, JOYSTICK.knobRadius + 1);
+    g.fillStyle(stick.active ? 0xfff3b0 : 0xf0e4c8, 1);
+    g.fillCircle(stick.knobX, stick.knobY, JOYSTICK.knobRadius);
+    g.lineStyle(3, stick.active ? 0xffffff : 0xf8f1dc, 1);
+    g.strokeCircle(stick.knobX, stick.knobY, JOYSTICK.knobRadius);
 
     const attackLabel = model.mode === "sea" ? "CANNON" : "ATTACK";
     this.drawRoundButton(g, TOUCH_BUTTONS.attack.x, TOUCH_BUTTONS.attack.y, 46, 0x26384d, 0xf2d179, attackLabel);
@@ -313,7 +329,7 @@ export class LiveHud {
 }
 
 function interactAction(label: string): string {
-  if (label.startsWith("DOCK")) return "DOCK";
+  if (label.startsWith("DOCK") || label.includes("tap DOCK")) return "DOCK";
   if (label.includes("SET SAIL")) return "SAIL";
   if (label.startsWith("TALK")) return "TALK";
   if (label.includes("LOOT")) return "LOOT";

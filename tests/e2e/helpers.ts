@@ -64,6 +64,48 @@ export async function dragJoystick(page: Page, dx: number, dy: number, holdMs = 
   await page.waitForTimeout(holdMs);
 }
 
+export interface HeldTouch {
+  move: (gameDx: number, gameDy: number, steps?: number) => Promise<void>;
+  end: () => Promise<void>;
+}
+
+export async function beginTouchDrag(
+  page: Page,
+  gameX: number,
+  gameY: number,
+): Promise<HeldTouch> {
+  const start = await canvasPoint(page, gameX, gameY);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: start.x, y: start.y, id: 1 }],
+  });
+  let current = { ...start };
+  return {
+    async move(gameDx: number, gameDy: number, steps = 8) {
+      const end = await canvasPoint(page, gameX + gameDx, gameY + gameDy);
+      for (let i = 1; i <= steps; i += 1) {
+        current = {
+          x: start.x + ((end.x - start.x) * i) / steps,
+          y: start.y + ((end.y - start.y) * i) / steps,
+        };
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x: current.x, y: current.y, id: 1 }],
+        });
+        await page.waitForTimeout(24);
+      }
+    },
+    async end() {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await page.waitForTimeout(280);
+    },
+  };
+}
+
 export async function releasePointer(page: Page): Promise<void> {
   await page.mouse.up();
   await page.waitForTimeout(80);

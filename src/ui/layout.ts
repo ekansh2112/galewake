@@ -10,16 +10,21 @@ export const SAFE = {
 export const JOYSTICK = {
   baseX: 128,
   baseY: 592,
-  ring: 64,
-  maxRadius: 44,
-  hitRadius: 86,
+  ring: 54,
+  maxRadius: 32,
+  hitRadius: 118,
+  knobRadius: 22,
+  zoneLeft: 8,
+  zoneRight: 390,
+  zoneTop: 400,
+  zoneBottom: 712,
 } as const;
 
 export const TOUCH_BUTTONS = {
   attack: { x: 1174, y: 590, r: 50 },
   dash: { x: 1062, y: 622, r: 40 },
   echo: { x: 1048, y: 492, r: 40 },
-  interact: { x: 1148, y: 428, r: 40 },
+  interact: { x: 1148, y: 428, r: 46 },
   swap: { x: 968, y: 500, r: 32 },
   log: { x: 980, y: 43, r: 32 },
   build: { x: 1053, y: 43, r: 34 },
@@ -37,5 +42,5 @@ export const HUD_UI = [
   { id: "log", x: 948, y: HUD_TOP, w: 64, h: 50 },
   { id: "build", x: 1020, y: HUD_TOP, w: 66, h: 50 },
   { id: "heat", x: 1094, y: HUD_TOP, w: 166, h: 54 },
-  { id: "location", x: 400, y: HUD_TOP, w: 480, h: 38 },
+  { id: "location", x: 440, y: HUD_TOP, w: 492, h: 42 },
 ] as const;

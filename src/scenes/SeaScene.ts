@@ -3,7 +3,8 @@ import { ISLANDS, allRumors, distance, dockableIslandAt, getIsland } from "../co
 import type { EchoArtId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
-import { SEA_MAX_SPEED, SEA_TURN_RATE, turnToward } from "../input/stickMath";
+import { SEA_ACCEL, SEA_DRAG, SEA_MAX_SPEED, SEA_TURN_RATE, expApproach, lerpAngle, turnToward } from "../input/stickMath";
+import { readSeaObjective } from "../core/seaObjective";
 import { LiveHud, echoChargeRatio, socketsShowSwap } from "../ui/liveHud";
 import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
@@ -63,6 +64,8 @@ export class SeaScene extends Phaser.Scene {
   private queuedCannon = false;
   private queuedEcho = false;
   private queuedDash = false;
+  private compassNeedleRad = -Math.PI / 2;
+  private lastDt = 16;
 
   constructor() {
     super("sea");
@@ -103,10 +106,12 @@ export class SeaScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const session = runtime.requireSession();
     const dt = Math.min(32, delta);
+    this.lastDt = dt;
     session.tick(dt);
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.dockTarget !== null && runtime.overlay === "none";
+    this.controls.update(dt);
     const input = this.controls.poll();
 
     if (runtime.overlay === "none") {
@@ -231,19 +236,19 @@ export class SeaScene extends Phaser.Scene {
 
   private steer(axisX: number, axisY: number, dt: number): void {
     const mag = Math.hypot(axisX, axisY);
-    const dashMul = this.dashMs > 0 ? 1.55 : 1;
-    const stealthMul = this.stealthMs > 0 ? 1.12 : 1;
+    const dashMul = this.dashMs > 0 ? 1.35 : 1;
+    const stealthMul = this.stealthMs > 0 ? 1.08 : 1;
     const maxSpeed = SEA_MAX_SPEED * dashMul * stealthMul;
+    const dtSec = dt / 1000;
     if (mag > 0.02) {
       const target = Math.atan2(axisY, axisX);
-      this.heading = turnToward(this.heading, target, SEA_TURN_RATE * (dt / 1000));
+      this.heading = turnToward(this.heading, target, SEA_TURN_RATE * dtSec);
       const desired = maxSpeed * Math.min(1, mag);
-      const accel = 4.8 * (dt / 16);
-      this.vx += (Math.cos(this.heading) * desired - this.vx) * Math.min(1, accel * 0.08);
-      this.vy += (Math.sin(this.heading) * desired - this.vy) * Math.min(1, accel * 0.08);
+      this.vx = expApproach(this.vx, Math.cos(this.heading) * desired, SEA_ACCEL, dtSec);
+      this.vy = expApproach(this.vy, Math.sin(this.heading) * desired, SEA_ACCEL, dtSec);
     } else {
-      this.vx *= 0.9;
-      this.vy *= 0.9;
+      this.vx = expApproach(this.vx, 0, SEA_DRAG, dtSec);
+      this.vy = expApproach(this.vy, 0, SEA_DRAG, dtSec);
     }
     const speed = Math.hypot(this.vx, this.vy);
     if (speed > maxSpeed) {
@@ -521,12 +526,20 @@ export class SeaScene extends Phaser.Scene {
     const artId = snap.echo.sockets[0];
     const def = artId ? ECHO_ARTS[artId] : null;
     const near = this.dockTarget ? getIsland(this.dockTarget) : null;
+    const objective = readSeaObjective(snap, { x: this.ship.x, y: this.ship.y });
+    this.compassNeedleRad = lerpAngle(this.compassNeedleRad, objective.bearingRad, 1 - Math.exp(-7 * (this.lastDt / 1000)));
     this.hud.render({
       mode: "sea",
-      locationLabel: near ? `UNCHARTED SEA — ${near.name.toUpperCase()} APPROACH` : "UNCHARTED SEA — OPEN WATER",
+      locationLabel: objective.banner,
       hideTouch: runtime.overlay !== "none",
-      interactPrompt: runtime.overlay === "none" && near ? `DOCK: ${near.name.toUpperCase()}` : null,
+      interactPrompt: runtime.overlay === "none" && near ? "DOCK" : null,
       windglass: session.windglass(),
+      seaHud: {
+        objectiveBanner: objective.banner,
+        compassNeedleRad: this.compassNeedleRad,
+        compassCue: objective.cue,
+        dockReady: objective.dockReady,
+      },
       echoCharge: def && artId ? echoChargeRatio(artId, snap.echo.charge[artId] ?? 0, def.maxCharge) : 0,
       echoName: runtime.activeEchoName(),
       echoColor: runtime.activeEchoColor(),
@@ -545,6 +558,8 @@ export class SeaScene extends Phaser.Scene {
       player: { x: this.ship.x, y: this.ship.y },
       ship: { x: this.ship.x, y: this.ship.y },
       joystick: this.controls.visual(),
+      compassNeedleRad: this.compassNeedleRad,
+      objectiveBanner: readSeaObjective(runtime.requireSession().snapshot, { x: this.ship.x, y: this.ship.y }).banner,
       colliders: [],
       water: [],
       interactTarget: this.dockTarget,

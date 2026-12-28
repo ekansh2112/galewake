@@ -82,6 +82,8 @@ export interface GalewakeInspection {
   player: { x: number; y: number };
   ship: { x: number; y: number };
   joystick: JoystickVisual;
+  compassNeedleRad?: number;
+  objectiveBanner?: string;
   colliders: Rect[];
   water: Rect[];
   interactTarget: string | null;
@@ -151,6 +153,8 @@ class GameRuntime {
     player: { x: 0, y: 0 },
     ship: { x: 0, y: 0 },
     joystick: { baseX: 128, baseY: 592, knobX: 128, knobY: 592, dx: 0, dy: 0, active: false },
+    compassNeedleRad: -Math.PI / 2,
+    objectiveBanner: "",
     colliders: [],
     water: [],
     interactTarget: null,

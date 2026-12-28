@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { JOYSTICK, TOUCH_BUTTONS } from "../ui/layout";
+import { GAME_HEIGHT, GAME_WIDTH, JOYSTICK, TOUCH_BUTTONS } from "../ui/layout";
 import { applyStickCurve, clampStickKnob } from "./stickMath";
 
 export interface ControlState {
@@ -24,11 +24,19 @@ export interface JoystickVisual {
   active: boolean;
 }
 
+interface GamePoint {
+  x: number;
+  y: number;
+}
+
 export class GameControls {
   private readonly keys: Record<string, Phaser.Input.Keyboard.Key> | null;
   private pointerId: number | null = null;
+  private nativeTouchId: number | null = null;
   private stickX = 0;
   private stickY = 0;
+  private baseX: number = JOYSTICK.baseX;
+  private baseY: number = JOYSTICK.baseY;
   private knobX: number = JOYSTICK.baseX;
   private knobY: number = JOYSTICK.baseY;
   private attackQueued = false;
@@ -41,6 +49,13 @@ export class GameControls {
   hideTouch = false;
   showSwap = false;
   showInteract = false;
+
+  private readonly onTouchStart = (event: TouchEvent) => this.handleTouchStart(event);
+  private readonly onTouchMove = (event: TouchEvent) => this.handleTouchMove(event);
+  private readonly onTouchEnd = (event: TouchEvent) => this.handleTouchEnd(event);
+  private readonly onPointerDown = (event: PointerEvent) => this.handlePointerDown(event);
+  private readonly onPointerMove = (event: PointerEvent) => this.handlePointerMove(event);
+  private readonly onPointerUp = (event: PointerEvent) => this.handlePointerUp(event);
 
   constructor(private readonly scene: Phaser.Scene) {
     const keyboard = scene.input.keyboard;
@@ -70,18 +85,44 @@ export class GameControls {
 
     scene.input.addPointer(2);
     scene.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-      this.onPointerDown(pointer);
+      this.onPhaserDown(pointer);
     });
     scene.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
-      this.onPointerMove(pointer);
+      this.onPhaserMove(pointer);
     });
     scene.input.on("pointerup", (pointer: Phaser.Input.Pointer) => {
-      this.onPointerUp(pointer);
+      this.onPhaserUp(pointer);
     });
     scene.input.on("pointerupoutside", (pointer: Phaser.Input.Pointer) => {
-      this.onPointerUp(pointer);
+      this.onPhaserUp(pointer);
     });
+
+    const opts: AddEventListenerOptions = { capture: true, passive: false };
+    window.addEventListener("touchstart", this.onTouchStart, opts);
+    window.addEventListener("touchmove", this.onTouchMove, opts);
+    window.addEventListener("touchend", this.onTouchEnd, opts);
+    window.addEventListener("touchcancel", this.onTouchEnd, opts);
+    window.addEventListener("pointerdown", this.onPointerDown, opts);
+    window.addEventListener("pointermove", this.onPointerMove, opts);
+    window.addEventListener("pointerup", this.onPointerUp, opts);
+    window.addEventListener("pointercancel", this.onPointerUp, opts);
+
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
+  }
+
+  update(dtMs: number): void {
+    if (this.pointerId !== null || this.nativeTouchId !== null) return;
+    const ease = 1 - Math.exp(-14 * (dtMs / 1000));
+    this.baseX += (JOYSTICK.baseX - this.baseX) * ease;
+    this.baseY += (JOYSTICK.baseY - this.baseY) * ease;
+    this.knobX += (this.baseX - this.knobX) * ease;
+    this.knobY += (this.baseY - this.knobY) * ease;
+    if (Math.hypot(this.knobX - JOYSTICK.baseX, this.knobY - JOYSTICK.baseY) < 0.4) {
+      this.baseX = JOYSTICK.baseX;
+      this.baseY = JOYSTICK.baseY;
+      this.knobX = JOYSTICK.baseX;
+      this.knobY = JOYSTICK.baseY;
+    }
   }
 
   poll(): ControlState {
@@ -91,7 +132,7 @@ export class GameControls {
     const down = this.down("down") || this.down("down2");
     let axisX = (right ? 1 : 0) - (left ? 1 : 0);
     let axisY = (down ? 1 : 0) - (up ? 1 : 0);
-    if (this.pointerId !== null) {
+    if (this.pointerId !== null || this.nativeTouchId !== null) {
       axisX = this.stickX;
       axisY = this.stickY;
     } else {
@@ -117,13 +158,13 @@ export class GameControls {
 
   visual(): JoystickVisual {
     return {
-      baseX: JOYSTICK.baseX,
-      baseY: JOYSTICK.baseY,
+      baseX: this.baseX,
+      baseY: this.baseY,
       knobX: this.knobX,
       knobY: this.knobY,
-      dx: this.knobX - JOYSTICK.baseX,
-      dy: this.knobY - JOYSTICK.baseY,
-      active: this.pointerId !== null,
+      dx: this.knobX - this.baseX,
+      dy: this.knobY - this.baseY,
+      active: this.pointerId !== null || this.nativeTouchId !== null,
     };
   }
 
@@ -132,7 +173,15 @@ export class GameControls {
     this.scene.input.off("pointermove");
     this.scene.input.off("pointerup");
     this.scene.input.off("pointerupoutside");
-    this.resetStick();
+    window.removeEventListener("touchstart", this.onTouchStart, true);
+    window.removeEventListener("touchmove", this.onTouchMove, true);
+    window.removeEventListener("touchend", this.onTouchEnd, true);
+    window.removeEventListener("touchcancel", this.onTouchEnd, true);
+    window.removeEventListener("pointerdown", this.onPointerDown, true);
+    window.removeEventListener("pointermove", this.onPointerMove, true);
+    window.removeEventListener("pointerup", this.onPointerUp, true);
+    window.removeEventListener("pointercancel", this.onPointerUp, true);
+    this.resetStick(true);
   }
 
   private down(name: string): boolean {
@@ -160,14 +209,95 @@ export class GameControls {
     return value;
   }
 
-  private onPointerDown(pointer: Phaser.Input.Pointer): void {
+  private onPhaserDown(pointer: Phaser.Input.Pointer): void {
     if (this.hideTouch) return;
-    const { x, y } = pointer;
-    if (this.inCircle(x, y, JOYSTICK.baseX, JOYSTICK.baseY, JOYSTICK.hitRadius)) {
-      this.pointerId = pointer.id;
+    if (this.nativeTouchId !== null) return;
+    this.beginOrTap(pointer.id, pointer.x, pointer.y);
+  }
+
+  private onPhaserMove(pointer: Phaser.Input.Pointer): void {
+    if (this.nativeTouchId !== null) return;
+    if (this.pointerId === pointer.id) {
+      this.updateStick(pointer.x, pointer.y);
+    }
+  }
+
+  private onPhaserUp(pointer: Phaser.Input.Pointer): void {
+    if (this.nativeTouchId !== null) return;
+    if (this.pointerId === pointer.id) {
+      this.resetStick(false);
+    }
+  }
+
+  private handleTouchStart(event: TouchEvent): void {
+    if (this.hideTouch) return;
+    for (const touch of Array.from(event.changedTouches)) {
+      const point = this.clientToGame(touch.clientX, touch.clientY);
+      if (!point) continue;
+      if (this.inJoystickZone(point.x, point.y) && this.nativeTouchId === null) {
+        this.nativeTouchId = touch.identifier;
+        this.pointerId = touch.identifier;
+        this.placeBase(point.x, point.y);
+        this.updateStick(point.x, point.y);
+        if (event.cancelable) event.preventDefault();
+        return;
+      }
+      this.queueButtons(point.x, point.y);
+    }
+  }
+
+  private handleTouchMove(event: TouchEvent): void {
+    if (this.nativeTouchId === null) return;
+    const touch = this.findTouch(event, this.nativeTouchId);
+    if (!touch) return;
+    const point = this.clientToGame(touch.clientX, touch.clientY);
+    if (!point) return;
+    this.updateStick(point.x, point.y);
+    if (event.cancelable) event.preventDefault();
+  }
+
+  private handleTouchEnd(event: TouchEvent): void {
+    if (this.nativeTouchId === null) return;
+    const touch = this.findTouch(event, this.nativeTouchId);
+    if (!touch && event.type !== "touchcancel") return;
+    this.nativeTouchId = null;
+    this.resetStick(false);
+  }
+
+  private handlePointerDown(event: PointerEvent): void {
+    if (this.hideTouch) return;
+    if (event.pointerType === "touch") return;
+    const point = this.clientToGame(event.clientX, event.clientY);
+    if (!point) return;
+    this.beginOrTap(event.pointerId, point.x, point.y);
+  }
+
+  private handlePointerMove(event: PointerEvent): void {
+    if (event.pointerType === "touch") return;
+    if (this.pointerId === event.pointerId) {
+      const point = this.clientToGame(event.clientX, event.clientY);
+      if (point) this.updateStick(point.x, point.y);
+    }
+  }
+
+  private handlePointerUp(event: PointerEvent): void {
+    if (event.pointerType === "touch") return;
+    if (this.pointerId === event.pointerId) {
+      this.resetStick(false);
+    }
+  }
+
+  private beginOrTap(id: number, x: number, y: number): void {
+    if (this.inJoystickZone(x, y)) {
+      this.pointerId = id;
+      this.placeBase(x, y);
       this.updateStick(x, y);
       return;
     }
+    this.queueButtons(x, y);
+  }
+
+  private queueButtons(x: number, y: number): void {
     if (this.inCircle(x, y, TOUCH_BUTTONS.attack.x, TOUCH_BUTTONS.attack.y, TOUCH_BUTTONS.attack.r)) {
       this.attackQueued = true;
     } else if (this.inCircle(x, y, TOUCH_BUTTONS.dash.x, TOUCH_BUTTONS.dash.y, TOUCH_BUTTONS.dash.r)) {
@@ -188,20 +318,16 @@ export class GameControls {
     }
   }
 
-  private onPointerMove(pointer: Phaser.Input.Pointer): void {
-    if (this.pointerId === pointer.id) {
-      this.updateStick(pointer.x, pointer.y);
-    }
-  }
-
-  private onPointerUp(pointer: Phaser.Input.Pointer): void {
-    if (this.pointerId === pointer.id) {
-      this.resetStick();
-    }
+  private placeBase(x: number, y: number): void {
+    const margin = JOYSTICK.ring + 10;
+    this.baseX = Phaser.Math.Clamp(x, JOYSTICK.zoneLeft + margin, JOYSTICK.zoneRight - 8);
+    this.baseY = Phaser.Math.Clamp(y, JOYSTICK.zoneTop + 8, JOYSTICK.zoneBottom - margin);
+    this.knobX = this.baseX;
+    this.knobY = this.baseY;
   }
 
   private updateStick(x: number, y: number): void {
-    const knob = clampStickKnob(x, y, JOYSTICK.baseX, JOYSTICK.baseY, JOYSTICK.maxRadius);
+    const knob = clampStickKnob(x, y, this.baseX, this.baseY, JOYSTICK.maxRadius);
     this.knobX = knob.knobX;
     this.knobY = knob.knobY;
     const curved = applyStickCurve(knob.rawX, knob.rawY);
@@ -209,12 +335,49 @@ export class GameControls {
     this.stickY = curved.y;
   }
 
-  private resetStick(): void {
+  private resetStick(immediate: boolean): void {
     this.pointerId = null;
+    this.nativeTouchId = null;
     this.stickX = 0;
     this.stickY = 0;
-    this.knobX = JOYSTICK.baseX;
-    this.knobY = JOYSTICK.baseY;
+    if (immediate) {
+      this.baseX = JOYSTICK.baseX;
+      this.baseY = JOYSTICK.baseY;
+      this.knobX = JOYSTICK.baseX;
+      this.knobY = JOYSTICK.baseY;
+    }
+  }
+
+  private inJoystickZone(x: number, y: number): boolean {
+    if (
+      x >= JOYSTICK.zoneLeft &&
+      x <= JOYSTICK.zoneRight &&
+      y >= JOYSTICK.zoneTop &&
+      y <= JOYSTICK.zoneBottom
+    ) {
+      return true;
+    }
+    return this.inCircle(x, y, JOYSTICK.baseX, JOYSTICK.baseY, JOYSTICK.hitRadius);
+  }
+
+  private clientToGame(clientX: number, clientY: number): GamePoint | null {
+    const canvas = this.scene.game.canvas;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: ((clientX - rect.left) / rect.width) * GAME_WIDTH,
+      y: ((clientY - rect.top) / rect.height) * GAME_HEIGHT,
+    };
+  }
+
+  private findTouch(event: TouchEvent, id: number): Touch | null {
+    for (const list of [event.changedTouches, event.touches]) {
+      for (const touch of Array.from(list)) {
+        if (touch.identifier === id) return touch;
+      }
+    }
+    return null;
   }
 
   private inCircle(x: number, y: number, cx: number, cy: number, r: number): boolean {

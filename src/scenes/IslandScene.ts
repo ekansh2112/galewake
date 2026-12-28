@@ -87,6 +87,7 @@ export class IslandScene extends Phaser.Scene {
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.prompt !== null && runtime.overlay === "none";
+    this.controls.update(dt);
     const input = this.controls.poll();
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.dashMs = Math.max(0, this.dashMs - dt);

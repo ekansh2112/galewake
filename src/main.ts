@@ -5,6 +5,7 @@ import { SeaScene } from "./scenes/SeaScene";
 import { IslandScene } from "./scenes/IslandScene";
 import { BossScene } from "./scenes/BossScene";
 import { runtime } from "./game/runtime";
+import { installA11yBridge } from "./ui/a11yBridge";
 
 async function boot(): Promise<void> {
   await runtime.boot();
@@ -29,6 +30,7 @@ async function boot(): Promise<void> {
     },
   });
   (window as unknown as { __galewakeGame?: Phaser.Game }).__galewakeGame = game;
+  installA11yBridge();
 }
 
 boot().catch((error: unknown) => {

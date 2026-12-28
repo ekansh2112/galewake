@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyStickCurve, clampStickKnob, turnToward } from "../src/input/stickMath";
 
 describe("stick math", () => {
-  it("applies a 0.15 deadzone and a magnitude^1.5 response curve", () => {
+  it("applies a 0.18 deadzone and a magnitude^1.6 response curve", () => {
     expect(applyStickCurve(0.1, 0).mag).toBe(0);
     const half = applyStickCurve(0.6, 0);
     expect(half.mag).toBeGreaterThan(0);
@@ -11,8 +11,8 @@ describe("stick math", () => {
   });
 
   it("clamps the thumb knob inside the outer ring", () => {
-    const knob = clampStickKnob(200, 592, 128, 592, 44);
-    expect(knob.knobX).toBeCloseTo(172, 5);
+    const knob = clampStickKnob(200, 592, 128, 592, 32);
+    expect(knob.knobX).toBeCloseTo(160, 5);
     expect(knob.knobY).toBeCloseTo(592, 5);
   });
 
