@@ -117,34 +117,64 @@ dismiss_blockers || {
   exit 1
 }
 
-map_x() {
-  python3 - "$1" "$WIDTH" "$HEIGHT" <<'PY'
+adb exec-out screencap -p > "$OUT_DIR/screen1-android-title.png"
+read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$(python3 - "$OUT_DIR/screen1-android-title.png" <<'PY'
 import sys
-gx, width, height = map(float, sys.argv[1:])
-scale = min(width / 1280.0, height / 720.0)
-canvas_w = 1280.0 * scale
-left = (width - canvas_w) / 2.0
-print(int(round(left + gx * scale)))
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+
+def differs(color, ref):
+    return abs(color[0] - ref[0]) + abs(color[1] - ref[1]) + abs(color[2] - ref[2]) > 36
+
+left_ref = px[2, h // 2]
+right_ref = px[w - 3, h // 2]
+top_ref = px[w // 2, 2]
+bottom_ref = px[w // 2, h - 3]
+letterbox = px[2, h // 2]
+
+def is_letterbox(color):
+    return sum(color) < 90 and differs(color, (255, 255, 255))
+
+left = 0
+if is_letterbox(left_ref):
+    left = next((x for x in range(w) if differs(px[x, h // 2], left_ref)), 0)
+right = w - 1
+if is_letterbox(right_ref):
+    right = next((x for x in range(w - 1, -1, -1) if differs(px[x, h // 2], right_ref)), w - 1)
+top = 0
+if is_letterbox(top_ref) and is_letterbox(letterbox):
+    top = next((y for y in range(h) if differs(px[w // 2, y], top_ref)), 0)
+bottom = h - 1
+if is_letterbox(bottom_ref) and is_letterbox(letterbox):
+    bottom = next((y for y in range(h - 1, -1, -1) if differs(px[w // 2, y], bottom_ref)), h - 1)
+if right - left < w * 0.4 or bottom - top < h * 0.4:
+    raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
+print(left, top, right, bottom)
+PY
+)"
+echo "canvas ${CANVAS_LEFT},${CANVAS_TOP} ${CANVAS_RIGHT},${CANVAS_BOTTOM}"
+
+map_x() {
+  python3 - "$1" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
+import sys
+gx, left, right = map(float, sys.argv[1:])
+print(int(round(left + gx * ((right - left + 1.0) / 1280.0))))
 PY
 }
 
 map_y() {
-  python3 - "$1" "$WIDTH" "$HEIGHT" <<'PY'
+  python3 - "$1" "$CANVAS_TOP" "$CANVAS_BOTTOM" <<'PY'
 import sys
-gy, width, height = map(float, sys.argv[1:])
-scale = min(width / 1280.0, height / 720.0)
-canvas_h = 720.0 * scale
-top = (height - canvas_h) / 2.0
-print(int(round(top + gy * scale)))
+gy, top, bottom = map(float, sys.argv[1:])
+print(int(round(top + gy * ((bottom - top + 1.0) / 720.0))))
 PY
 }
 
 NEW_X="$(map_x 640)"
 NEW_Y="$(map_y 245)"
-JOY_X="$(map_x 128)"
-JOY_Y="$(map_y 592)"
-DRAG_X="$(map_x 173)"
-DRAG_Y="$(map_y 617)"
 CANNON_X="$(map_x 1174)"
 CANNON_Y="$(map_y 590)"
 DASH_X="$(map_x 1062)"
@@ -188,6 +218,30 @@ if [ "$reached_sea" -ne 1 ]; then
   current_focus >&2 || true
   exit 1
 fi
+
+read -r JOY_X JOY_Y <<<"$(python3 - "$OUT_DIR/screen1-android-idle.png" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+px = im.load()
+sx = sy = n = 0
+for y in range(int(h * 0.55), h):
+    for x in range(int(w * 0.02), int(w * 0.40)):
+        r, g, b = px[x, y]
+        if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
+            sx += x
+            sy += y
+            n += 1
+if n < 30:
+    raise SystemExit("idle joystick knob not found")
+print(int(round(sx / n)), int(round(sy / n)))
+PY
+)"
+DRAG_X=$((JOY_X + 42))
+DRAG_Y=$((JOY_Y + 28))
+echo "joystick drag ${JOY_X},${JOY_Y} -> ${DRAG_X},${DRAG_Y}"
 
 adb shell screenrecord --time-limit 12 --bit-rate 4000000 /sdcard/screen1-open-sea.mp4 &
 RECORD_PID=$!
@@ -241,8 +295,8 @@ idle = centroid(out / "screen1-android-idle.png")
 held = centroid(out / "screen1-android-joystick-held.png")
 released = centroid(out / "screen1-android-joystick-released.png")
 print({"idle": idle, "held": held, "released": released})
-if held[0] - idle[0] < 8:
-    raise SystemExit(f"Android joystick knob did not move right: idle={idle} held={held}")
+if held[0] - idle[0] < 12 or held[1] - idle[1] < 8:
+    raise SystemExit(f"Android joystick knob did not move down-right: idle={idle} held={held}")
 if ((released[0] - idle[0]) ** 2 + (released[1] - idle[1]) ** 2) ** 0.5 > 12:
     raise SystemExit(f"Android joystick knob did not return to center: idle={idle} released={released}")
 PY
