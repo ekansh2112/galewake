@@ -112,6 +112,6 @@ export function deriveStats(upgrades: UpgradeLevels): DerivedStats {
     sailSpeed: 42 + upgrades["sail-speed"] * UPGRADE_DEFS["sail-speed"].perLevel,
     cutlassDamage: 10 + upgrades["cutlass-edge"] * UPGRADE_DEFS["cutlass-edge"].perLevel,
     maxHearts: STARTING_HEARTS + upgrades["max-hearts"] * UPGRADE_DEFS["max-hearts"].perLevel,
-    visionRadius: 180 + upgrades.hull * 6,
+    visionRadius: 260 + upgrades.hull * 8,
   };
 }

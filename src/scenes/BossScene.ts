@@ -147,12 +147,14 @@ export class BossScene extends Phaser.Scene {
       if (input.dash || this.queuedDash) this.tryDash();
       if (input.attack || this.queuedAttack) this.slash();
       if (input.echo || this.queuedEcho) this.fireEcho();
+      this.separateFromBoss();
     }
     this.queuedAttack = false;
     this.queuedDash = false;
     this.queuedEcho = false;
 
     this.updateBoss(dt);
+    this.separateFromBoss();
     this.resolveTelegraphs();
     this.updateMinions(dt);
     this.updateFissures();
@@ -175,6 +177,25 @@ export class BossScene extends Phaser.Scene {
     this.player.setFlipX(this.facing < 0);
   }
 
+  private separateFromBoss(): void {
+    const minDist = 78;
+    const dx = this.player.x - this.boss.x;
+    const dy = this.player.y - this.boss.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= minDist) return;
+    const nx = dist < 0.001 ? 1 : dx / dist;
+    const ny = dist < 0.001 ? 0 : dy / dist;
+    const push = minDist - dist;
+    this.player.setPosition(
+      Phaser.Math.Clamp(this.player.x + nx * push * 0.7, 170, 1110),
+      Phaser.Math.Clamp(this.player.y + ny * push * 0.7, 140, 600),
+    );
+    this.boss.setPosition(
+      Phaser.Math.Clamp(this.boss.x - nx * push * 0.3, 220, 1060),
+      Phaser.Math.Clamp(this.boss.y - ny * push * 0.3, 180, 560),
+    );
+  }
+
   private tryDash(): void {
     if (this.dashCd > 0) return;
     this.dashMs = 240;
@@ -188,7 +209,7 @@ export class BossScene extends Phaser.Scene {
     this.attackCd = 260;
     soundEngine.sfx("slash");
     const session = runtime.requireSession();
-    if (Phaser.Math.Distance.Between(this.player.x, this.player.y, this.boss.x, this.boss.y) < 78) {
+    if (Phaser.Math.Distance.Between(this.player.x, this.player.y, this.boss.x, this.boss.y) < 92) {
       const result = session.strikeBoss(this.bossId);
       this.floatDamage(this.boss.x, this.boss.y - 50, result.hit.damage, result.hit.crit);
       this.hitStop = 50;

@@ -474,19 +474,22 @@ export class SeaScene extends Phaser.Scene {
     const minCy = Math.max(0, Math.floor(cam.scrollY / fog.cellHeight) - 1);
     const maxCy = Math.min(fog.gridSize - 1, Math.ceil((cam.scrollY + cam.height) / fog.cellHeight) + 1);
     const veil = this.add.graphics().setDepth(39);
-    veil.fillStyle(0x0b2233, 0.55);
+    veil.fillStyle(0x0b2233, 0.42);
     this.fogClouds.push(veil);
     for (let cy = minCy; cy <= maxCy; cy += 1) {
       for (let cx = minCx; cx <= maxCx; cx += 1) {
         if (fog.isRevealedCell(cx, cy)) continue;
         const center = fog.cellCenter(cx, cy);
         veil.fillRect(center.x - fog.cellWidth / 2, center.y - fog.cellHeight / 2, fog.cellWidth + 1, fog.cellHeight + 1);
-        if ((cx + cy) % 2 !== 0) continue;
+        const hash = fogCellHash(cx, cy);
+        const jitterX = ((hash & 255) / 255 - 0.5) * fog.cellWidth * 0.62;
+        const jitterY = (((hash >>> 8) & 255) / 255 - 0.5) * fog.cellHeight * 0.62;
+        const scale = 2.05 + ((hash >>> 16) & 255) / 255 * 0.85;
         const cloud = this.add
-          .image(center.x, center.y, "px_cloud_puff")
-          .setDisplaySize(fog.cellWidth * 1.8, fog.cellHeight * 1.8)
+          .image(center.x + jitterX, center.y + jitterY, "px_cloud_puff")
+          .setDisplaySize(fog.cellWidth * scale, fog.cellHeight * scale)
           .setDepth(40)
-          .setAlpha(0.9);
+          .setAlpha(0.86 + ((hash >>> 24) & 15) / 120);
         this.fogClouds.push(cloud);
       }
     }
@@ -567,4 +570,10 @@ export class SeaScene extends Phaser.Scene {
       },
     };
   }
+}
+
+function fogCellHash(cx: number, cy: number): number {
+  let n = Math.imul(cx + 1, 374761393) ^ Math.imul(cy + 1, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return (n ^ (n >>> 16)) >>> 0;
 }

@@ -61,6 +61,7 @@ export class LiveHud {
     color: string,
     originX = 0.5,
     originY = 0.5,
+    stroke?: string,
   ): Phaser.GameObjects.Text {
     const node = this.scene.add
       .text(x, y, text, {
@@ -68,6 +69,9 @@ export class LiveHud {
         fontSize: size,
         fontStyle: "bold",
         color,
+        ...(stroke
+          ? { stroke, strokeThickness: 2 }
+          : {}),
       })
       .setOrigin(originX, originY)
       .setDepth(1022)
@@ -181,7 +185,7 @@ export class LiveHud {
       barH - 4,
       2,
     );
-    this.addText(barX + 8, barY + 9, `ECHO: ${model.echoName}`, "10px", "#09121c", 0, 0.5);
+    this.addText(barX + 8, barY + 9, `ECHO: ${model.echoName}`, "10px", "#f8fafc", 0, 0.5, "#09121c");
   }
 
   private drawLocation(model: LiveHudModel): void {

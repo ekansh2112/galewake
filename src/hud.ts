@@ -173,7 +173,9 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
       fontFamily,
       fontSize: "10px",
       fontStyle: "bold",
-      color: "#09121c",
+      color: "#f8fafc",
+      stroke: "#09121c",
+      strokeThickness: 2,
     })
     .setOrigin(0, 0.5)
     .setDepth(depth + 2);
