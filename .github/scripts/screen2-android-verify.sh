@@ -132,40 +132,56 @@ print(n)
 PY
 }
 
-gold_action_pixels() {
-  python3 - "$1" <<'PY'
+dock_button_pixels() {
+  python3 - "$1" "$INTERACT_X" "$INTERACT_Y" <<'PY'
 import sys
 from PIL import Image
 
 im = Image.open(sys.argv[1]).convert("RGB")
-w, h = im.size
+cx, cy = int(sys.argv[2]), int(sys.argv[3])
 px = im.load()
+w, h = im.size
 n = 0
-for y in range(int(h * 0.42), int(h * 0.78)):
-    for x in range(int(w * 0.72), int(w * 0.98)):
+for y in range(max(0, cy - 55), min(h, cy + 55)):
+    for x in range(max(0, cx - 55), min(w, cx + 55)):
         r, g, b = px[x, y]
-        if r > 200 and g > 150 and b < 120 and r - b > 80:
+        if r > 200 and g > 150 and b < 130 and r - b > 70:
             n += 1
 print(n)
 PY
 }
 
-island_green_pixels() {
-  python3 - "$1" <<'PY'
+harbor_water_pixels() {
+  python3 - "$1" "$CANVAS_LEFT" "$CANVAS_TOP" "$CANVAS_RIGHT" "$CANVAS_BOTTOM" <<'PY'
 import sys
 from PIL import Image
 
-im = Image.open(sys.argv[1]).convert("RGB")
-w, h = im.size
+path, left, top, right, bottom = sys.argv[1], *map(int, sys.argv[2:])
+im = Image.open(path).convert("RGB")
 px = im.load()
-n = 0
-for y in range(int(h * 0.18), int(h * 0.82)):
-    for x in range(int(w * 0.28), int(w * 0.78)):
+water = 0
+fog = 0
+x0 = left + 6
+x1 = left + int((right - left) * 0.05)
+y0 = top + int((bottom - top) * 0.32)
+y1 = top + int((bottom - top) * 0.72)
+for y in range(y0, y1, 2):
+    for x in range(x0, x1, 2):
         r, g, b = px[x, y]
-        if g > r + 15 and g > b + 10 and g > 90:
-            n += 1
-print(n)
+        if r + g + b < 100:
+            fog += 1
+        if b > r + 20 and b > 100 and g > 70:
+            water += 1
+print(water if water > fog else 0)
 PY
+}
+
+on_island() {
+  local shot="$1"
+  local water grass
+  water="$(harbor_water_pixels "$shot")"
+  echo "island detect edge water=${water}"
+  [ "$water" -ge 80 ]
 }
 
 dialogue_navy_pixels() {
@@ -256,21 +272,24 @@ sleep 1
 docked=0
 for attempt in $(seq 1 16); do
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$JOY_X" "$((JOY_Y - 46))"
-  sleep 0.7
-  adb shell input motionevent UP "$JOY_X" "$((JOY_Y - 46))"
+  adb shell input motionevent MOVE "$((JOY_X - 8))" "$((JOY_Y - 46))"
+  sleep 0.85
+  adb shell input motionevent UP "$((JOY_X - 8))" "$((JOY_Y - 46))"
   sleep 0.35
   adb exec-out screencap -p > /tmp/screen2-seek-dock.png
-  GOLD="$(gold_action_pixels /tmp/screen2-seek-dock.png)"
-  echo "dock seek ${attempt}: gold action pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
+  GOLD="$(dock_button_pixels /tmp/screen2-seek-dock.png)"
+  echo "dock seek ${attempt}: dock button pixels ${GOLD}"
+  if [ "$GOLD" -ge 120 ]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-    sleep 1.4
-    adb exec-out screencap -p > "$OUT_DIR/screen2-android-island-idle.png"
-    GREEN="$(island_green_pixels "$OUT_DIR/screen2-android-island-idle.png")"
-    echo "island green pixels: ${GREEN}"
-    if [ "$GREEN" -ge 400 ]; then
-      docked=1
+    for _ in $(seq 1 8); do
+      sleep 0.4
+      adb exec-out screencap -p > "$OUT_DIR/screen2-android-island-idle.png"
+      if on_island "$OUT_DIR/screen2-android-island-idle.png"; then
+        docked=1
+        break
+      fi
+    done
+    if [ "$docked" -eq 1 ]; then
       break
     fi
   fi
@@ -294,13 +313,13 @@ def game_pixel(gx, gy):
     y = int(round(top + gy * ((bottom - top + 1) / 720.0)))
     return px[x, y]
 
-ship = game_pixel(74, 330)
-land = game_pixel(420, 500)
-print({"ship_water": ship, "land": land})
-if not (ship[2] > ship[0] + 15 and ship[2] > 80):
-    raise SystemExit(f"ship is not sitting in water: {ship}")
-if land[1] > land[0] + 10 and land[2] > land[0] + 20 and land[2] > 90:
-    raise SystemExit(f"captain spawn area looks like water: {land}")
+water_samples = [game_pixel(36, 250), game_pixel(42, 540), game_pixel(70, 250)]
+land = game_pixel(420, 520)
+print({"ship_water": water_samples, "land": land})
+if not all(sample[2] > sample[0] + 20 and sample[2] > 90 and sample[1] > 70 for sample in water_samples):
+    raise SystemExit(f"ship is not sitting in water: {water_samples}")
+if not (land[1] > land[0] + 15 and land[1] > land[2] + 10):
+    raise SystemExit(f"captain spawn area is not land: {land}")
 PY
 
 read -r IDLE_CX IDLE_CY IDLE_CN <<<"$(captain_centroid "$OUT_DIR/screen2-android-island-idle.png")"
@@ -378,9 +397,9 @@ fi
 talked=0
 for attempt in $(seq 1 10); do
   adb exec-out screencap -p > /tmp/screen2-seek-npc.png
-  GOLD="$(gold_action_pixels /tmp/screen2-seek-npc.png)"
-  echo "npc seek ${attempt}: gold action pixels ${GOLD}"
-  if [ "$GOLD" -ge 70 ]; then
+  GOLD="$(dock_button_pixels /tmp/screen2-seek-npc.png)"
+  echo "npc seek ${attempt}: interact button pixels ${GOLD}"
+  if [ "$GOLD" -ge 120 ]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     sleep 0.8
     adb exec-out screencap -p > "$OUT_DIR/screen2-android-npc-dialogue.png"
@@ -392,9 +411,9 @@ for attempt in $(seq 1 10); do
     fi
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X + 40))" "$JOY_Y"
+  adb shell input motionevent MOVE "$((JOY_X + 40))" "$((JOY_Y - 12))"
   sleep 0.35
-  adb shell input motionevent UP "$((JOY_X + 40))" "$JOY_Y"
+  adb shell input motionevent UP "$((JOY_X + 40))" "$((JOY_Y - 12))"
   sleep 0.25
 done
 if [ "$talked" -ne 1 ]; then
@@ -417,27 +436,25 @@ fi
 sailed=0
 for attempt in $(seq 1 12); do
   adb exec-out screencap -p > /tmp/screen2-seek-sail.png
-  GOLD="$(gold_action_pixels /tmp/screen2-seek-sail.png)"
-  GREEN="$(island_green_pixels /tmp/screen2-seek-sail.png)"
-  echo "sail seek ${attempt}: gold ${GOLD} green ${GREEN}"
-  if [ "$GREEN" -lt 200 ]; then
+  GOLD="$(dock_button_pixels /tmp/screen2-seek-sail.png)"
+  echo "sail seek ${attempt}: interact button pixels ${GOLD}"
+  if ! on_island /tmp/screen2-seek-sail.png; then
     sailed=1
     break
   fi
-  if [ "$GOLD" -ge 70 ]; then
+  if [ "$GOLD" -ge 120 ]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     sleep 1.2
     adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
-    GREEN_AFTER="$(island_green_pixels "$OUT_DIR/screen2-android-undocked.png")"
-    if [ "$GREEN_AFTER" -lt 200 ]; then
+    if ! on_island "$OUT_DIR/screen2-android-undocked.png"; then
       sailed=1
       break
     fi
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 42))" "$JOY_Y"
-  sleep 0.4
-  adb shell input motionevent UP "$((JOY_X - 42))" "$JOY_Y"
+  adb shell input motionevent MOVE "$((JOY_X - 42))" "$((JOY_Y - 18))"
+  sleep 0.45
+  adb shell input motionevent UP "$((JOY_X - 42))" "$((JOY_Y - 18))"
   sleep 0.25
 done
 if [ "$sailed" -ne 1 ]; then
