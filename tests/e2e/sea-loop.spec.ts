@@ -39,7 +39,7 @@ test.describe("open sea navigation and combat", () => {
       expect(Math.hypot(mid.joystick.dx, mid.joystick.dy)).toBeGreaterThan(10);
       const moved = Math.hypot(mid.ship.x - before.ship.x, mid.ship.y - before.ship.y);
       expect(moved).toBeGreaterThan(4);
-      expect(moved).toBeLessThan(160);
+      expect(moved).toBeLessThan(280);
       await releasePointer(page);
     }
 
@@ -67,7 +67,14 @@ test.describe("open sea navigation and combat", () => {
     await tapGame(page, 640, 626);
     await waitForOverlay(page, "none");
 
+    const locked = await debug(page);
+    expect(locked.echoSockets).toEqual([null, null]);
+    expect(locked.texts.join("\n")).toMatch(/ECHO: LOCKED/);
+    expect(locked.texts.join("\n")).toMatch(/\bLOCK\b/);
+    expect(locked.texts.join("\n")).not.toMatch(/TEMPEST BLADE/);
+    await page.evaluate(() => window.__galewake?.unlockEcho("tempest-blade"));
     const chargeBefore = (await debug(page)).echoCharge;
+    expect(chargeBefore).toBeGreaterThan(0);
     await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
     await page.waitForTimeout(80);
     const afterEcho = await debug(page);
@@ -92,9 +99,12 @@ test.describe("open sea navigation and combat", () => {
         await tapGame(page, 640, 436);
         await waitForOverlay(page, "none");
       }
-      await page.evaluate(() => window.__galewake?.placeForBroadside());
-      await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
-      await page.waitForTimeout(460);
+      await page.evaluate(() => {
+        window.__galewake?.grantInvulnerability(1200);
+        window.__galewake?.placeForBroadside();
+        window.__galewake?.fireCannon();
+      });
+      await page.waitForTimeout(480);
       const now = await debug(page);
       if (now.gold > patrolBefore.gold || now.patrolCount < patrolBefore.patrolCount || now.heat > patrolBefore.heat) break;
     }

@@ -411,7 +411,7 @@ docked=0
 for attempt in $(seq 1 16); do
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.85
+  sleep 0.30
   adb shell input motionevent UP "$((JOY_X - 8))" "$((JOY_Y - 46))"
   sleep 0.35
   adb exec-out screencap -p > /tmp/screen3-seek-dock.png
@@ -444,7 +444,7 @@ fi
 for _ in 1 2 3 4 5; do
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X + 46))" "$((JOY_Y - 6))"
-  sleep 0.55
+  sleep 0.18
   adb shell input motionevent UP "$((JOY_X + 46))" "$((JOY_Y - 6))"
   sleep 0.2
 done
@@ -491,7 +491,7 @@ PY
   else
     adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
     adb shell input motionevent MOVE "$((JOY_X + 40))" "$JOY_Y"
-    sleep 0.12
+    sleep 0.08
     adb shell input tap "$ATTACK_X" "$ATTACK_Y"
     adb shell input motionevent UP "$((JOY_X + 40))" "$JOY_Y"
   fi
@@ -674,7 +674,7 @@ PY
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X + 42))" "$((JOY_Y - 28))"
-  sleep 0.55
+  sleep 0.18
   adb shell input motionevent UP "$((JOY_X + 42))" "$((JOY_Y - 28))"
   sleep 0.2
 done

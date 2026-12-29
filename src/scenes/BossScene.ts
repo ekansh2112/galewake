@@ -4,6 +4,7 @@ import type { BossId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
 import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
+import { MINION_SPEED, bossMoveSpeed, frameDeltaMs } from "../input/movement";
 import { LiveHud, echoChargeRatio, echoCooldownRatio, socketsShowSwap } from "../ui/liveHud";
 import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
@@ -137,7 +138,7 @@ export class BossScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     const session = runtime.requireSession();
-    const dt = Math.min(32, delta);
+    const dt = frameDeltaMs(delta);
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       this.drawTelegraphs();
@@ -303,10 +304,10 @@ export class BossScene extends Phaser.Scene {
     const runtimeBoss = session.snapshot.bosses[this.bossId];
     if (runtimeBoss.defeated) return;
     const phase = runtimeBoss.phaseIndex;
-    const speed = 1.1 + phase * 0.35 + boss.maxHp / 400;
+    const speed = bossMoveSpeed(phase, boss.maxHp);
     const ang = Math.atan2(this.player.y - this.boss.y, this.player.x - this.boss.x);
-    this.boss.x += Math.cos(ang) * speed * (dt / 16);
-    this.boss.y += Math.sin(ang) * speed * (dt / 16);
+    this.boss.x += Math.cos(ang) * speed * (dt / 1000);
+    this.boss.y += Math.sin(ang) * speed * (dt / 1000);
     this.boss.x = Phaser.Math.Clamp(this.boss.x, 220, 1060);
     this.boss.y = Phaser.Math.Clamp(this.boss.y, 180, 560);
 
@@ -481,8 +482,8 @@ export class BossScene extends Phaser.Scene {
     const session = runtime.requireSession();
     for (const minion of this.minions) {
       const ang = Math.atan2(this.player.y - minion.y, this.player.x - minion.x);
-      minion.x += Math.cos(ang) * 1.2 * (dt / 16);
-      minion.y += Math.sin(ang) * 1.2 * (dt / 16);
+      minion.x += Math.cos(ang) * MINION_SPEED * (dt / 1000);
+      minion.y += Math.sin(ang) * MINION_SPEED * (dt / 1000);
       minion.sprite.setPosition(minion.x, minion.y);
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, minion.x, minion.y) < 28 && this.dashMs <= 0) {
         if (session.damagePlayer(1, "down")) {
@@ -678,7 +679,11 @@ export class BossScene extends Phaser.Scene {
       },
       placeNearBoss: () => this.player.setPosition(this.boss.x - 80, this.boss.y),
       setBossHp: (hp) => runtime.requireSession().setBossHp(this.bossId, hp),
-      unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
+      unlockEcho: (artId) => {
+        const session = runtime.requireSession();
+        session.unlockEcho(artId);
+        session.fillEchoCharge(artId);
+      },
       forceChoice: (choiceId, optionId) => {
         try {
           runtime.requireSession().resolveChoice(choiceId, optionId);

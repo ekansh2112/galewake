@@ -7,6 +7,12 @@ import { islandMarineCount, marineHitPoints } from "../core/heatAndChoices";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
 import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
+import {
+  MARINE_CHASE_HEAT_BONUS,
+  MARINE_CHASE_SPEED,
+  MARINE_PATROL_SPEED,
+  frameDeltaMs,
+} from "../input/movement";
 import { LiveHud, echoChargeRatio, echoCooldownRatio, socketsShowSwap } from "../ui/liveHud";
 import { OverlayLayer } from "../ui/overlays";
 import { runtime } from "../game/runtime";
@@ -124,12 +130,12 @@ export class IslandScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     const session = runtime.requireSession();
-    const dt = Math.min(32, delta);
+    const dt = frameDeltaMs(delta);
     session.tick(dt);
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.prompt !== null && runtime.overlay === "none";
-    this.controls.update(delta);
+    this.controls.update(dt);
     const input = this.controls.poll();
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.dashMs = Math.max(0, this.dashMs - dt);
@@ -519,7 +525,7 @@ export class IslandScene extends Phaser.Scene {
       if (dist < noticeRange) seen = true;
 
       if (guard.state === "patrol") {
-        guard.x += guard.patrolDir * 0.55 * (dt / 16);
+        guard.x += guard.patrolDir * MARINE_PATROL_SPEED * (dt / 1000);
         if (Math.abs(guard.x - guard.homeX) > 36) guard.patrolDir *= -1;
         if (dist < noticeRange || heat >= 1) {
           guard.state = "notice";
@@ -530,9 +536,9 @@ export class IslandScene extends Phaser.Scene {
       } else if (guard.state === "chase") {
         if (dist > 34) {
           const ang = Math.atan2(this.player.y - guard.y, this.player.x - guard.x);
-          const speed = 1.15 + heat * 0.18;
-          const nextX = guard.x + Math.cos(ang) * speed * (dt / 16);
-          const nextY = guard.y + Math.sin(ang) * speed * (dt / 16);
+          const speed = MARINE_CHASE_SPEED + heat * MARINE_CHASE_HEAT_BONUS;
+          const nextX = guard.x + Math.cos(ang) * speed * (dt / 1000);
+          const nextY = guard.y + Math.sin(ang) * speed * (dt / 1000);
           const stepped = slideMove(getIslandLayout(this.islandId), guard.x, guard.y, nextX, nextY, 12);
           guard.x = stepped.x;
           guard.y = stepped.y;
@@ -951,7 +957,11 @@ export class IslandScene extends Phaser.Scene {
         session.damagePlayer(99, "down");
         this.checkDefeat();
       },
-      unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
+      unlockEcho: (artId) => {
+        const session = runtime.requireSession();
+        session.unlockEcho(artId);
+        session.fillEchoCharge(artId);
+      },
       forceChoice: (choiceId, optionId) => {
         try {
           runtime.requireSession().resolveChoice(choiceId, optionId);

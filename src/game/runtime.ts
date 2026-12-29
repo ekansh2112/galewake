@@ -284,11 +284,12 @@ class GameRuntime {
 
   activeEchoName(): string {
     const art = this.requireSession().snapshot.echo.sockets[0];
-    return art ? ECHO_ARTS[art].name.toUpperCase() : "NO ECHO";
+    return art ? ECHO_ARTS[art].name.toUpperCase() : "LOCKED";
   }
 
   activeEchoColor(): number {
     const art = this.requireSession().snapshot.echo.sockets[0];
+    if (!art) return 0x64748b;
     if (art === "cinderwake") return 0xff7a22;
     if (art === "tidebreaker") return 0x2ce6ff;
     if (art === "ash-shadow") return 0x9e6bff;

@@ -15,8 +15,8 @@ describe("gameSession", () => {
     session.on("island:discovered", ({ islandId }) => events.push(islandId));
     const state = session.startNewVoyage(1000);
     expect(state.player.dockedIslandId).toBe("lantern-quay");
-    expect(state.echo.unlocked).toContain("tempest-blade");
-    expect(state.echo.sockets[0]).toBe("tempest-blade");
+    expect(state.echo.unlocked).toEqual([]);
+    expect(state.echo.sockets).toEqual([null, null]);
     expect(state.discoveredIslandIds).toContain("lantern-quay");
     expect(events).toContain("started");
     expect(session.fogOfWar.explorationPercent()).toBeGreaterThan(0);
@@ -53,9 +53,8 @@ describe("gameSession", () => {
     }
     expect(defeated).toBe(true);
     expect(session.snapshot.echo.unlocked).toContain("tempest-blade");
+    expect(session.snapshot.echo.sockets[0]).toBe("tempest-blade");
     expect(session.snapshot.claimedDockIds).toContain("lantern-quay");
-
-    session.socketEchoArt("tempest-blade", 0);
     const shoals = getIsland("cinder-shoals").position;
     session.moveShip(shoals, 0, 16);
     session.damagePlayer(99);
@@ -94,6 +93,17 @@ describe("gameSession", () => {
     expect(session.snapshot.bosses["harbor-reeve"].defeated).toBe(true);
     expect(session.snapshot.claimedIslandIds).toContain("lantern-quay");
     expect(session.snapshot.echo.unlocked).toContain("tempest-blade");
+    expect(session.snapshot.echo.sockets[0]).toBe("tempest-blade");
+  });
+
+  it("keeps Tempest Blade locked until Harbor Reeve is defeated", () => {
+    const session = createSession();
+    session.startNewVoyage(3700);
+    expect(session.snapshot.echo.unlocked).not.toContain("tempest-blade");
+    expect(session.canFireEcho("tempest-blade")).toBe(false);
+    session.setBossHp("harbor-reeve", 0);
+    expect(session.snapshot.echo.unlocked).toContain("tempest-blade");
+    expect(session.snapshot.echo.sockets[0]).toBe("tempest-blade");
   });
 
   it("resolves an ending after Admiral Veyra is defeated", () => {

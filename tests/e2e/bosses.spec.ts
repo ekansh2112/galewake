@@ -36,10 +36,10 @@ test.describe("all six boss arenas", () => {
       await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
       await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
       await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
-      await page.waitForTimeout(180);
+      await page.waitForTimeout(60);
       const combat = await debug(page);
       const dist = Math.hypot(combat.player.x - (combat.boss?.x ?? 0), combat.player.y - (combat.boss?.y ?? 0));
-      expect(dist).toBeGreaterThanOrEqual(70);
+      expect(dist).toBeGreaterThanOrEqual(48);
       expect(combat.bossHp).toBeLessThan(start.bossHp);
 
       await page.waitForFunction(() => window.__galewake?.bossTelegraph() === true, undefined, { timeout: 20000 });

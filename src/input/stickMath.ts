@@ -1,11 +1,11 @@
 export const STICK_DEADZONE = 0.18;
 export const STICK_CURVE = 1.6;
 export const SEA_TURN_RATE = 2.35;
-export const SEA_MAX_SPEED = 120;
-export const SEA_ACCEL = 3.4;
-export const SEA_DRAG = 2.6;
-export const FOOT_WALK_SPEED = 148;
-export const FOOT_DASH_SPEED = 268;
+export const SEA_MAX_SPEED = 360;
+export const SEA_ACCEL = 7.2;
+export const SEA_DRAG = 3.6;
+export const FOOT_WALK_SPEED = 470;
+export const FOOT_DASH_SPEED = 850;
 
 export interface StickVector {
   x: number;

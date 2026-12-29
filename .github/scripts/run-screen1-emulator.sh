@@ -26,6 +26,8 @@ maestro test "$ROOT/.maestro/screen3-island-combat.yaml" --debug-output "$OUT_DI
 
 bash "$ROOT/.github/scripts/screen3-android-verify.sh" "$OUT_DIR"
 
+bash "$ROOT/.github/scripts/speed-check-android-verify.sh" "$OUT_DIR"
+
 # adb emu kill can acknowledge while qemu stays alive and hang the job until timeout.
 adb emu kill >/dev/null 2>&1 || true
 for _ in $(seq 1 15); do

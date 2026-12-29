@@ -17,6 +17,7 @@ test.describe("upgrades, echo arts, log, save, endings, and stress", () => {
     await startVoyage(page);
     await page.evaluate(() => {
       window.__galewake?.grantGold(400);
+      window.__galewake?.unlockEcho("tempest-blade");
       window.__galewake?.unlockEcho("cinderwake");
     });
     const before = await page.evaluate(() => window.__galewake?.snapshot());
