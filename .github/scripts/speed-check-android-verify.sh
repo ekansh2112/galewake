@@ -86,15 +86,8 @@ print(int(time.time() * 1000))
 PY
 }
 
-launch_game
-if ! wait_for_title_frame; then
-  echo "Speed check never showed the letterboxed title screen." >&2
-  save_failure_evidence
-  exit 1
-fi
-
-adb exec-out screencap -p > "$OUT_DIR/speed-check-title.png"
-read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$(python3 - "$OUT_DIR/speed-check-title.png" <<'PY'
+detect_canvas() {
+  python3 - "$1" <<'PY'
 import sys
 from PIL import Image
 
@@ -128,9 +121,41 @@ if is_letterbox(bottom_ref) and is_letterbox(letterbox):
     bottom = next((y for y in range(h - 1, -1, -1) if differs(px[w // 2, y], bottom_ref)), h - 1)
 if not is_letterbox(left_ref) or not is_letterbox(right_ref):
     raise SystemExit(f"title screenshot is not letterboxed game content in {w}x{h}")
+if left < 40 or right > w - 40 or right - left > w * 0.95 or right - left < w * 0.5:
+    raise SystemExit(f"could not find inset game canvas in {w}x{h} title screenshot")
+if right - left < w * 0.4 or bottom - top < h * 0.4:
+    raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
 print(left, top, right, bottom)
 PY
-)"
+}
+
+CANVAS_LEFT=""
+CANVAS_TOP=""
+CANVAS_RIGHT=""
+CANVAS_BOTTOM=""
+for attempt in $(seq 1 8); do
+  launch_game
+  if ! wait_for_title_frame; then
+    echo "Speed check title frame missing on launch ${attempt}" >&2
+    continue
+  fi
+  # The first painted frame can drop back to a blank window while the WebView
+  # finishes the cold start after Screen 3. Recheck the saved title shot.
+  sleep 0.8
+  adb exec-out screencap -p > "$OUT_DIR/speed-check-title.png"
+  if CANVAS_LINE="$(detect_canvas "$OUT_DIR/speed-check-title.png")"; then
+    read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$CANVAS_LINE"
+    break
+  fi
+  echo "Speed check title shot was not letterboxed on launch ${attempt}; relaunching"
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  sleep 1
+done
+if [ -z "$CANVAS_LEFT" ] || [ -z "$CANVAS_RIGHT" ]; then
+  echo "Speed check never showed the letterboxed title screen." >&2
+  save_failure_evidence
+  exit 1
+fi
 echo "canvas ${CANVAS_LEFT},${CANVAS_TOP} ${CANVAS_RIGHT},${CANVAS_BOTTOM}"
 CANVAS_W=$((CANVAS_RIGHT - CANVAS_LEFT + 1))
 DEVICE_SCALE="$(python3 - "$CANVAS_W" <<'PY'
