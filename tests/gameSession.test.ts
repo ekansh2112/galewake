@@ -66,6 +66,32 @@ describe("gameSession", () => {
     expect(after.player.dockedIslandId).toBe("lantern-quay");
   });
 
+  it("raises Heat, decays it when unseen, and retries after a downed captain", () => {
+    const session = createSession();
+    session.startNewVoyage(3500);
+    session.raiseHeat(2);
+    expect(session.snapshot.heat).toBe(2);
+    session.noteHeatSight(false);
+    session.tick(10000);
+    expect(session.snapshot.heat).toBe(1);
+
+    session.damagePlayer(99, "down");
+    expect(session.snapshot.player.hearts).toBe(0);
+    session.retryAfterDefeat();
+    expect(session.snapshot.player.hearts).toBe(session.snapshot.player.maxHearts);
+  });
+
+  it("claims Lantern Quay and records victory after Harbor Reeve falls", () => {
+    const session = createSession();
+    session.startNewVoyage(3600);
+    session.setBossHp("harbor-reeve", 90);
+    expect(session.snapshot.bosses["harbor-reeve"].phaseIndex).toBe(1);
+    session.setBossHp("harbor-reeve", 0);
+    expect(session.snapshot.bosses["harbor-reeve"].defeated).toBe(true);
+    expect(session.snapshot.claimedIslandIds).toContain("lantern-quay");
+    expect(session.snapshot.echo.unlocked).toContain("tempest-blade");
+  });
+
   it("resolves an ending after Admiral Veyra is defeated", () => {
     const session = createSession();
     session.startNewVoyage(4000);

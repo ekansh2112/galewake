@@ -56,6 +56,11 @@ export class TitleScene extends Phaser.Scene {
       patrolCount: 0,
       patrolHp: 0,
       ui: [],
+      swingActive: false,
+      lastDamage: 0,
+      lootPopup: null,
+      marinesChasing: 0,
+      echoCooldown: 0,
       ...runtime.sessionFields(),
     });
   }

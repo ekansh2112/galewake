@@ -21,3 +21,7 @@ bash "$ROOT/.github/scripts/screen1-android-verify.sh" "$OUT_DIR"
 maestro test "$ROOT/.maestro/screen2-island-walking.yaml" --debug-output "$OUT_DIR/maestro-screen2"
 
 bash "$ROOT/.github/scripts/screen2-android-verify.sh" "$OUT_DIR"
+
+maestro test "$ROOT/.maestro/screen3-island-combat.yaml" --debug-output "$OUT_DIR/maestro-screen3"
+
+bash "$ROOT/.github/scripts/screen3-android-verify.sh" "$OUT_DIR"

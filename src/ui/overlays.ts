@@ -11,6 +11,8 @@ import { soundEngine } from "../audio/soundEngine";
 import { FONT } from "./fonts";
 import { MOBILE_HOW_TO_PLAY_LINES } from "./howToPlay";
 
+export type DefeatKind = "sea" | "island" | "boss";
+
 export class OverlayLayer {
   private nodes: Phaser.GameObjects.GameObject[] = [];
   private zones: Phaser.GameObjects.Zone[] = [];
@@ -263,19 +265,35 @@ export class OverlayLayer {
   }
 
   private drawDefeat(): void {
+    const kind = runtime.defeatKind;
     this.track(drawPixelPanel(this.scene, 220, 120, 840, 470, 1200, { border: 0xd93848 }));
-    this.text(640, 190, "SHIPWRECKED", "42px", "#ff8a95");
-    this.text(640, 260, "The Wake takes a hull, never a claimed island or a woken Echo Art.", FONT.body, "#f8fafc");
+    if (kind === "sea") {
+      this.text(640, 190, "SHIPWRECKED", "42px", "#ff8a95");
+      this.text(640, 260, "The Wake takes a hull, never a claimed island or a woken Echo Art.", FONT.body, "#f8fafc");
+      this.text(
+        640,
+        320,
+        `Salvage fee ${runtime.lastSalvageFee}g   ·   Safe dock ${getIsland(runtime.lastSalvageDock).name}`,
+        FONT.body,
+        "#fde047",
+      );
+      this.button(470, 400, 340, 72, "SAIL AGAIN", () => {
+        runtime.overlay = "none";
+        runtime.debugActions.setSail?.();
+      }, "gold");
+      return;
+    }
+    this.text(640, 190, "DEFEATED", "42px", "#ff8a95");
     this.text(
       640,
-      320,
-      `Salvage fee ${runtime.lastSalvageFee}g   ·   Safe dock ${getIsland(runtime.lastSalvageDock).name}`,
+      270,
+      kind === "boss" ? "The Harbor Reeve still holds the gate. Retry the fight." : "The marines drove you back. Retry from the quay.",
       FONT.body,
-      "#fde047",
+      "#f8fafc",
     );
-    this.button(470, 400, 340, 72, "SAIL AGAIN", () => {
+    this.button(470, 400, 340, 72, "RETRY", () => {
       runtime.overlay = "none";
-      runtime.debugActions.setSail?.();
+      runtime.debugActions.retryDefeat?.();
     }, "gold");
   }
 

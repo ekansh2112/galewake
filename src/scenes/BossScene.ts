@@ -4,7 +4,7 @@ import type { BossId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
 import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
-import { LiveHud, echoChargeRatio, socketsShowSwap } from "../ui/liveHud";
+import { LiveHud, echoChargeRatio, echoCooldownRatio, socketsShowSwap } from "../ui/liveHud";
 import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
 import { OverlayLayer } from "../ui/overlays";
@@ -68,12 +68,17 @@ export class BossScene extends Phaser.Scene {
   private minions: Minion[] = [];
   private clones: Phaser.GameObjects.Image[] = [];
   private attackCd = 0;
+  private swingMs = 0;
+  private slashFx: Phaser.GameObjects.Image | null = null;
+  private lastDamage = 0;
   private dashMs = 0;
   private dashCd = 0;
   private bossAttackCd = 900;
   private hitStop = 0;
-  private facing = 1;
+  private facing: "down" | "up" | "left" | "right" = "down";
+  private walkStep = 0;
   private queuedAttack = false;
+  private defeated = false;
   private queuedDash = false;
   private queuedEcho = false;
   private telegraphActive = false;
@@ -100,10 +105,18 @@ export class BossScene extends Phaser.Scene {
     g.fillRect(140, 108, 1000, 520);
     g.lineStyle(6, palette.border, 1);
     g.strokeRect(140, 108, 1000, 520);
-    for (let y = 128; y < 612; y += 64) {
-      for (let x = 160; x < 1120; x += 64) {
-        g.lineStyle(2, palette.grid, 0.4);
-        g.strokeRect(x, y, 64, 64);
+    if (this.islandId === "lantern-quay") {
+      for (let y = 124; y < 612; y += 32) {
+        for (let x = 156; x < 1124; x += 32) {
+          this.add.image(x, y, "px_cobble_tile").setScale(1).setDepth(2).setAlpha(0.96);
+        }
+      }
+    } else {
+      for (let y = 128; y < 612; y += 64) {
+        for (let x = 160; x < 1120; x += 64) {
+          g.lineStyle(2, palette.grid, 0.4);
+          g.strokeRect(x, y, 64, 64);
+        }
       }
     }
     if (this.islandId === "iron-spire") {
@@ -111,19 +124,15 @@ export class BossScene extends Phaser.Scene {
       this.add.image(1060, 150, "px_armada_banner").setScale(2.4).setDepth(8);
     }
 
-    this.player = this.add.image(360, 380, "tiny_dungeon", 112).setScale(3.5).setDepth(40);
-    this.boss = this.add.image(820, 340, BOSS_SPRITE[this.bossId]).setScale(3.2).setDepth(36);
+    this.player = this.add.image(360, 380, "px_captain_down_0").setScale(4.4).setDepth(40);
+    this.defeated = false;
+    this.boss = this.add.image(820, 340, BOSS_SPRITE[this.bossId]).setScale(3.8).setDepth(36);
     this.telegraphGfx = this.add.graphics().setDepth(25);
     this.controls = new GameControls(this);
     this.hud = new LiveHud(this);
     this.overlays = new OverlayLayer(this);
     this.bindDebug();
     runtime.publishDebug();
-    runtime.requireSession().on("player:salvaged", (result) => {
-      runtime.lastSalvageFee = result.repairFee;
-      runtime.lastSalvageDock = result.dockId;
-      runtime.overlay = "defeat";
-    });
   }
 
   update(_time: number, delta: number): void {
@@ -142,11 +151,19 @@ export class BossScene extends Phaser.Scene {
     this.controls.update(dt);
     const input = this.controls.poll();
     this.attackCd = Math.max(0, this.attackCd - dt);
+    this.swingMs = Math.max(0, this.swingMs - dt);
+    if (this.slashFx) {
+      this.slashFx.setAlpha(Math.max(0, this.swingMs / 280));
+      if (this.swingMs <= 0) {
+        this.slashFx.destroy();
+        this.slashFx = null;
+      }
+    }
     this.dashMs = Math.max(0, this.dashMs - dt);
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.bossAttackCd = Math.max(0, this.bossAttackCd - dt);
 
-    if (runtime.overlay === "none") {
+    if (runtime.overlay === "none" && !this.defeated) {
       if (input.log) runtime.overlay = "log";
       if (input.build) runtime.overlay = "build";
       this.walk(input.axisX, input.axisY, dt);
@@ -166,6 +183,7 @@ export class BossScene extends Phaser.Scene {
     this.updateMinions(dt);
     this.updateFissures();
     this.drawTelegraphs();
+    this.checkDefeat();
     this.renderHud();
     this.overlays.refresh();
     runtime.publishInspection(this.inspect());
@@ -181,8 +199,18 @@ export class BossScene extends Phaser.Scene {
     const nx = Phaser.Math.Clamp(this.player.x + axisX * speed, 170, 1110);
     const ny = Phaser.Math.Clamp(this.player.y + axisY * speed, 140, 600);
     this.player.setPosition(nx, ny);
-    if (axisX !== 0) this.facing = axisX > 0 ? 1 : -1;
-    this.player.setFlipX(this.facing < 0);
+    const moving = axisX !== 0 || axisY !== 0;
+    if (moving) {
+      this.walkStep = (this.walkStep + dt / 90) % 2;
+      if (Math.abs(axisX) >= Math.abs(axisY)) this.facing = axisX >= 0 ? "right" : "left";
+      else this.facing = axisY >= 0 ? "down" : "up";
+    }
+    const step = Math.floor(this.walkStep) % 2;
+    const frame =
+      this.facing === "up" ? `px_captain_up_${step}` : this.facing === "down" ? `px_captain_down_${step}` : `px_captain_side_${step}`;
+    this.player.setTexture(frame);
+    this.player.setFlipX(this.facing === "left");
+    this.player.setAlpha(this.dashMs > 0 ? 0.55 : 1);
   }
 
   private separateFromBoss(): void {
@@ -209,20 +237,38 @@ export class BossScene extends Phaser.Scene {
     this.dashMs = 240;
     this.dashCd = 820;
     runtime.requireSession().grantInvulnerability(300);
+    const dirX = this.facing === "left" ? -1 : this.facing === "right" ? 1 : 0;
+    const dirY = this.facing === "up" ? -1 : this.facing === "down" ? 1 : 0;
+    this.player.setPosition(
+      Phaser.Math.Clamp(this.player.x + dirX * 58, 170, 1110),
+      Phaser.Math.Clamp(this.player.y + dirY * 58, 140, 600),
+    );
     soundEngine.sfx("dash");
   }
 
   private slash(): void {
     if (this.attackCd > 0) return;
     this.attackCd = 260;
+    this.swingMs = 280;
     soundEngine.sfx("slash");
+    const faceX = this.facing === "left" ? -1 : this.facing === "right" ? 1 : 0;
+    const faceY = this.facing === "up" ? -1 : this.facing === "down" ? 1 : 0;
+    if (this.slashFx) this.slashFx.destroy();
+    this.slashFx = this.add
+      .image(this.player.x + faceX * 30, this.player.y + faceY * 18, "px_slash_arc")
+      .setScale(4.4)
+      .setDepth(48);
+    this.slashFx.setFlipX(this.facing === "left");
     const session = runtime.requireSession();
     if (Phaser.Math.Distance.Between(this.player.x, this.player.y, this.boss.x, this.boss.y) < 92) {
       const result = session.strikeBoss(this.bossId);
+      this.lastDamage = result.hit.damage;
       this.floatDamage(this.boss.x, this.boss.y - 50, result.hit.damage, result.hit.crit);
       this.hitStop = 50;
       this.cameras.main.shake(70, 0.004);
-      this.boss.x += this.facing * 10;
+      this.boss.x += this.facing === "left" ? -10 : 10;
+      this.boss.setTint(0xffffff);
+      this.time.delayedCall(80, () => this.boss.clearTint());
       soundEngine.sfx("hit");
     }
     for (const minion of this.minions) {
@@ -289,6 +335,12 @@ export class BossScene extends Phaser.Scene {
 
     if (this.bossId === "harbor-reeve") {
       this.telegraphs.push({ ...base, kind: "cone" });
+      this.telegraphs.push({
+        ...base,
+        kind: "radial",
+        radius: 78,
+        until: now + pattern.telegraphMs + 180,
+      });
       if (phase >= 1) {
         this.spawnMinion(this.boss.x - 80, this.boss.y + 40);
         this.telegraphs.push({ ...base, kind: "dash", until: now + pattern.telegraphMs + 200, radius: 180 });
@@ -350,6 +402,8 @@ export class BossScene extends Phaser.Scene {
         this.telegraphs.push({ ...base, kind: "lane", width: 54, radius: 480 });
       }
     }
+    this.boss.setTint(0xff6b6b);
+    this.time.delayedCall(pattern.telegraphMs, () => this.boss.clearTint());
     this.bossAttackCd = pattern.cooldownMs;
   }
 
@@ -360,8 +414,10 @@ export class BossScene extends Phaser.Scene {
       if (now < tel.until) return true;
       this.telegraphActive = this.telegraphs.length > 1;
       if (this.playerHitBy(tel) && this.dashMs <= 0) {
-        if (session.damagePlayer(tel.damage)) {
+        if (session.damagePlayer(tel.damage, "down")) {
           soundEngine.sfx("hit");
+          this.player.setTint(0xffffff);
+          this.time.delayedCall(90, () => this.player.clearTint());
           this.cameras.main.shake(90, 0.006);
           const ang = Math.atan2(this.player.y - tel.y, this.player.x - tel.x);
           this.player.x += Math.cos(ang) * tel.knockback * 0.4;
@@ -392,8 +448,8 @@ export class BossScene extends Phaser.Scene {
   private drawTelegraphs(): void {
     this.telegraphGfx.clear();
     for (const tel of this.telegraphs) {
-      this.telegraphGfx.fillStyle(0xf23848, 0.24);
-      this.telegraphGfx.lineStyle(3, 0xff5e6c, 0.9);
+      this.telegraphGfx.fillStyle(0xf23848, 0.55);
+      this.telegraphGfx.lineStyle(6, 0xffe08a, 1);
       if (tel.kind === "cone") {
         this.telegraphGfx.slice(tel.x, tel.y, tel.radius, tel.angle - 0.7, tel.angle + 0.7, false);
         this.telegraphGfx.fillPath();
@@ -417,7 +473,7 @@ export class BossScene extends Phaser.Scene {
   }
 
   private spawnMinion(x: number, y: number): void {
-    const sprite = this.add.image(x, y, "tiny_dungeon", 96).setScale(3).setDepth(35);
+    const sprite = this.add.image(x, y, "px_marine_0").setScale(4).setDepth(35);
     this.minions.push({ sprite, x, y, hp: 24 });
   }
 
@@ -429,7 +485,11 @@ export class BossScene extends Phaser.Scene {
       minion.y += Math.sin(ang) * 1.2 * (dt / 16);
       minion.sprite.setPosition(minion.x, minion.y);
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, minion.x, minion.y) < 28 && this.dashMs <= 0) {
-        session.damagePlayer(1);
+        if (session.damagePlayer(1, "down")) {
+          this.player.setTint(0xffffff);
+          this.time.delayedCall(90, () => this.player.clearTint());
+          this.cameras.main.shake(90, 0.006);
+        }
       }
     }
   }
@@ -439,7 +499,7 @@ export class BossScene extends Phaser.Scene {
     this.fissures = this.fissures.filter((fissure) => {
       if (now > fissure.until) return false;
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, fissure.x, fissure.y) < 36 && this.dashMs <= 0) {
-        runtime.requireSession().damagePlayer(1);
+        runtime.requireSession().damagePlayer(1, "down");
       }
       return true;
     });
@@ -518,9 +578,24 @@ export class BossScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       dashReady: this.dashCd <= 0,
+      echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
       showSwap: socketsShowSwap(),
     });
+  }
+
+  private checkDefeat(): void {
+    if (this.defeated) return;
+    if (runtime.requireSession().snapshot.player.hearts > 0) return;
+    this.defeated = true;
+    runtime.defeatKind = "boss";
+    runtime.overlay = "defeat";
+  }
+
+  private retryDefeat(): void {
+    runtime.requireSession().retryAfterDefeat();
+    runtime.overlay = "none";
+    this.scene.restart();
   }
 
   private inspect() {
@@ -542,6 +617,11 @@ export class BossScene extends Phaser.Scene {
       patrolCount: 0,
       patrolHp: 0,
       ui: [...HUD_UI],
+      swingActive: this.swingMs > 0,
+      lastDamage: this.lastDamage,
+      lootPopup: null,
+      marinesChasing: this.minions.length,
+      echoCooldown: 0,
       ...runtime.sessionFields(),
     };
   }
@@ -584,6 +664,11 @@ export class BossScene extends Phaser.Scene {
       grantGold: (amount) => runtime.requireSession().addGold(amount),
       healFull: () => runtime.requireSession().healFull(),
       setHeat: (heat) => runtime.requireSession().setHeat(heat),
+      retryDefeat: () => this.retryDefeat(),
+      downPlayer: () => {
+        runtime.requireSession().damagePlayer(99, "down");
+        this.checkDefeat();
+      },
       autosave: async () => {
         await runtime.requireSession().autosave();
         runtime.continueSummary = runtime.requireSession().continueSummary();

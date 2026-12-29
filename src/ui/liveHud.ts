@@ -28,6 +28,7 @@ export interface LiveHudModel {
   maxHearts: number;
   heat: number;
   dashReady: boolean;
+  echoCooldown: number;
   joystick: JoystickVisual;
   showSwap: boolean;
   seaHud?: SeaHudModel | null;
@@ -307,6 +308,7 @@ export class LiveHud {
           ? "SHADOW"
           : "TEMPEST";
     this.drawRoundButton(g, TOUCH_BUTTONS.echo.x, TOUCH_BUTTONS.echo.y, 38, 0x1b293b, model.echoColor, echoShort);
+    this.drawCooldownRing(g, TOUCH_BUTTONS.echo.x, TOUCH_BUTTONS.echo.y, 44, model.echoCooldown);
 
     if (model.showSwap) {
       this.drawRoundButton(g, TOUCH_BUTTONS.swap.x, TOUCH_BUTTONS.swap.y, 30, 0x1b293b, 0xf2e8cf, "SWAP");
@@ -330,6 +332,27 @@ export class LiveHud {
     g.strokeCircle(x, y, r);
     this.addText(x, y, label, FONT.badge, "#f8fafc");
   }
+
+  private drawCooldownRing(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    r: number,
+    remaining: number,
+  ): void {
+    const left = Math.max(0, Math.min(1, remaining));
+    g.lineStyle(4, 0x1b2430, 0.7);
+    g.strokeCircle(x, y, r);
+    if (left <= 0.02) {
+      g.lineStyle(4, 0x8ef7ff, 0.95);
+      g.strokeCircle(x, y, r);
+      return;
+    }
+    g.lineStyle(5, 0xf5c842, 0.95);
+    g.beginPath();
+    g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - left), false);
+    g.strokePath();
+  }
 }
 
 function interactAction(label: string): string {
@@ -344,6 +367,11 @@ function interactAction(label: string): string {
 export function echoChargeRatio(artId: EchoArtId | null, charge: number, maxCharge: number): number {
   if (!artId) return 0;
   return Math.max(0, Math.min(1, charge / maxCharge));
+}
+
+export function echoCooldownRatio(artId: EchoArtId | null, remainingMs: number, cooldownMs: number): number {
+  if (!artId || cooldownMs <= 0) return 0;
+  return Math.max(0, Math.min(1, remainingMs / cooldownMs));
 }
 
 export function socketsShowSwap(): boolean {
