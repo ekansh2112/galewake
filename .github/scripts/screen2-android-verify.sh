@@ -579,17 +579,26 @@ if [ "$NAVY_AFTER" -ge 20000 ] || [ "$NAVY_AFTER" -ge $((NAVY / 8)) ]; then
 fi
 
 sailed=0
-for attempt in $(seq 1 40); do
+for attempt in $(seq 1 48); do
   adb exec-out screencap -p > /tmp/screen2-seek-sail.png
   KIND="$(scene_kind /tmp/screen2-seek-sail.png)"
-  GOLD="$(dock_button_pixels /tmp/screen2-seek-sail.png)"
-  OVERLAY="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.overlay ?? "")' 2>/dev/null || echo "")"
-  echo "sail seek ${attempt}: kind=${KIND} interact button pixels ${GOLD} overlay=${OVERLAY}"
-  if [ "$KIND" = "sea" ]; then
+  POSE="$(cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", overlay: window.__GALEWAKE_DEBUG__?.overlay ?? "", x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? ""})' 2>/dev/null || echo '{}')"
+  echo "sail seek ${attempt}: kind=${KIND} pose=${POSE}"
+  if [ "$KIND" = "sea" ] || python3 - "$POSE" <<'PY'
+import json, sys
+pose = json.loads(sys.argv[1] or "{}")
+raise SystemExit(0 if pose.get("scene") == "sea" else 1)
+PY
+  then
     cp /tmp/screen2-seek-sail.png "$OUT_DIR/screen2-android-undocked.png"
     sailed=1
     break
   fi
+  OVERLAY="$(python3 - "$POSE" <<'PY'
+import json, sys
+print(json.loads(sys.argv[1] or "{}").get("overlay") or "")
+PY
+)"
   if [ "$OVERLAY" = "defeat" ]; then
     echo "sail seek captain downed; retrying"
     cdp_eval 'window.__galewake?.retryDefeat()' >/dev/null || true
@@ -602,55 +611,41 @@ for attempt in $(seq 1 40); do
     sleep 0.6
     continue
   fi
-  if ! CAP_LINE="$(captain_centroid /tmp/screen2-seek-sail.png 2>/dev/null)"; then
-    echo "sail seek captain lost; stepping back onto the quay"
-    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-    adb shell input motionevent MOVE "$((JOY_X + 40))" "$((JOY_Y - 8))"
-    sleep 0.12
-    adb shell input motionevent UP "$((JOY_X + 40))" "$((JOY_Y - 8))"
-    sleep 0.2
-    continue
-  fi
-  CAP_X="$(printf '%s\n' "$CAP_LINE" | awk '{print $1}')"
-  GAME_X="$(python3 - "$CAP_X" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
-import sys
-cap, left, right = map(float, sys.argv[1:])
-print((cap - left) * 1280.0 / (right - left + 1.0))
+  TARGET="$(python3 - "$POSE" <<'PY'
+import json, sys
+print(json.loads(sys.argv[1] or "{}").get("target") or "")
 PY
 )"
-  echo "sail seek captain game x ${GAME_X}"
-  # TALK and SET SAIL share the same gold button. Only tap once the captain is on the pier.
-  if python3 - "$GAME_X" <<'PY'
-import sys
-raise SystemExit(0 if float(sys.argv[1]) <= 360 else 1)
-PY
-  then
-    if [ "$GOLD" -ge 80 ]; then
-      adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-      sleep 1.2
-      adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
-      if on_sea "$OUT_DIR/screen2-android-undocked.png"; then
-        sailed=1
-        break
-      fi
-      continue
+  if [[ "$TARGET" == *"SET SAIL"* ]]; then
+    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
+    sleep 1.2
+    adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
+    if on_sea "$OUT_DIR/screen2-android-undocked.png"; then
+      sailed=1
+      break
     fi
+    continue
   fi
-  if python3 - "$GAME_X" <<'PY'
-import sys
-raise SystemExit(0 if float(sys.argv[1]) < 250 else 1)
+  read -r STEP_X STEP_Y <<<"$(python3 - "$POSE" <<'PY'
+import json, sys
+pose = json.loads(sys.argv[1] or "{}")
+x = pose.get("x")
+y = pose.get("y")
+if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+    print("-46 -18")
+    raise SystemExit(0)
+# Walk to the pier mouth. Short pulses keep the faster captain from overshooting.
+dx = 250 - float(x)
+dy = 367 - float(y)
+mag = max(1.0, (dx * dx + dy * dy) ** 0.5)
+scale = 52.0 / mag if mag > 52 else 1.0
+print(int(round(dx * scale)), int(round(dy * scale)))
 PY
-  then
-    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-    adb shell input motionevent MOVE "$((JOY_X + 36))" "$((JOY_Y - 10))"
-    sleep 0.08
-    adb shell input motionevent UP "$((JOY_X + 36))" "$((JOY_Y - 10))"
-  else
-    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-    adb shell input motionevent MOVE "$((JOY_X - 46))" "$((JOY_Y - 22))"
-    sleep 0.08
-    adb shell input motionevent UP "$((JOY_X - 46))" "$((JOY_Y - 22))"
-  fi
+)"
+  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+  adb shell input motionevent MOVE "$((JOY_X + STEP_X))" "$((JOY_Y + STEP_Y))"
+  sleep 0.08
+  adb shell input motionevent UP "$((JOY_X + STEP_X))" "$((JOY_Y + STEP_Y))"
   sleep 0.2
 done
 if [ "$sailed" -ne 1 ]; then
