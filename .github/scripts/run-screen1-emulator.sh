@@ -13,6 +13,10 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global hide_error_dialogs 1
 adb install -r "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 
+# Measure cold starts before the screen verifiers, which may relaunch a blank window.
+COLD_LAUNCH_LABEL="${COLD_LAUNCH_LABEL:-before-fix}" \
+  bash "$ROOT/.github/scripts/cold-launch-probe.sh" "$OUT_DIR"
+
 export PATH="$PATH:$HOME/.maestro/bin"
 maestro test "$ROOT/.maestro/screen1-open-sea.yaml" --debug-output "$OUT_DIR/maestro"
 
