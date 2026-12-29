@@ -138,7 +138,7 @@ export class IslandScene extends Phaser.Scene {
     this.lootPopupMs = Math.max(0, this.lootPopupMs - dt);
     if (this.lootPopupMs <= 0) this.lootPopup = null;
     if (this.slashFx) {
-      this.slashFx.setAlpha(Math.max(0, this.swingMs / 280));
+      this.slashFx.setAlpha(Math.max(0, this.swingMs / 420));
       if (this.swingMs <= 0) {
         this.slashFx.destroy();
         this.slashFx = null;
@@ -425,7 +425,7 @@ export class IslandScene extends Phaser.Scene {
   private slash(): void {
     if (this.attackCd > 0) return;
     this.attackCd = 280;
-    this.swingMs = 280;
+    this.swingMs = 420;
     soundEngine.sfx("slash");
     const session = runtime.requireSession();
     const dmg = session.derivedStats().cutlassDamage;
@@ -433,7 +433,7 @@ export class IslandScene extends Phaser.Scene {
     const arcX = this.player.x + face.x * 28;
     const arcY = this.player.y + face.y * 18;
     if (this.slashFx) this.slashFx.destroy();
-    this.slashFx = this.add.image(arcX, arcY, "px_slash_arc").setScale(4.6).setDepth(48);
+    this.slashFx = this.add.image(arcX, arcY, "px_slash_arc").setScale(5.4).setDepth(48);
     this.slashFx.setFlipX(this.facing === "left");
     this.slashFx.setRotation(this.facing === "up" ? -1.2 : this.facing === "down" ? 1.2 : 0);
     let hit = false;

@@ -453,7 +453,6 @@ PY
     adb shell input tap "$ATTACK_X" "$ATTACK_Y"
     adb shell input motionevent UP "$((JOY_X + 40))" "$JOY_Y"
   fi
-  sleep 0.08
   adb exec-out screencap -p > "$OUT_DIR/screen3-android-combat-hit.png"
   read -r SLASH DMG <<<"$(combat_flash_pixels "$OUT_DIR/screen3-android-combat-hit.png")"
   LAST="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.lastDamage ?? 0)' 2>/dev/null || echo 0)"
@@ -519,6 +518,38 @@ if [ "$MARINES" -lt 12 ]; then
   exit 1
 fi
 
+RETRY_X="$(map_x 640)"
+RETRY_Y="$(map_y 436)"
+
+recover_if_downed() {
+  local shot="$1"
+  local overlay=""
+  if [ "$cdp_ready" -eq 1 ]; then
+    overlay="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.overlay ?? "")' 2>/dev/null || echo "")"
+  fi
+  if [ "$overlay" = "defeat" ] || [ "$(scene_kind "$shot")" = "panel" ]; then
+    echo "captain downed; retrying from the quay"
+    if [ "$cdp_ready" -eq 1 ]; then
+      cdp_eval 'window.__galewake?.retryDefeat()' >/dev/null || true
+    fi
+    adb shell input tap "$RETRY_X" "$RETRY_Y"
+    sleep 0.8
+    if [ "$cdp_ready" -eq 1 ]; then
+      cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
+      cdp_eval 'window.__galewake?.setHeat(0)' >/dev/null || true
+    fi
+    return 0
+  fi
+  return 1
+}
+
+# Heat proof is captured. Clear the chase so the Boss Gate walk stays survivable.
+if [ "$cdp_ready" -eq 1 ]; then
+  cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
+  cdp_eval 'window.__galewake?.setHeat(0)' >/dev/null || true
+  sleep 0.2
+fi
+
 # Walk to the Boss Gate at the top-right of Lantern Quay.
 bossed=0
 for attempt in $(seq 1 22); do
@@ -526,11 +557,14 @@ for attempt in $(seq 1 22); do
   KIND="$(scene_kind /tmp/screen3-seek-boss.png)"
   GOLD="$(dock_button_pixels /tmp/screen3-seek-boss.png)"
   echo "boss seek ${attempt}: kind=${KIND} interact=${GOLD}"
+  if recover_if_downed /tmp/screen3-seek-boss.png; then
+    continue
+  fi
   if [ "$KIND" = "boss" ]; then
     bossed=1
     break
   fi
-  if [ "$cdp_ready" -eq 1 ] && [ "$attempt" -eq 8 ]; then
+  if [ "$cdp_ready" -eq 1 ] && [ "$attempt" -eq 3 ]; then
     cdp_eval 'window.__galewake?.placeAt(1184, 200)' >/dev/null || true
     sleep 0.3
   fi
