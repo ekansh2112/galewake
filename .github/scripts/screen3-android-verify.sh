@@ -83,15 +83,8 @@ cdp_eval() {
   node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
 }
 
-launch_game
-if ! wait_for_title_frame; then
-  echo "Screen 3 never showed the letterboxed title screen." >&2
-  save_failure_evidence
-  exit 1
-fi
-
-adb exec-out screencap -p > "$OUT_DIR/screen3-android-title.png"
-read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$(python3 - "$OUT_DIR/screen3-android-title.png" <<'PY'
+detect_canvas() {
+  python3 - "$1" <<'PY'
 import sys
 from PIL import Image
 
@@ -131,7 +124,35 @@ if right - left < w * 0.4 or bottom - top < h * 0.4:
     raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
 print(left, top, right, bottom)
 PY
-)"
+}
+
+CANVAS_LEFT=""
+CANVAS_TOP=""
+CANVAS_RIGHT=""
+CANVAS_BOTTOM=""
+for attempt in $(seq 1 8); do
+  launch_game
+  if ! wait_for_title_frame; then
+    echo "Screen 3 title frame missing on launch ${attempt}" >&2
+    continue
+  fi
+  # A cold start after the previous screen can flash a painted frame, then drop
+  # back to a blank window. Recheck the saved title shot before measuring.
+  sleep 0.8
+  adb exec-out screencap -p > "$OUT_DIR/screen3-android-title.png"
+  if CANVAS_LINE="$(detect_canvas "$OUT_DIR/screen3-android-title.png")"; then
+    read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$CANVAS_LINE"
+    break
+  fi
+  echo "Screen 3 title shot was not letterboxed on launch ${attempt}; relaunching"
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  sleep 1
+done
+if [ -z "$CANVAS_LEFT" ] || [ -z "$CANVAS_RIGHT" ]; then
+  echo "Screen 3 never showed the letterboxed title screen." >&2
+  save_failure_evidence
+  exit 1
+fi
 echo "canvas ${CANVAS_LEFT},${CANVAS_TOP} ${CANVAS_RIGHT},${CANVAS_BOTTOM}"
 
 map_x() {
