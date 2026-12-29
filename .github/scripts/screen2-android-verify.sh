@@ -572,7 +572,7 @@ if [ "$NAVY_AFTER" -ge 20000 ] || [ "$NAVY_AFTER" -ge $((NAVY / 8)) ]; then
 fi
 
 sailed=0
-for attempt in $(seq 1 24); do
+for attempt in $(seq 1 40); do
   adb exec-out screencap -p > /tmp/screen2-seek-sail.png
   KIND="$(scene_kind /tmp/screen2-seek-sail.png)"
   GOLD="$(dock_button_pixels /tmp/screen2-seek-sail.png)"
@@ -587,7 +587,16 @@ for attempt in $(seq 1 24); do
     sleep 0.6
     continue
   fi
-  CAP_X="$(captain_centroid /tmp/screen2-seek-sail.png | awk '{print $1}')"
+  if ! CAP_LINE="$(captain_centroid /tmp/screen2-seek-sail.png 2>/dev/null)"; then
+    echo "sail seek captain lost; stepping back onto the quay"
+    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+    adb shell input motionevent MOVE "$((JOY_X + 40))" "$((JOY_Y - 8))"
+    sleep 0.12
+    adb shell input motionevent UP "$((JOY_X + 40))" "$((JOY_Y - 8))"
+    sleep 0.2
+    continue
+  fi
+  CAP_X="$(printf '%s\n' "$CAP_LINE" | awk '{print $1}')"
   GAME_X="$(python3 - "$CAP_X" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
 import sys
 cap, left, right = map(float, sys.argv[1:])
@@ -598,7 +607,7 @@ PY
   # TALK and SET SAIL share the same gold button. Only tap once the captain is on the pier.
   if python3 - "$GAME_X" <<'PY'
 import sys
-raise SystemExit(0 if float(sys.argv[1]) <= 340 else 1)
+raise SystemExit(0 if float(sys.argv[1]) <= 360 else 1)
 PY
   then
     if [ "$GOLD" -ge 80 ]; then
@@ -612,10 +621,21 @@ PY
       continue
     fi
   fi
-  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 46))" "$((JOY_Y - 22))"
-  sleep 0.22
-  adb shell input motionevent UP "$((JOY_X - 46))" "$((JOY_Y - 22))"
+  if python3 - "$GAME_X" <<'PY'
+import sys
+raise SystemExit(0 if float(sys.argv[1]) < 250 else 1)
+PY
+  then
+    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+    adb shell input motionevent MOVE "$((JOY_X + 36))" "$((JOY_Y - 10))"
+    sleep 0.08
+    adb shell input motionevent UP "$((JOY_X + 36))" "$((JOY_Y - 10))"
+  else
+    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+    adb shell input motionevent MOVE "$((JOY_X - 46))" "$((JOY_Y - 22))"
+    sleep 0.08
+    adb shell input motionevent UP "$((JOY_X - 46))" "$((JOY_Y - 22))"
+  fi
   sleep 0.2
 done
 if [ "$sailed" -ne 1 ]; then

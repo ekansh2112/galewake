@@ -444,7 +444,7 @@ fi
 for _ in 1 2 3 4 5; do
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X + 46))" "$((JOY_Y - 6))"
-  sleep 0.18
+  sleep 0.08
   adb shell input motionevent UP "$((JOY_X + 46))" "$((JOY_Y - 6))"
   sleep 0.2
 done
@@ -674,7 +674,7 @@ PY
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X + 42))" "$((JOY_Y - 28))"
-  sleep 0.18
+  sleep 0.08
   adb shell input motionevent UP "$((JOY_X + 42))" "$((JOY_Y - 28))"
   sleep 0.2
 done
