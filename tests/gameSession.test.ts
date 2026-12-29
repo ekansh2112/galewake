@@ -75,6 +75,10 @@ describe("gameSession", () => {
     session.tick(10000);
     expect(session.snapshot.heat).toBe(1);
 
+    session.grantInvulnerability(700);
+    expect(session.damagePlayer(99, "down")).toBe(false);
+    expect(session.snapshot.player.hearts).toBeGreaterThan(0);
+    session.clearInvulnerability();
     session.damagePlayer(99, "down");
     expect(session.snapshot.player.hearts).toBe(0);
     session.retryAfterDefeat();

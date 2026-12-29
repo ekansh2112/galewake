@@ -175,6 +175,10 @@ export class GameSession {
     this.state.player.invulnerableUntil = applyIFrames(this.nowMs, durationMs);
   }
 
+  clearInvulnerability(): void {
+    this.state.player.invulnerableUntil = 0;
+  }
+
   canFireEcho(artId: EchoArtId): boolean {
     return canActivate(this.state.echo, artId);
   }

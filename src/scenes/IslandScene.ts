@@ -946,7 +946,9 @@ export class IslandScene extends Phaser.Scene {
       },
       retryDefeat: () => this.retryDefeat(),
       downPlayer: () => {
-        runtime.requireSession().damagePlayer(99, "down");
+        const session = runtime.requireSession();
+        session.clearInvulnerability();
+        session.damagePlayer(99, "down");
         this.checkDefeat();
       },
       unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
