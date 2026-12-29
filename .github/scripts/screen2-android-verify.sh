@@ -5,6 +5,11 @@ OUT_DIR="${1:-android-ui-artifacts}"
 mkdir -p "$OUT_DIR"
 PKG="tech.projectbase.galewake"
 ACTIVITY="${PKG}/.MainActivity"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+
+cdp_eval() {
+  node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
+}
 
 adb wait-for-device
 adb shell input keyevent 82 >/dev/null 2>&1 || true
@@ -151,6 +156,8 @@ INTERACT_X="$(map_x 1148)"
 INTERACT_Y="$(map_y 428)"
 CLOSE_X="$(map_x 1056)"
 CLOSE_Y="$(map_y 434)"
+RETRY_X="$(map_x 640)"
+RETRY_Y="$(map_y 436)"
 
 knob_pixels() {
   python3 - "$1" <<'PY'
@@ -560,6 +567,7 @@ fi
 
 adb shell input tap "$CLOSE_X" "$CLOSE_Y"
 sleep 0.7
+cdp_eval 'window.__galewake?.grantInvulnerability(20000)' >/dev/null || true
 adb exec-out screencap -p > "$OUT_DIR/screen2-android-dialogue-closed.png"
 NAVY_AFTER="$(dialogue_navy_pixels "$OUT_DIR/screen2-android-dialogue-closed.png")"
 echo "navy after close: ${NAVY_AFTER} (open was ${NAVY})"
@@ -576,13 +584,22 @@ for attempt in $(seq 1 40); do
   adb exec-out screencap -p > /tmp/screen2-seek-sail.png
   KIND="$(scene_kind /tmp/screen2-seek-sail.png)"
   GOLD="$(dock_button_pixels /tmp/screen2-seek-sail.png)"
-  echo "sail seek ${attempt}: kind=${KIND} interact button pixels ${GOLD}"
+  OVERLAY="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.overlay ?? "")' 2>/dev/null || echo "")"
+  echo "sail seek ${attempt}: kind=${KIND} interact button pixels ${GOLD} overlay=${OVERLAY}"
   if [ "$KIND" = "sea" ]; then
     cp /tmp/screen2-seek-sail.png "$OUT_DIR/screen2-android-undocked.png"
     sailed=1
     break
   fi
-  if [ "$KIND" = "dialogue" ]; then
+  if [ "$OVERLAY" = "defeat" ]; then
+    echo "sail seek captain downed; retrying"
+    cdp_eval 'window.__galewake?.retryDefeat()' >/dev/null || true
+    adb shell input tap "$RETRY_X" "$RETRY_Y"
+    sleep 1.0
+    cdp_eval 'window.__galewake?.grantInvulnerability(20000)' >/dev/null || true
+    continue
+  fi
+  if [ "$OVERLAY" = "dialogue" ] || [ "$KIND" = "dialogue" ]; then
     adb shell input tap "$CLOSE_X" "$CLOSE_Y"
     sleep 0.6
     continue
