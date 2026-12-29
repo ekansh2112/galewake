@@ -185,14 +185,13 @@ export class BossScene extends Phaser.Scene {
     this.updateFissures();
     this.drawTelegraphs();
     this.checkDefeat();
-    this.renderHud();
-    this.overlays.refresh();
-    runtime.publishInspection(this.inspect());
-
     const runtimeBoss = session.snapshot.bosses[this.bossId];
     if (runtimeBoss.defeated && runtime.overlay !== "claimed" && runtime.overlay !== "ending") {
       this.onVictory();
     }
+    this.renderHud();
+    this.overlays.refresh();
+    runtime.publishInspection(this.inspect());
   }
 
   private walk(axisX: number, axisY: number, dt: number): void {

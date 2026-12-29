@@ -13,8 +13,15 @@ export const MAX_FRAME_DT_MS = 50;
 export const VIEW_WIDTH = 1280;
 
 export const MARINE_PATROL_SPEED = 109;
-export const MARINE_CHASE_SPEED = 228;
-export const MARINE_CHASE_HEAT_BONUS = 36;
+export {
+  MARINE_CHASE_RATIO,
+  MARINE_WINDUP_MS,
+  marineChaseSpeed,
+  marineChaseSpeedRatio,
+  marineKeepsChase,
+  marineNoticeRange,
+  marineShouldNotice,
+} from "./marineAi";
 export const MINION_SPEED = 238;
 export const SEA_PATROL_CHASE_SPEED = 300;
 export const SEA_PATROL_CRUISE_SPEED = 131;

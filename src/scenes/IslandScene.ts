@@ -7,12 +7,17 @@ import { islandMarineCount, marineHitPoints } from "../core/heatAndChoices";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
 import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
+import { MARINE_PATROL_SPEED, frameDeltaMs } from "../input/movement";
 import {
-  MARINE_CHASE_HEAT_BONUS,
-  MARINE_CHASE_SPEED,
-  MARINE_PATROL_SPEED,
-  frameDeltaMs,
-} from "../input/movement";
+  MARINE_HIT_RANGE,
+  MARINE_NOTICE_MS,
+  MARINE_RECOVER_MS,
+  MARINE_STRIKE_RANGE,
+  MARINE_WINDUP_MS,
+  marineChaseSpeed,
+  marineKeepsChase,
+  marineShouldNotice,
+} from "../input/marineAi";
 import { LiveHud, echoChargeRatio, echoCooldownRatio, socketsShowSwap } from "../ui/liveHud";
 import { OverlayLayer } from "../ui/overlays";
 import { runtime } from "../game/runtime";
@@ -36,6 +41,7 @@ interface Walker {
   stateMs: number;
   flashMs: number;
   hitOnce: boolean;
+  provoked: boolean;
   patrolDir: number;
 }
 
@@ -457,6 +463,7 @@ export class IslandScene extends Phaser.Scene {
       session.chargeEquippedArts();
       soundEngine.sfx("hit");
       hit = true;
+      guard.provoked = true;
       if (!guard.hitOnce) {
         guard.hitOnce = true;
         session.raiseHeat(1);
@@ -498,6 +505,7 @@ export class IslandScene extends Phaser.Scene {
         guard.flashMs = 140;
         this.floatDamage(guard.x, guard.y - 36, effect.damage);
         this.lastDamage = effect.damage;
+        guard.provoked = true;
         if (!guard.hitOnce) {
           guard.hitOnce = true;
           session.raiseHeat(1);
@@ -516,27 +524,27 @@ export class IslandScene extends Phaser.Scene {
   private updateGuards(dt: number): void {
     const session = runtime.requireSession();
     const heat = session.snapshot.heat;
-    const noticeRange = 118 + heat * 18;
     let seen = false;
     for (const guard of this.guards) {
       guard.flashMs = Math.max(0, guard.flashMs - dt);
       guard.stateMs = Math.max(0, guard.stateMs - dt);
       const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, guard.x, guard.y);
-      if (dist < noticeRange) seen = true;
+      const hostile = marineShouldNotice(heat, dist, guard.provoked);
+      if (hostile) seen = true;
 
       if (guard.state === "patrol") {
         guard.x += guard.patrolDir * MARINE_PATROL_SPEED * (dt / 1000);
         if (Math.abs(guard.x - guard.homeX) > 36) guard.patrolDir *= -1;
-        if (dist < noticeRange || heat >= 1) {
+        if (hostile) {
           guard.state = "notice";
-          guard.stateMs = 280;
+          guard.stateMs = MARINE_NOTICE_MS;
         }
       } else if (guard.state === "notice") {
         if (guard.stateMs <= 0) guard.state = "chase";
       } else if (guard.state === "chase") {
-        if (dist > 34) {
+        if (dist > MARINE_HIT_RANGE) {
           const ang = Math.atan2(this.player.y - guard.y, this.player.x - guard.x);
-          const speed = MARINE_CHASE_SPEED + heat * MARINE_CHASE_HEAT_BONUS;
+          const speed = marineChaseSpeed();
           const nextX = guard.x + Math.cos(ang) * speed * (dt / 1000);
           const nextY = guard.y + Math.sin(ang) * speed * (dt / 1000);
           const stepped = slideMove(getIslandLayout(this.islandId), guard.x, guard.y, nextX, nextY, 12);
@@ -544,23 +552,25 @@ export class IslandScene extends Phaser.Scene {
           guard.y = stepped.y;
         } else {
           guard.state = "windup";
-          guard.stateMs = 420;
+          guard.stateMs = MARINE_WINDUP_MS;
         }
-        if (dist > noticeRange + 40 && heat < 1) {
+        if (!marineKeepsChase(heat, dist, guard.provoked)) {
           guard.state = "patrol";
         }
       } else if (guard.state === "windup") {
         guard.sprite.setTint(0xff6b6b);
         if (guard.stateMs <= 0) {
           guard.sprite.clearTint();
-          if (dist < 42 && this.dashMs <= 0) {
+          if (dist < MARINE_STRIKE_RANGE && this.dashMs <= 0) {
             this.hurtPlayer(1);
           }
           guard.state = "recover";
-          guard.stateMs = 360;
+          guard.stateMs = MARINE_RECOVER_MS;
         }
       } else if (guard.state === "recover") {
-        if (guard.stateMs <= 0) guard.state = dist < noticeRange || heat >= 1 ? "chase" : "patrol";
+        if (guard.stateMs <= 0) {
+          guard.state = marineShouldNotice(heat, dist, guard.provoked) || heat >= 1 ? "chase" : "patrol";
+        }
       }
 
       guard.sprite.setPosition(guard.x, guard.y);
@@ -655,6 +665,7 @@ export class IslandScene extends Phaser.Scene {
         stateMs: 0,
         flashMs: 0,
         hitOnce: false,
+        provoked: false,
         patrolDir: i % 2 === 0 ? 1 : -1,
       });
     }

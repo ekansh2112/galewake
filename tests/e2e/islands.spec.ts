@@ -84,14 +84,14 @@ test.describe("all six handcrafted islands", () => {
           window.__galewake?.healFull();
           window.__galewake?.placeNearGuard();
         });
-        await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
         await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
+        await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
         await page.waitForTimeout(300);
         const now = await debug(page);
         if (now.guardsAlive < guardsBefore || now.gold > goldBeforeFight || now.lastDamage > 0) break;
       }
       await page.evaluate(() => window.__galewake?.placeNearGuard());
-      await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
+      await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
       await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
       const fought = await debug(page);
       expect(fought.overlay).toBe("none");

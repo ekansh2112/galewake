@@ -387,7 +387,6 @@ if echo != [None, None] or "ECHO: LOCKED" not in texts or "TEMPEST BLADE" in tex
 PY
 adb exec-out screencap -p > "$OUT_DIR/speed-check-locked-echo.png"
 
-cdp_eval 'window.__galewake?.grantInvulnerability(20000)' >/dev/null || true
 cdp_eval 'window.__galewake?.placeAt(260, 468)' >/dev/null
 sleep 0.25
 WALK_BEFORE="$(read_pose)"

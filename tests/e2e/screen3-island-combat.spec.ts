@@ -102,6 +102,7 @@ test.describe("screen 3 island combat", () => {
 
     await page.evaluate(() => window.__galewake?.setBossHp(0));
     await waitForOverlay(page, "claimed");
+    await page.waitForFunction(() => (window.__GALEWAKE_DEBUG__?.texts ?? []).join("\n").includes("ISLAND CLAIMED"));
     const claimed = await debug(page);
     expect(claimed.texts.join("\n")).toMatch(/ISLAND CLAIMED/);
     expect(claimed.texts.join("\n")).toMatch(/TEMPEST BLADE|ECHO ART UNLOCKED/);

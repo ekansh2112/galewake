@@ -567,7 +567,6 @@ fi
 
 adb shell input tap "$CLOSE_X" "$CLOSE_Y"
 sleep 0.7
-cdp_eval 'window.__galewake?.grantInvulnerability(20000)' >/dev/null || true
 adb exec-out screencap -p > "$OUT_DIR/screen2-android-dialogue-closed.png"
 NAVY_AFTER="$(dialogue_navy_pixels "$OUT_DIR/screen2-android-dialogue-closed.png")"
 echo "navy after close: ${NAVY_AFTER} (open was ${NAVY})"
@@ -596,7 +595,6 @@ for attempt in $(seq 1 40); do
     cdp_eval 'window.__galewake?.retryDefeat()' >/dev/null || true
     adb shell input tap "$RETRY_X" "$RETRY_Y"
     sleep 1.0
-    cdp_eval 'window.__galewake?.grantInvulnerability(20000)' >/dev/null || true
     continue
   fi
   if [ "$OVERLAY" = "dialogue" ] || [ "$KIND" = "dialogue" ]; then
