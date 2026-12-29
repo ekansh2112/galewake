@@ -109,6 +109,27 @@ if (action === "eval") {
       touchPoints: [{ x: walkX, y: walkY, id: 1 }],
     });
   });
+} else if (action === "release-touches") {
+  await withCdp(async (call) => {
+    await call("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  });
+} else if (action === "tap") {
+  const x = Number(process.argv[3]);
+  const y = Number(process.argv[4]);
+  await withCdp(async (call) => {
+    await call("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y, id: 1 }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await call("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  });
 } else {
   throw new Error(`unknown action ${action}`);
 }

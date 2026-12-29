@@ -480,6 +480,10 @@ PY
     cdp_eval 'window.__galewake?.placeNearGuard()' >/dev/null || true
   fi
 done
+if [ "$cdp_ready" -eq 1 ]; then
+  node "$ROOT/.github/scripts/screen3-cdp.mjs" release-touches >/dev/null || true
+  sleep 0.15
+fi
 if [ "$HIT" -ne 1 ]; then
   echo "Combat hit did not show a slash or damage number." >&2
   save_failure_evidence
@@ -545,6 +549,7 @@ recover_if_downed() {
 
 # Heat proof is captured. Clear the chase so the Boss Gate walk stays survivable.
 if [ "$cdp_ready" -eq 1 ]; then
+  node "$ROOT/.github/scripts/screen3-cdp.mjs" release-touches >/dev/null || true
   cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
   cdp_eval 'window.__galewake?.setHeat(0)' >/dev/null || true
   sleep 0.2
@@ -560,7 +565,11 @@ for attempt in $(seq 1 22); do
   if recover_if_downed /tmp/screen3-seek-boss.png; then
     continue
   fi
-  if [ "$KIND" = "boss" ]; then
+  SCENE=""
+  if [ "$cdp_ready" -eq 1 ]; then
+    SCENE="$(cdp_eval 'String(window.__galewake?.scene ?? "")' 2>/dev/null || echo "")"
+  fi
+  if [ "$KIND" = "boss" ] || [ "$SCENE" = "boss" ]; then
     bossed=1
     break
   fi
@@ -569,10 +578,22 @@ for attempt in $(seq 1 22); do
     sleep 0.3
   fi
   if [ "$GOLD" -ge 80 ]; then
+    if [ "$cdp_ready" -eq 1 ]; then
+      CSS="$(cdp_eval '(() => { const c = document.querySelector("canvas"); const r = c.getBoundingClientRect(); return JSON.stringify({l:r.left,t:r.top,w:r.width,h:r.height}); })()')"
+      read -r BOSS_TAP_X BOSS_TAP_Y <<<"$(python3 - "$CSS" <<'PY'
+import json, sys
+box = json.loads(sys.argv[1])
+print(int(round(box["l"] + 1148 / 1280.0 * box["w"])), int(round(box["t"] + 428 / 720.0 * box["h"])))
+PY
+)"
+      node "$ROOT/.github/scripts/screen3-cdp.mjs" tap "$BOSS_TAP_X" "$BOSS_TAP_Y" || true
+    fi
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     sleep 1.0
     adb exec-out screencap -p > /tmp/screen3-after-boss-tap.png
-    if [ "$(scene_kind /tmp/screen3-after-boss-tap.png)" = "boss" ] || [ "$(boss_bar_pixels /tmp/screen3-after-boss-tap.png)" -ge 40 ]; then
+    SCENE="$(cdp_eval 'String(window.__galewake?.scene ?? "")' 2>/dev/null || echo "")"
+    echo "after boss tap scene=${SCENE} kind=$(scene_kind /tmp/screen3-after-boss-tap.png)"
+    if [ "$SCENE" = "boss" ] || [ "$(scene_kind /tmp/screen3-after-boss-tap.png)" = "boss" ]; then
       bossed=1
       break
     fi
@@ -594,8 +615,11 @@ for _ in $(seq 1 24); do
   adb exec-out screencap -p > "$OUT_DIR/screen3-android-boss-fight.png"
   BAR="$(boss_bar_pixels "$OUT_DIR/screen3-android-boss-fight.png")"
   TEL="$(telegraph_pixels "$OUT_DIR/screen3-android-boss-fight.png")"
-  echo "boss fight bar=${BAR} telegraph=${TEL}"
-  if [ "$BAR" -ge 40 ] && [ "$TEL" -ge 18 ]; then
+  SCENE="$(cdp_eval 'String(window.__galewake?.scene ?? "")' 2>/dev/null || echo "")"
+  TELE="$(cdp_eval 'String(window.__galewake?.bossTelegraph?.() ?? false)' 2>/dev/null || echo false)"
+  KIND="$(scene_kind "$OUT_DIR/screen3-android-boss-fight.png")"
+  echo "boss fight scene=${SCENE} kind=${KIND} bar=${BAR} telegraph=${TEL} cdpTele=${TELE}"
+  if [ "$SCENE" = "boss" ] && [ "$KIND" != "island" ] && [ "$BAR" -ge 40 ] && { [ "$TELE" = "true" ] || [ "$TEL" -ge 18 ]; }; then
     telegraph=1
     break
   fi
@@ -612,18 +636,28 @@ if [ "$cdp_ready" -eq 1 ]; then
   cdp_eval 'window.__galewake?.placeNearBoss()' >/dev/null || true
   sleep 0.15
 fi
-HP_BEFORE="$(cdp_eval 'String(window.__galewake?.bossHp?.() ?? 0)' 2>/dev/null || echo 0)"
+HP_BEFORE="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.bossHp ?? window.__galewake?.bossHp?.() ?? 0)' 2>/dev/null || echo 0)"
 for _ in 1 2 3 4; do
+  if [ "$cdp_ready" -eq 1 ]; then
+    CSS="$(cdp_eval '(() => { const c = document.querySelector("canvas"); const r = c.getBoundingClientRect(); return JSON.stringify({l:r.left,t:r.top,w:r.width,h:r.height}); })()')"
+    read -r ATK_CSS_X ATK_CSS_Y <<<"$(python3 - "$CSS" <<'PY'
+import json, sys
+box = json.loads(sys.argv[1])
+print(int(round(box["l"] + 1174 / 1280.0 * box["w"])), int(round(box["t"] + 590 / 720.0 * box["h"])))
+PY
+)"
+    node "$ROOT/.github/scripts/screen3-cdp.mjs" tap "$ATK_CSS_X" "$ATK_CSS_Y" || true
+  fi
   adb shell input tap "$ATTACK_X" "$ATTACK_Y"
   sleep 0.3
 done
-HP_AFTER="$(cdp_eval 'String(window.__galewake?.bossHp?.() ?? 0)' 2>/dev/null || echo 0)"
+HP_AFTER="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.bossHp ?? window.__galewake?.bossHp?.() ?? 0)' 2>/dev/null || echo 0)"
 echo "boss hp ${HP_BEFORE}->${HP_AFTER}"
 if [ "$cdp_ready" -eq 1 ]; then
   if python3 - "$HP_BEFORE" "$HP_AFTER" <<'PY'
 import sys
 before, after = map(float, sys.argv[1:])
-raise SystemExit(0 if after < before else 1)
+raise SystemExit(0 if before > 0 and after < before else 1)
 PY
   then
     echo "real boss hits landed"
