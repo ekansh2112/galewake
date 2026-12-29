@@ -25,3 +25,15 @@ bash "$ROOT/.github/scripts/screen2-android-verify.sh" "$OUT_DIR"
 maestro test "$ROOT/.maestro/screen3-island-combat.yaml" --debug-output "$OUT_DIR/maestro-screen3"
 
 bash "$ROOT/.github/scripts/screen3-android-verify.sh" "$OUT_DIR"
+
+# adb emu kill can acknowledge while qemu stays alive and hang the job until timeout.
+adb emu kill >/dev/null 2>&1 || true
+for _ in $(seq 1 15); do
+  if ! pgrep -f qemu-system >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+pkill -9 -f qemu-system >/dev/null 2>&1 || true
+pkill -9 -f crashpad_handler >/dev/null 2>&1 || true
+sleep 1
