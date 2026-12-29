@@ -65,7 +65,7 @@ wait_for_title_frame() {
     fi
     adb shell wm set-user-rotation lock 1 >/dev/null 2>&1 || adb shell settings put system user_rotation 1
     if [ "$attempt" -eq 360 ] || [ "$attempt" -eq 400 ]; then
-      echo "Speed check still blank on attempt ${attempt}; force-stopping and relaunching"
+      echo "SAFETY NET: Speed check still blank on attempt ${attempt}; force-stopping and relaunching"
       adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
       sleep 1
       launch_game
@@ -147,7 +147,7 @@ for attempt in $(seq 1 8); do
     read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$CANVAS_LINE"
     break
   fi
-  echo "Speed check title shot was not letterboxed on launch ${attempt}; relaunching"
+  echo "SAFETY NET: Speed check title shot was not letterboxed on launch ${attempt}; relaunching"
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   sleep 1
 done

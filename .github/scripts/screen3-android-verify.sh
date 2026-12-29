@@ -69,7 +69,7 @@ wait_for_title_frame() {
     # A healthy cold start can still take many minutes. Relaunch only after the
     # long wait, then once more if the second start also stays blank.
     if [ "$attempt" -eq 360 ] || [ "$attempt" -eq 400 ]; then
-      echo "Screen 3 still blank on attempt ${attempt}; force-stopping and relaunching"
+      echo "SAFETY NET: Screen 3 still blank on attempt ${attempt}; force-stopping and relaunching"
       adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
       sleep 1
       launch_game
@@ -144,7 +144,7 @@ for attempt in $(seq 1 8); do
     read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$CANVAS_LINE"
     break
   fi
-  echo "Screen 3 title shot was not letterboxed on launch ${attempt}; relaunching"
+  echo "SAFETY NET: Screen 3 title shot was not letterboxed on launch ${attempt}; relaunching"
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   sleep 1
 done

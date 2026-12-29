@@ -96,4 +96,21 @@ describe("saveStore indexedDB", () => {
     expect(health.ok).toBe(true);
     expect(health.backend).toBe("indexeddb");
   });
+
+  it("times out a hung IndexedDB open so boot can fall back", async () => {
+    const hanging = {
+      open() {
+        return {
+          set onupgradeneeded(_handler: unknown) {},
+          set onsuccess(_handler: unknown) {},
+          set onerror(_handler: unknown) {},
+          set onblocked(_handler: unknown) {},
+        };
+      },
+    } as unknown as IDBFactory;
+    const adapter = new IndexedDbAdapter(hanging, "galewake-hang-db");
+    const started = Date.now();
+    await expect(adapter.get("current")).rejects.toThrow(/timed out/);
+    expect(Date.now() - started).toBeLessThan(4000);
+  });
 });

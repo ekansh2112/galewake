@@ -1,7 +1,7 @@
 import type { BossId, EchoArtId, IslandId, SaveState, VoyageSummary } from "../core/types";
 import type { Rect } from "../core/islandLayout";
 import { GameSession } from "../core/gameSession";
-import { createDefaultSaveStore } from "../core/saveStore";
+import { MemoryAdapter, SaveStore, createDefaultSaveStore } from "../core/saveStore";
 import { ECHO_ARTS } from "../core/echoArts";
 import { getIsland } from "../core/worldData";
 import { soundEngine } from "../audio/soundEngine";
@@ -203,9 +203,15 @@ class GameRuntime {
   };
 
   async boot(): Promise<GameSession> {
-    const store = await createDefaultSaveStore();
-    this.session = new GameSession(store, 11);
-    this.continueSummary = await store.continueSummary();
+    try {
+      const store = await createDefaultSaveStore();
+      this.session = new GameSession(store, 11);
+      this.continueSummary = await store.continueSummary();
+    } catch {
+      const store = new SaveStore(new MemoryAdapter());
+      this.session = new GameSession(store, 11);
+      this.continueSummary = await store.continueSummary();
+    }
     this.publishDebug();
     return this.session;
   }

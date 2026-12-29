@@ -6,6 +6,7 @@ export const SAVE_DB_NAME = "galewake-saves";
 export const SAVE_STORE_NAME = "voyages";
 export const SAVE_RECORD_KEY = "current";
 export const LOCAL_STORAGE_KEY = "galewake.save.v1";
+export const INDEXED_DB_OPEN_TIMEOUT_MS = 1500;
 
 export interface KeyValueAdapter {
   readonly backend: SaveHealth["backend"];
@@ -59,6 +60,26 @@ export class IndexedDbAdapter implements KeyValueAdapter {
 
   private open(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("IndexedDB open timed out"));
+        }
+      }, INDEXED_DB_OPEN_TIMEOUT_MS);
+      const finish = (error: Error | null, db?: IDBDatabase) => {
+        if (settled) {
+          db?.close();
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        if (error || !db) {
+          reject(error ?? new Error("IndexedDB open failed"));
+          return;
+        }
+        resolve(db);
+      };
       const request = this.indexedDB.open(this.dbName, 1);
       request.onupgradeneeded = () => {
         const db = request.result;
@@ -66,8 +87,9 @@ export class IndexedDbAdapter implements KeyValueAdapter {
           db.createObjectStore(SAVE_STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error ?? new Error("IndexedDB open failed"));
+      request.onblocked = () => finish(new Error("IndexedDB open blocked"));
+      request.onsuccess = () => finish(null, request.result);
+      request.onerror = () => finish(request.error ?? new Error("IndexedDB open failed"));
     });
   }
 

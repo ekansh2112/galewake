@@ -76,7 +76,7 @@ bring_game_forward() {
     launch_game || true
     return 0
   fi
-  echo "Galewake is not visible; force-stopping and relaunching."
+  echo "SAFETY NET: Galewake is not visible; force-stopping and relaunching."
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   launch_game || true
 }
@@ -98,7 +98,7 @@ dismiss_blockers() {
     fi
     focus="$(current_focus)"
     if ! echo "$focus" | grep -Eq 'ImmersiveModeConfirmation|Not Responding|Application Not Responding|ANR|Dialog'; then
-      echo "Galewake is not focused; relaunching."
+      echo "SAFETY NET: Galewake is not focused; relaunching."
       bring_game_forward
       sleep 3
       continue
