@@ -39,10 +39,18 @@ if w <= h:
     raise SystemExit(1)
 left = im.getpixel((2, h // 2))
 right = im.getpixel((w - 3, h // 2))
-center = im.getpixel((w // 2, h // 2))
-if sum(left) < 90 and sum(right) < 90 and sum(center) < 720:
-    raise SystemExit(0)
-raise SystemExit(1)
+if sum(left) >= 90 or sum(right) >= 90:
+    raise SystemExit(1)
+
+def differs(color, ref):
+    return abs(color[0] - ref[0]) + abs(color[1] - ref[1]) + abs(color[2] - ref[2]) > 36
+
+# A blank launch window is uniform letterbox navy. The title paints a canvas
+# inset from both edges.
+inset = next((x for x in range(40, w - 40) if differs(im.getpixel((x, h // 2)), left)), None)
+if inset is None or inset < 40 or inset > w * 0.35:
+    raise SystemExit(1)
+raise SystemExit(0)
 PY
 }
 
@@ -112,6 +120,8 @@ if is_letterbox(bottom_ref) and is_letterbox(letterbox):
     bottom = next((y for y in range(h - 1, -1, -1) if differs(px[w // 2, y], bottom_ref)), h - 1)
 if not is_letterbox(left_ref) or not is_letterbox(right_ref):
     raise SystemExit(f"title screenshot is not letterboxed game content in {w}x{h}")
+if left < 40 or right > w - 40 or right - left > w * 0.95 or right - left < w * 0.5:
+    raise SystemExit(f"could not find inset game canvas in {w}x{h} title screenshot")
 if right - left < w * 0.4 or bottom - top < h * 0.4:
     raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
 print(left, top, right, bottom)
