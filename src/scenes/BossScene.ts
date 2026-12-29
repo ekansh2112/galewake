@@ -663,6 +663,7 @@ export class BossScene extends Phaser.Scene {
       },
       grantGold: (amount) => runtime.requireSession().addGold(amount),
       healFull: () => runtime.requireSession().healFull(),
+      grantInvulnerability: (durationMs) => runtime.requireSession().grantInvulnerability(durationMs),
       setHeat: (heat) => runtime.requireSession().setHeat(heat),
       retryDefeat: () => this.retryDefeat(),
       downPlayer: () => {

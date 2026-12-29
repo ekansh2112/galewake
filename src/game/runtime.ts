@@ -64,6 +64,7 @@ export interface GalewakeDebug {
   shipwreck: () => void;
   grantGold: (amount: number) => void;
   healFull: () => void;
+  grantInvulnerability: (durationMs: number) => void;
   setHeat: (heat: number) => void;
   autosave: () => Promise<void>;
   teleportToBottle: () => void;
@@ -329,6 +330,7 @@ class GameRuntime {
       shipwreck: () => runtime.debugActions.shipwreck?.(),
       grantGold: (amount) => runtime.debugActions.grantGold?.(amount),
       healFull: () => runtime.debugActions.healFull?.(),
+      grantInvulnerability: (durationMs) => runtime.debugActions.grantInvulnerability?.(durationMs),
       setHeat: (heat) => runtime.debugActions.setHeat?.(heat),
       autosave: async () => {
         await runtime.debugActions.autosave?.();

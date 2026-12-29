@@ -931,6 +931,7 @@ export class IslandScene extends Phaser.Scene {
       },
       grantGold: (amount) => runtime.requireSession().addGold(amount),
       healFull: () => runtime.requireSession().healFull(),
+      grantInvulnerability: (durationMs) => runtime.requireSession().grantInvulnerability(durationMs),
       setHeat: (heat) => runtime.requireSession().setHeat(heat),
       autosave: async () => {
         await runtime.requireSession().autosave();

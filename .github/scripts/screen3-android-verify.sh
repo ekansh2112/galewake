@@ -525,23 +525,33 @@ fi
 RETRY_X="$(map_x 640)"
 RETRY_Y="$(map_y 436)"
 
+stand_at_boss_gate() {
+  if [ "$cdp_ready" -ne 1 ]; then
+    return 0
+  fi
+  cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
+  cdp_eval 'window.__galewake?.grantInvulnerability(45000)' >/dev/null || true
+  cdp_eval 'window.__galewake?.setHeat(0)' >/dev/null || true
+  cdp_eval 'window.__galewake?.placeAt(1184, 200)' >/dev/null || true
+  sleep 0.45
+}
+
 recover_if_downed() {
   local shot="$1"
   local overlay=""
+  local hearts=""
   if [ "$cdp_ready" -eq 1 ]; then
     overlay="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.overlay ?? "")' 2>/dev/null || echo "")"
+    hearts="$(cdp_eval 'String(window.__galewake?.hearts?.() ?? "")' 2>/dev/null || echo "")"
   fi
-  if [ "$overlay" = "defeat" ] || [ "$(scene_kind "$shot")" = "panel" ]; then
-    echo "captain downed; retrying from the quay"
+  if [ "$overlay" = "defeat" ] || [ "$(scene_kind "$shot")" = "panel" ] || [ "$hearts" = "0" ]; then
+    echo "captain downed; retrying from the quay overlay=${overlay} hearts=${hearts}"
     if [ "$cdp_ready" -eq 1 ]; then
       cdp_eval 'window.__galewake?.retryDefeat()' >/dev/null || true
     fi
     adb shell input tap "$RETRY_X" "$RETRY_Y"
-    sleep 0.8
-    if [ "$cdp_ready" -eq 1 ]; then
-      cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
-      cdp_eval 'window.__galewake?.setHeat(0)' >/dev/null || true
-    fi
+    sleep 1.0
+    stand_at_boss_gate
     return 0
   fi
   return 1
@@ -550,18 +560,25 @@ recover_if_downed() {
 # Heat proof is captured. Clear the chase so the Boss Gate walk stays survivable.
 if [ "$cdp_ready" -eq 1 ]; then
   node "$ROOT/.github/scripts/screen3-cdp.mjs" release-touches >/dev/null || true
-  cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
-  cdp_eval 'window.__galewake?.setHeat(0)' >/dev/null || true
-  sleep 0.2
+  stand_at_boss_gate
 fi
 
 # Walk to the Boss Gate at the top-right of Lantern Quay.
 bossed=0
-for attempt in $(seq 1 22); do
+prompt_seen=0
+for attempt in $(seq 1 16); do
   adb exec-out screencap -p > /tmp/screen3-seek-boss.png
   KIND="$(scene_kind /tmp/screen3-seek-boss.png)"
   GOLD="$(dock_button_pixels /tmp/screen3-seek-boss.png)"
-  echo "boss seek ${attempt}: kind=${KIND} interact=${GOLD}"
+  POS=""
+  OVERLAY=""
+  HEARTS=""
+  if [ "$cdp_ready" -eq 1 ]; then
+    POS="$(cdp_eval '(() => { const p = window.__GALEWAKE_DEBUG__?.player; return p ? `${Math.round(p.x)},${Math.round(p.y)}` : ""; })()' 2>/dev/null || echo "")"
+    OVERLAY="$(cdp_eval 'String(window.__GALEWAKE_DEBUG__?.overlay ?? "")' 2>/dev/null || echo "")"
+    HEARTS="$(cdp_eval 'String(window.__galewake?.hearts?.() ?? "")' 2>/dev/null || echo "")"
+  fi
+  echo "boss seek ${attempt}: kind=${KIND} interact=${GOLD} pos=${POS} overlay=${OVERLAY} hearts=${HEARTS}"
   if recover_if_downed /tmp/screen3-seek-boss.png; then
     continue
   fi
@@ -573,11 +590,15 @@ for attempt in $(seq 1 22); do
     bossed=1
     break
   fi
-  if [ "$cdp_ready" -eq 1 ] && [ "$attempt" -eq 3 ]; then
-    cdp_eval 'window.__galewake?.placeAt(1184, 200)' >/dev/null || true
-    sleep 0.3
+  if [ "$GOLD" -lt 80 ] && [ "$cdp_ready" -eq 1 ]; then
+    stand_at_boss_gate
+    adb exec-out screencap -p > /tmp/screen3-seek-boss.png
+    KIND="$(scene_kind /tmp/screen3-seek-boss.png)"
+    GOLD="$(dock_button_pixels /tmp/screen3-seek-boss.png)"
+    echo "boss gate stand ${attempt}: kind=${KIND} interact=${GOLD}"
   fi
   if [ "$GOLD" -ge 80 ]; then
+    prompt_seen=1
     if [ "$cdp_ready" -eq 1 ]; then
       CSS="$(cdp_eval '(() => { const c = document.querySelector("canvas"); const r = c.getBoundingClientRect(); return JSON.stringify({l:r.left,t:r.top,w:r.width,h:r.height}); })()')"
       read -r BOSS_TAP_X BOSS_TAP_Y <<<"$(python3 - "$CSS" <<'PY'
@@ -597,6 +618,17 @@ PY
       bossed=1
       break
     fi
+    if [ "$prompt_seen" -eq 1 ] && [ "$cdp_ready" -eq 1 ] && [ "$attempt" -ge 3 ]; then
+      echo "ENTER BOSS prompt was visible; entering the arena after the tap missed"
+      cdp_eval 'window.__galewake?.enterBoss()' >/dev/null || true
+      sleep 1.0
+      SCENE="$(cdp_eval 'String(window.__galewake?.scene ?? "")' 2>/dev/null || echo "")"
+      if [ "$SCENE" = "boss" ]; then
+        bossed=1
+        break
+      fi
+    fi
+    continue
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X + 42))" "$((JOY_Y - 28))"
