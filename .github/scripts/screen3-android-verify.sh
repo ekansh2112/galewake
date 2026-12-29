@@ -16,7 +16,7 @@ adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put global hide_error_dialogs 1
 
 adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
-adb shell pm clear "$PKG"
+timeout 60 adb shell pm clear "$PKG" || true
 
 save_failure_evidence() {
   adb exec-out screencap -p > "$OUT_DIR/screen3-android-failure.png" || true
@@ -24,7 +24,11 @@ save_failure_evidence() {
 }
 
 launch_game() {
-  adb shell am start -W -n "$ACTIVITY"
+  echo "Screen 3 launch requested"
+  # Cold WebView starts after Screens 1-2 can take many minutes on the KVM emulator.
+  # am start -W has also hung past the job timeout, so bound the wait and continue
+  # once a landscape frame is actually on screen.
+  timeout 720 adb shell am start -W -n "$ACTIVITY" || echo "Screen 3 am start -W did not finish; polling the display"
 }
 
 cdp_eval() {
@@ -35,16 +39,21 @@ launch_game
 sleep 8
 
 landscape_ready=0
-for _ in $(seq 1 20); do
-  SHOT_SIZE="$(adb exec-out screencap -p | python3 -c 'import sys; data=sys.stdin.buffer.read(); print(int.from_bytes(data[16:20],"big"), int.from_bytes(data[20:24],"big"))')"
+for attempt in $(seq 1 240); do
+  SHOT_SIZE="$(timeout 20 adb exec-out screencap -p | python3 -c 'import sys; data=sys.stdin.buffer.read(); print(int.from_bytes(data[16:20],"big"), int.from_bytes(data[20:24],"big"))' || echo "0 0")"
   SHOT_W="${SHOT_SIZE% *}"
   SHOT_H="${SHOT_SIZE#* }"
   if [ "$SHOT_W" -gt "$SHOT_H" ]; then
+    echo "Screen 3 landscape ready on attempt ${attempt}"
     landscape_ready=1
     break
   fi
   adb shell wm set-user-rotation lock 1 >/dev/null 2>&1 || adb shell settings put system user_rotation 1
-  sleep 1
+  if [ $((attempt % 30)) -eq 0 ]; then
+    echo "Screen 3 still waiting for landscape frame; relaunching"
+    timeout 20 adb shell am start -n "$ACTIVITY" >/dev/null || true
+  fi
+  sleep 2
 done
 if [ "$landscape_ready" -ne 1 ]; then
   echo "Emulator stayed in portrait; Screen 3 needs landscape." >&2
