@@ -25,10 +25,51 @@ save_failure_evidence() {
 
 launch_game() {
   echo "Screen 3 launch requested"
-  # Cold WebView starts after Screens 1-2 can take many minutes on the KVM emulator.
-  # am start -W has also hung past the job timeout, so bound the wait and continue
-  # once a landscape frame is actually on screen.
-  timeout 720 adb shell am start -W -n "$ACTIVITY" || echo "Screen 3 am start -W did not finish; polling the display"
+  # Do not use am start -W. On this emulator it can block for many minutes while
+  # MainActivity stays on a blank white frame with NO_INPUT_CHANNEL.
+  timeout 25 adb shell am start -n "$ACTIVITY" || echo "Screen 3 am start did not return"
+}
+
+game_frame_ready() {
+  local shot="/tmp/galewake-screen3-frame.png"
+  timeout 20 adb exec-out screencap -p > "$shot" || return 1
+  python3 - "$shot" <<'PY'
+import sys
+from PIL import Image
+
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+if w <= h:
+    raise SystemExit(1)
+left = im.getpixel((2, h // 2))
+right = im.getpixel((w - 3, h // 2))
+center = im.getpixel((w // 2, h // 2))
+# Real Galewake frames are letterboxed. A stuck launch is a full white window.
+if sum(left) < 90 and sum(right) < 90 and sum(center) < 720:
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
+wait_for_title_frame() {
+  local attempt
+  for attempt in $(seq 1 420); do
+    if game_frame_ready; then
+      echo "Screen 3 title frame ready on attempt ${attempt}"
+      return 0
+    fi
+    adb shell wm set-user-rotation lock 1 >/dev/null 2>&1 || adb shell settings put system user_rotation 1
+    # A healthy cold start can still take many minutes. Relaunch only after the
+    # long wait, then once more if the second start also stays blank.
+    if [ "$attempt" -eq 360 ] || [ "$attempt" -eq 400 ]; then
+      echo "Screen 3 still blank on attempt ${attempt}; force-stopping and relaunching"
+      adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+      sleep 1
+      launch_game
+    fi
+    sleep 2
+  done
+  return 1
 }
 
 cdp_eval() {
@@ -36,27 +77,8 @@ cdp_eval() {
 }
 
 launch_game
-sleep 8
-
-landscape_ready=0
-for attempt in $(seq 1 240); do
-  SHOT_SIZE="$(timeout 20 adb exec-out screencap -p | python3 -c 'import sys; data=sys.stdin.buffer.read(); print(int.from_bytes(data[16:20],"big"), int.from_bytes(data[20:24],"big"))' || echo "0 0")"
-  SHOT_W="${SHOT_SIZE% *}"
-  SHOT_H="${SHOT_SIZE#* }"
-  if [ "$SHOT_W" -gt "$SHOT_H" ]; then
-    echo "Screen 3 landscape ready on attempt ${attempt}"
-    landscape_ready=1
-    break
-  fi
-  adb shell wm set-user-rotation lock 1 >/dev/null 2>&1 || adb shell settings put system user_rotation 1
-  if [ $((attempt % 30)) -eq 0 ]; then
-    echo "Screen 3 still waiting for landscape frame; relaunching"
-    timeout 20 adb shell am start -n "$ACTIVITY" >/dev/null || true
-  fi
-  sleep 2
-done
-if [ "$landscape_ready" -ne 1 ]; then
-  echo "Emulator stayed in portrait; Screen 3 needs landscape." >&2
+if ! wait_for_title_frame; then
+  echo "Screen 3 never showed the letterboxed title screen." >&2
   save_failure_evidence
   exit 1
 fi
@@ -94,6 +116,8 @@ if is_letterbox(top_ref) and is_letterbox(letterbox):
 bottom = h - 1
 if is_letterbox(bottom_ref) and is_letterbox(letterbox):
     bottom = next((y for y in range(h - 1, -1, -1) if differs(px[w // 2, y], bottom_ref)), h - 1)
+if not is_letterbox(left_ref) or not is_letterbox(right_ref):
+    raise SystemExit(f"title screenshot is not letterboxed game content in {w}x{h}")
 if right - left < w * 0.4 or bottom - top < h * 0.4:
     raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
 print(left, top, right, bottom)
