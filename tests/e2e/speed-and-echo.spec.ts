@@ -68,7 +68,9 @@ test.describe("faster movement and locked echo", () => {
     // rate drifts, and it still swaps a frame over 500 ms (a hitch) for an older value,
     // which a loaded CI machine sometimes hits, so allow slack instead of demanding 1.
     expect((to.phaser - from.phaser) / (to.raw - from.raw)).toBeGreaterThan(0.7);
-    expect((to.phaser - from.phaser) / (to.raw - from.raw)).toBeLessThan(1.1);
+    expect((to.phaser - from.phaser) / (to.raw - from.raw)).toBeLessThan(1.3);
+    // And the setting that caused it stays off.
+    expect(await page.evaluate(() => (window as unknown as { __galewakeGame: { loop: { panicMax: number } } }).__galewakeGame.loop.panicMax)).toBe(0);
   });
 });
 

@@ -2,7 +2,7 @@
 # Sourced by the Android verifiers. Sails to Lantern Quay by the ship's world position,
 # read from the game, and docks with a real tap on the DOCK button. Screen pixels can't
 # steer this: the camera follows the ship, and at real-time speed a fixed nudge overshoots.
-# Needs cdp_eval, JOY_X, JOY_Y, INTERACT_X and INTERACT_Y from the caller.
+# Needs cdp_eval, map_x, map_y, JOY_X, JOY_Y, INTERACT_X and INTERACT_Y from the caller.
 seek_dock_by_state() {
   local attempt pose scene target dx dy
   for attempt in $(seq 1 30); do
@@ -32,9 +32,11 @@ PY
     # Patrols fire in real time while each adb round-trip takes about a second, so a
     # shipwreck can interrupt the seek. Sail again from the salvage dock and carry on.
     if [ "$overlay" = "defeat" ]; then
-      echo "dock seek ${attempt}: shipwrecked on the way; sailing again"
-      cdp_eval 'window.__galewake?.setSail()' >/dev/null 2>&1 || true
-      sleep 1.5
+      # Tap SAIL AGAIN like a player, then give the sea scene time to rebuild; calling the
+      # debug hook every loop restarted the scene again before it had finished.
+      echo "dock seek ${attempt}: shipwrecked on the way; tapping SAIL AGAIN"
+      adb shell input tap "$(map_x 640)" "$(map_y 436)"
+      sleep 4
       continue
     fi
     if [ "$overlay" != "none" ] && [ "$overlay" != "-" ]; then
