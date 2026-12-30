@@ -1,7 +1,9 @@
-export const STICK_DEADZONE = 0.15;
-export const STICK_CURVE = 1.5;
-export const SEA_TURN_RATE = 3.2;
-export const SEA_MAX_SPEED = 175;
+export const STICK_DEADZONE = 0.18;
+export const STICK_CURVE = 1.6;
+export const SEA_TURN_RATE = 2.35;
+export const SEA_MAX_SPEED = 120;
+export const SEA_ACCEL = 3.4;
+export const SEA_DRAG = 2.6;
 export const FOOT_WALK_SPEED = 148;
 export const FOOT_DASH_SPEED = 268;
 
@@ -55,4 +57,16 @@ export function turnToward(current: number, target: number, maxDelta: number): n
   while (diff < -Math.PI) diff += Math.PI * 2;
   if (Math.abs(diff) <= maxDelta) return target;
   return current + Math.sign(diff) * maxDelta;
+}
+
+export function lerpAngle(current: number, target: number, t: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * Math.max(0, Math.min(1, t));
+}
+
+export function expApproach(current: number, target: number, rate: number, dtSec: number): number {
+  const t = 1 - Math.exp(-rate * dtSec);
+  return current + (target - current) * t;
 }
