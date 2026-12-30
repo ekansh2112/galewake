@@ -32,17 +32,23 @@ test.describe("screen 3 island combat", () => {
     expect(idle.texts.join("\n")).not.toMatch(/TEMPEST BLADE/);
     await auditScreen(page, errors, "island-combat-idle");
 
-    await page.evaluate(() => window.__galewake?.placeNearGuard());
     const drag = await beginTouchDrag(page, TOUCH.joystick.x, TOUCH.joystick.y);
     const canvas = await page.locator("canvas").boundingBox();
     if (!canvas) throw new Error("canvas missing");
-    await page.touchscreen.tap(
-      canvas.x + (TOUCH.attack.x / 1280) * canvas.width,
-      canvas.y + (TOUCH.attack.y / 720) * canvas.height,
-    );
     await drag.move(18, 0, 4);
-    await page.waitForTimeout(80);
-    const swung = await debug(page);
+    // The guard patrols in real time while each Playwright call can take a second on CI,
+    // so step back beside it before each swing and allow a few swings to connect.
+    let swung = await debug(page);
+    for (let attempt = 0; attempt < 4 && swung.lastDamage <= 0; attempt += 1) {
+      await page.evaluate(() => window.__galewake?.placeNearGuard());
+      await page.touchscreen.tap(
+        canvas.x + (TOUCH.attack.x / 1280) * canvas.width,
+        canvas.y + (TOUCH.attack.y / 720) * canvas.height,
+      );
+      await page.waitForTimeout(80);
+      swung = await debug(page);
+      if (swung.lastDamage <= 0) await page.waitForTimeout(450);
+    }
     expect(swung.joystick.active).toBe(true);
     expect(swung.lastDamage).toBeGreaterThan(0);
     expect(swung.heat).toBeGreaterThan(idle.heat);
