@@ -79,6 +79,9 @@ cdp_eval() {
   node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
 }
 
+# shellcheck source=dock-seek.sh
+source "$ROOT/.github/scripts/dock-seek.sh"
+
 detect_canvas() {
   python3 - "$1" <<'PY'
 import sys
@@ -177,58 +180,6 @@ NEW_X="$(map_x 640)"
 NEW_Y="$(map_y 245)"
 INTERACT_X="$(map_x 1148)"
 INTERACT_Y="$(map_y 428)"
-
-scene_kind() {
-  python3 - "$1" <<'PY'
-import sys
-from PIL import Image
-
-im = Image.open(sys.argv[1]).convert("RGB")
-w, h = im.size
-px = im.load()
-green = water = navy = redbar = 0
-for y in range(int(h * 0.18), int(h * 0.85), 3):
-    for x in range(int(w * 0.22), int(w * 0.82), 3):
-        r, g, b = px[x, y]
-        if g > r + 20 and g > b + 10 and g > 70:
-            green += 1
-        if b > r + 20 and b > 90 and g > 70:
-            water += 1
-        if r < 40 and g < 50 and 20 < b < 80:
-            navy += 1
-        if r > 150 and g < 80 and b < 90:
-            redbar += 1
-if water >= 12000 and green < 8000:
-    print("sea")
-elif navy >= 8000:
-    print("panel")
-elif redbar >= 80 and green < 4000:
-    print("boss")
-elif green >= 8000:
-    print("island")
-else:
-    print("unknown")
-PY
-}
-
-dock_button_pixels() {
-  python3 - "$1" "$INTERACT_X" "$INTERACT_Y" <<'PY'
-import sys
-from PIL import Image
-
-im = Image.open(sys.argv[1]).convert("RGB")
-cx, cy = int(sys.argv[2]), int(sys.argv[3])
-px = im.load()
-w, h = im.size
-n = 0
-for y in range(max(0, cy - 55), min(h, cy + 55)):
-    for x in range(max(0, cx - 55), min(w, cx + 55)):
-        r, g, b = px[x, y]
-        if r > 170 and g > 110 and b < 160 and r - b > 40:
-            n += 1
-print(n)
-PY
-}
 
 knob_pixels() {
   python3 - "$1" <<'PY'
@@ -358,32 +309,11 @@ if game_speed < 270:
 PY
 
 docked=0
-for attempt in $(seq 1 20); do
-  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.30
-  adb shell input motionevent UP "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.30
-  adb exec-out screencap -p > /tmp/speed-seek-dock.png
-  GOLD="$(dock_button_pixels /tmp/speed-seek-dock.png)"
-  echo "dock seek ${attempt}: dock button pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
-    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-    for _ in $(seq 1 8); do
-      sleep 0.4
-      adb exec-out screencap -p > "$OUT_DIR/speed-check-island.png"
-      KIND="$(scene_kind "$OUT_DIR/speed-check-island.png")"
-      echo "dock result kind=${KIND}"
-      if [ "$KIND" = "island" ]; then
-        docked=1
-        break
-      fi
-    done
-    if [ "$docked" -eq 1 ]; then
-      break
-    fi
-  fi
-done
+if seek_dock_by_state; then
+  docked=1
+  sleep 0.6
+  adb exec-out screencap -p > "$OUT_DIR/speed-check-island.png"
+fi
 if [ "$docked" -ne 1 ]; then
   echo "Speed check failed to dock onto Lantern Quay." >&2
   save_failure_evidence

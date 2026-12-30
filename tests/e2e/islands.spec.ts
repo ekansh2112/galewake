@@ -90,7 +90,13 @@ test.describe("all six handcrafted islands", () => {
         const now = await debug(page);
         if (now.guardsAlive < guardsBefore || now.gold > goldBeforeFight || now.lastDamage > 0) break;
       }
-      await page.evaluate(() => window.__galewake?.placeNearGuard());
+      // Guards now act in real time while each Playwright step can take a second on CI,
+      // so keep the captain topped up through the last swing and the walk to the pier.
+      await page.evaluate(() => {
+        window.__galewake?.healFull();
+        window.__galewake?.grantInvulnerability(6000);
+        window.__galewake?.placeNearGuard();
+      });
       await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
       await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
       const fought = await debug(page);

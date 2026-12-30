@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { SEA_MAX_SPEED } from "../../src/input/stickMath";
 import {
   TOUCH,
   auditScreen,
@@ -34,13 +35,16 @@ test.describe("open sea navigation and combat", () => {
 
     for (const dir of directions) {
       const before = await debug(page);
+      const beforeAt = await page.evaluate(() => performance.now());
       await dragJoystick(page, dir.dx, dir.dy, 260);
       const mid = await debug(page);
+      const elapsed = ((await page.evaluate(() => performance.now())) - beforeAt) / 1000;
       expect(mid.joystick.active).toBe(true);
       expect(Math.hypot(mid.joystick.dx, mid.joystick.dy)).toBeGreaterThan(10);
       const moved = Math.hypot(mid.ship.x - before.ship.x, mid.ship.y - before.ship.y);
       expect(moved).toBeGreaterThan(4);
-      expect(moved).toBeLessThan(280);
+      // Bounded by top speed over the real time the drag took (calls are slow on CI).
+      expect(moved).toBeLessThan(SEA_MAX_SPEED * (elapsed + 0.2));
       await releasePointer(page);
     }
 

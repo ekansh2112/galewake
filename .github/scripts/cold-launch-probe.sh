@@ -61,8 +61,8 @@ explain_blank() {
   local windows pid
   windows="$(adb shell dumpsys window windows 2>/dev/null | tr -d '\r' | grep -E 'Window #[0-9]+ Window\{' | grep -E 'galewake|Splash' | sed -E 's/.*Window\{[0-9a-f]+ u0 //; s/\}.*//' | tr '\n' ';' || true)"
   pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
-  echo "cold launch ${i} detail: pid=${pid:-none} windows=[${windows}] am_start=[$(tr -d '\r' < "$start_out" | grep -E 'LaunchState|TotalTime|WaitTime|Status' | tr '\n' ' ')]" | tee -a "$summary"
-  adb logcat -d -v brief 2>/dev/null | tr -d '\r' | grep -E 'chromium|cr_|WebView|Davey|Skipped [0-9]+ frames|RenderProcessGone|FATAL|ANR|Displayed tech.projectbase' | tail -n 12 | sed "s/^/cold launch ${i} log: /" | tee -a "$summary" || true
+  echo "cold launch ${i} detail: ${clear_note}; pid=${pid:-none} windows=[${windows}] am_start=[$(tr -d '\r' < "$start_out" | grep -E 'LaunchState|TotalTime|WaitTime|Status' | tr '\n' ' ')]" | tee -a "$summary"
+  adb logcat -d -v brief 2>/dev/null | tr -d '\r' | grep -E 'chromium|cr_|WebView|Davey|Skipped [0-9]+ frames|RenderProcessGone|FATAL|ANR|Displayed tech.projectbase|Start proc|frozen|Freez|Killing|galewake' | tail -n 16 | sed "s/^/cold launch ${i} log: /" | tee -a "$summary" || true
 }
 
 dump_boot_logs() {
@@ -86,7 +86,9 @@ echo "Cold launch probe (${LABEL}): ${LAUNCHES} launches, wait ${WAIT_SECONDS}s"
 for i in $(seq 1 "$LAUNCHES"); do
   shot="$PROBE_DIR/launch-$(printf '%02d' "$i").png"
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
-  timeout 60 adb shell pm clear "$PKG" >/dev/null || true
+  clear_at=$SECONDS
+  clear_out="$(timeout 60 adb shell pm clear "$PKG" 2>&1 | tr -d '\r' || echo "timed out")"
+  clear_note="pm clear ${clear_out:-no output} in $((SECONDS - clear_at))s"
   adb logcat -c >/dev/null 2>&1 || true
   start_out="$PROBE_DIR/launch-$(printf '%02d' "$i")-am-start.txt"
   launch_at=$SECONDS

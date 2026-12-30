@@ -11,6 +11,9 @@ cdp_eval() {
   node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
 }
 
+# shellcheck source=dock-seek.sh
+source "$ROOT/.github/scripts/dock-seek.sh"
+
 adb wait-for-device
 adb shell input keyevent 82 >/dev/null 2>&1 || true
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
@@ -198,25 +201,6 @@ print(n)
 PY
 }
 
-dock_button_pixels() {
-  python3 - "$1" "$INTERACT_X" "$INTERACT_Y" <<'PY'
-import sys
-from PIL import Image
-
-im = Image.open(sys.argv[1]).convert("RGB")
-cx, cy = int(sys.argv[2]), int(sys.argv[3])
-px = im.load()
-w, h = im.size
-n = 0
-for y in range(max(0, cy - 55), min(h, cy + 55)):
-    for x in range(max(0, cx - 55), min(w, cx + 55)):
-        r, g, b = px[x, y]
-        if r > 170 and g > 110 and b < 160 and r - b > 40:
-            n += 1
-print(n)
-PY
-}
-
 harbor_water_pixels() {
   python3 - "$1" "$CANVAS_LEFT" "$CANVAS_TOP" "$CANVAS_RIGHT" "$CANVAS_BOTTOM" <<'PY'
 import sys
@@ -269,15 +253,6 @@ elif green >= 8000:
 else:
     print("unknown")
 PY
-}
-
-on_island() {
-  local shot="$1"
-  local kind water
-  kind="$(scene_kind "$shot")"
-  water="$(harbor_water_pixels "$shot")"
-  echo "island detect kind=${kind} edge water=${water}"
-  [ "$kind" = "island" ] || [ "$kind" = "dialogue" ] || [ "$water" -ge 80 ]
 }
 
 on_sea() {
@@ -380,30 +355,11 @@ RECORD_PID=$!
 sleep 1
 
 docked=0
-for attempt in $(seq 1 16); do
-  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.30
-  adb shell input motionevent UP "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.35
-  adb exec-out screencap -p > /tmp/screen2-seek-dock.png
-  GOLD="$(dock_button_pixels /tmp/screen2-seek-dock.png)"
-  echo "dock seek ${attempt}: dock button pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
-    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-    for _ in $(seq 1 8); do
-      sleep 0.4
-      adb exec-out screencap -p > "$OUT_DIR/screen2-android-island-idle.png"
-      if on_island "$OUT_DIR/screen2-android-island-idle.png"; then
-        docked=1
-        break
-      fi
-    done
-    if [ "$docked" -eq 1 ]; then
-      break
-    fi
-  fi
-done
+if seek_dock_by_state; then
+  docked=1
+  sleep 0.6
+  adb exec-out screencap -p > "$OUT_DIR/screen2-android-island-idle.png"
+fi
 if [ "$docked" -ne 1 ]; then
   echo "Failed to dock onto Lantern Quay." >&2
   save_failure_evidence

@@ -83,6 +83,9 @@ cdp_eval() {
   node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
 }
 
+# shellcheck source=dock-seek.sh
+source "$ROOT/.github/scripts/dock-seek.sh"
+
 detect_canvas() {
   python3 - "$1" <<'PY'
 import sys
@@ -429,32 +432,11 @@ RECORD_PID=$!
 sleep 1
 
 docked=0
-for attempt in $(seq 1 16); do
-  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.30
-  adb shell input motionevent UP "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.35
-  adb exec-out screencap -p > /tmp/screen3-seek-dock.png
-  GOLD="$(dock_button_pixels /tmp/screen3-seek-dock.png)"
-  echo "dock seek ${attempt}: dock button pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
-    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-    for _ in $(seq 1 8); do
-      sleep 0.4
-      adb exec-out screencap -p > /tmp/screen3-island.png
-      KIND="$(scene_kind /tmp/screen3-island.png)"
-      echo "dock result kind=${KIND}"
-      if [ "$KIND" = "island" ]; then
-        docked=1
-        break
-      fi
-    done
-    if [ "$docked" -eq 1 ]; then
-      break
-    fi
-  fi
-done
+if seek_dock_by_state; then
+  docked=1
+  sleep 0.6
+  adb exec-out screencap -p > /tmp/screen3-island.png
+fi
 if [ "$docked" -ne 1 ]; then
   echo "Failed to dock onto Lantern Quay." >&2
   save_failure_evidence
