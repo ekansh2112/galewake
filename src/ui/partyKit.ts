@@ -60,67 +60,70 @@ export function partyText(
 }
 
 /**
- * Nine-slice built from nine plain images, so it draws the same with the WebGL and Canvas
- * renderers (Phaser's NineSlice object is WebGL only). Sizes are in game pixels.
+ * Nine-slice baked once into its own small canvas texture at art-pixel size, then drawn as one
+ * image scaled up. It looks the same with the WebGL and Canvas renderers (Phaser's NineSlice
+ * object is WebGL only) and costs one draw per panel or button.
  */
-export class PixelNine extends Phaser.GameObjects.Container {
-  private parts: Phaser.GameObjects.Image[] = [];
-
+export class PixelNine extends Phaser.GameObjects.Image {
   constructor(
     scene: Phaser.Scene,
     x: number,
     y: number,
-    private frameName: string,
+    frameName: string,
     private boxW: number,
     private boxH: number,
     private slice: { left: number; right: number; top: number; bottom: number },
-    private centred: boolean,
+    centred: boolean,
   ) {
-    super(scene, x, y);
-    for (let i = 0; i < 9; i += 1) this.parts.push(scene.add.image(0, 0, PARTY_ATLAS).setOrigin(0));
-    this.add(this.parts);
-    this.setScale(PARTY_PX);
-    this.layout();
+    super(scene, x, y, bakeNine(scene, frameName, boxW, boxH, slice));
+    this.setOrigin(centred ? 0.5 : 0).setScale(PARTY_PX);
     scene.add.existing(this);
   }
 
   setFrameName(frameName: string): this {
-    this.frameName = frameName;
-    this.layout();
-    return this;
+    return this.setTexture(bakeNine(this.scene, frameName, this.boxW, this.boxH, this.slice));
   }
+}
 
-  private layout(): void {
-    const texture = this.scene.textures.get(PARTY_ATLAS);
-    const base = texture.get(this.frameName);
-    const { left: l, right: r, top: t, bottom: b } = this.slice;
-    const fw = base.width;
-    const fh = base.height;
-    // Whole art pixels only, so the slices meet without seams.
-    const W = Math.round(this.boxW / PARTY_PX);
-    const H = Math.round(this.boxH / PARTY_PX);
-    const cols = [
-      { sx: 0, sw: l, dx: 0, dw: l },
-      { sx: l, sw: fw - l - r, dx: l, dw: W - l - r },
-      { sx: fw - r, sw: r, dx: W - r, dw: r },
-    ];
-    const rows = [
-      { sy: 0, sh: t, dy: 0, dh: t },
-      { sy: t, sh: fh - t - b, dy: t, dh: H - t - b },
-      { sy: fh - b, sh: b, dy: H - b, dh: b },
-    ];
-    const ox = this.centred ? -W / 2 : 0;
-    const oy = this.centred ? -H / 2 : 0;
-    rows.forEach((row, j) =>
-      cols.forEach((col, i) => {
-        const key = `${this.frameName}#${i}${j}`;
-        if (!texture.has(key)) texture.add(key, base.sourceIndex, base.cutX + col.sx, base.cutY + row.sy, col.sw, row.sh);
-        const part = this.parts[j * 3 + i];
-        if (!part) return;
-        part.setFrame(key).setPosition(ox + col.dx, oy + row.dy).setScale(col.dw / col.sw, row.dh / row.sh);
-      }),
-    );
+function bakeNine(
+  scene: Phaser.Scene,
+  frameName: string,
+  boxW: number,
+  boxH: number,
+  slice: { left: number; right: number; top: number; bottom: number },
+): string {
+  // Whole art pixels only, so the slices meet without seams.
+  const W = Math.round(boxW / PARTY_PX);
+  const H = Math.round(boxH / PARTY_PX);
+  const key = `nine:${frameName}:${W}x${H}`;
+  if (scene.textures.exists(key)) return key;
+  const base = scene.textures.getFrame(PARTY_ATLAS, frameName);
+  const source = base.source.image as CanvasImageSource;
+  const canvas = scene.textures.createCanvas(key, W, H);
+  if (!canvas) return PARTY_ATLAS;
+  const ctx = canvas.getContext();
+  ctx.imageSmoothingEnabled = false;
+  const { left: l, right: r, top: t, bottom: b } = slice;
+  const fw = base.cutWidth;
+  const fh = base.cutHeight;
+  const cols = [
+    [0, l, 0, l],
+    [l, fw - l - r, l, W - l - r],
+    [fw - r, r, W - r, r],
+  ];
+  const rows = [
+    [0, t, 0, t],
+    [t, fh - t - b, t, H - t - b],
+    [fh - b, b, H - b, b],
+  ];
+  for (const [sy, sh, dy, dh] of rows) {
+    for (const [sx, sw, dx, dw] of cols) {
+      ctx.drawImage(source, base.cutX + sx!, base.cutY + sy!, sw!, sh!, dx!, dy!, dw!, dh!);
+    }
   }
+  canvas.refresh();
+  canvas.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  return key;
 }
 
 function nine(
