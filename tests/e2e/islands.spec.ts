@@ -25,6 +25,9 @@ test.describe("all six handcrafted islands", () => {
       const errors = collectErrors(page);
       await startVoyage(page);
       await dockIsland(page, island.id);
+      // Guards act in real time while each Playwright step can take a second or more on
+      // CI. This tour checks layout, loot, talk and the player's own hits, not survival.
+      await page.evaluate(() => window.__galewake?.grantInvulnerability(120_000));
 
       const layout = await debug(page);
       expect(layout.player.x).toBeGreaterThan(200);

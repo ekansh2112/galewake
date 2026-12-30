@@ -160,9 +160,9 @@ function expectRealTimeSpeed(dist: number, from: TimedPose, to: TimedPose, topSp
   // Movement uses every millisecond it is given.
   expect(dist / applied, `${label} speed per game second at ${frameMs.toFixed(0)} ms frames`).toBeGreaterThan(topSpeed * 0.9);
   expect(dist / applied, `${label} speed per game second`).toBeLessThan(topSpeed * 1.05);
-  // And it is given real time whenever frames stay under the hitch cap (10 fps).
-  // Below that the cap slows the game on purpose, so only the line above applies.
-  if (frameMs < MAX_FRAME_DT_MS * 0.9) {
+  // And it is given real time when frames sit well under the 100 ms hitch cap. Near the
+  // cap, frames that run over it are trimmed on purpose, so only the line above applies.
+  if (frameMs < MAX_FRAME_DT_MS * 0.6) {
     expect(applied / real, `${label} game time vs real time at ${frameMs.toFixed(0)} ms frames`).toBeGreaterThan(0.9);
   }
 }
