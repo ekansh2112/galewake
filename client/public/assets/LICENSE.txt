@@ -1,9 +1,0 @@
-Galewake V5 bundled assets
-
-Kenney Pirate Kit 3D models (CC0)
-https://kenney.nl/assets/pirate-kit
-Mirrored GLB files from https://github.com/shorepine/kenney
-
-Background music: Pirate Adventure (CC0) via OpenGameArt
-Cannon fire / splash: OpenGameArt CC0 cannon SFX
-UI click: Kenney Interface Sounds (CC0)

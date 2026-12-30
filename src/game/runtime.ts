@@ -1,0 +1,383 @@
+import type { BossId, EchoArtId, IslandId, SaveState, VoyageSummary } from "../core/types";
+import type { Rect } from "../core/islandLayout";
+import { GameSession } from "../core/gameSession";
+import { createDefaultSaveStore } from "../core/saveStore";
+import { ECHO_ARTS } from "../core/echoArts";
+import { getIsland } from "../core/worldData";
+import { soundEngine } from "../audio/soundEngine";
+import { MOBILE_HOW_TO_PLAY } from "../ui/howToPlay";
+import type { JoystickVisual } from "../input/controls";
+
+export type OverlayId =
+  | "none"
+  | "howto"
+  | "build"
+  | "log"
+  | "dialogue"
+  | "claimed"
+  | "defeat"
+  | "ending";
+
+export interface DialogueState {
+  choiceId: string;
+  speaker: string;
+  role: string;
+  text: string;
+  portraitKey: string;
+  optionA: { id: string; title: string; meta: string };
+  optionB: { id: string; title: string; meta: string };
+}
+
+export interface ClaimedState {
+  islandId: IslandId;
+  bossId: BossId;
+  artId: EchoArtId | null;
+}
+
+export interface GalewakeDebug {
+  ready: boolean;
+  scene: string;
+  overlay: OverlayId;
+  snapshot: () => SaveState;
+  newVoyage: () => void;
+  continueVoyage: () => Promise<void>;
+  teleportNear: (islandId: IslandId) => void;
+  dock: (islandId?: IslandId) => void;
+  talk: () => void;
+  choose: (optionId: string) => void;
+  openLog: () => void;
+  openBuild: () => void;
+  closeOverlay: () => void;
+  enterBoss: () => void;
+  setSail: () => void;
+  fireCannon: () => void;
+  fireEcho: () => void;
+  dash: () => void;
+  attack: () => void;
+  bossHp: () => number;
+  bossTelegraph: () => boolean;
+  hearts: () => number;
+  gold: () => number;
+  shipwreck: () => void;
+  grantGold: (amount: number) => void;
+  healFull: () => void;
+  setHeat: (heat: number) => void;
+  autosave: () => Promise<void>;
+  teleportToBottle: () => void;
+  placeNearPatrol: () => void;
+  defeatNearestPatrol: () => void;
+  placeForBroadside: () => void;
+  placeAt: (x: number, y: number) => void;
+  placeNearGuard: () => void;
+  placeNearBoss: () => void;
+  setBossHp: (hp: number) => void;
+  unlockEcho: (artId: EchoArtId) => void;
+  returnToTitle: () => void;
+  forceChoice: (choiceId: string, optionId: string) => void;
+}
+
+export interface GalewakeInspection {
+  scene: string;
+  overlay: OverlayId;
+  player: { x: number; y: number };
+  ship: { x: number; y: number };
+  joystick: JoystickVisual;
+  colliders: Rect[];
+  water: Rect[];
+  interactTarget: string | null;
+  fontSizes: number[];
+  texts: string[];
+  hp: number;
+  hudTop: number;
+  howToPlayText: string;
+  musicMuted: boolean;
+  sfxMuted: boolean;
+  boss?: { x: number; y: number };
+  missingTextures: string[];
+  fogRevealed: number;
+  heat: number;
+  gold: number;
+  echoCharge: number;
+  echoSockets: Array<string | null>;
+  rumors: string[];
+  windglass: { gold: number; crimson: number; cyan: number } | null;
+  chestsRemaining: number;
+  guardsAlive: number;
+  bossHp: number;
+  bossPhase: number;
+  bossDefeated: boolean;
+  dashReady: boolean;
+  claimedCount: number;
+  ending: string | null;
+  continueAvailable: boolean;
+  patrolCount: number;
+  patrolHp: number;
+  invulnerable: boolean;
+  nowMs: number;
+  invulnerableUntil: number;
+  ui: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+}
+
+declare global {
+  interface Window {
+    __galewake?: GalewakeDebug;
+    __GALEWAKE_DEBUG__?: GalewakeInspection;
+  }
+}
+
+class GameRuntime {
+  session: GameSession | null = null;
+  continueSummary: VoyageSummary | null = null;
+  overlay: OverlayId = "none";
+  dialogue: DialogueState | null = null;
+  claimed: ClaimedState | null = null;
+  sceneKey = "boot";
+  pendingIsland: IslandId | null = null;
+  pendingBoss: BossId | null = null;
+  lastSalvageFee = 0;
+  lastSalvageDock: IslandId = "lantern-quay";
+  debugActions: Partial<GalewakeDebug> = {};
+  inspection: Omit<
+    GalewakeInspection,
+    | "scene"
+    | "overlay"
+    | "fontSizes"
+    | "texts"
+    | "howToPlayText"
+    | "musicMuted"
+    | "sfxMuted"
+    | "missingTextures"
+  > = {
+    player: { x: 0, y: 0 },
+    ship: { x: 0, y: 0 },
+    joystick: { baseX: 128, baseY: 592, knobX: 128, knobY: 592, dx: 0, dy: 0, active: false },
+    colliders: [],
+    water: [],
+    interactTarget: null,
+    hp: 0,
+    hudTop: 18,
+    fogRevealed: 0,
+    heat: 0,
+    gold: 0,
+    echoCharge: 0,
+    echoSockets: [null, null],
+    rumors: [],
+    windglass: null,
+    chestsRemaining: 0,
+    guardsAlive: 0,
+    bossHp: 0,
+    bossPhase: 0,
+    bossDefeated: false,
+    dashReady: true,
+    claimedCount: 0,
+    ending: null,
+    continueAvailable: false,
+    patrolCount: 0,
+    patrolHp: 0,
+    invulnerable: false,
+    nowMs: 0,
+    invulnerableUntil: 0,
+    ui: [],
+  };
+
+  async boot(): Promise<GameSession> {
+    const store = await createDefaultSaveStore();
+    this.session = new GameSession(store, 11);
+    this.continueSummary = await store.continueSummary();
+    this.publishDebug();
+    return this.session;
+  }
+
+  requireSession(): GameSession {
+    if (!this.session) {
+      throw new Error("Game session is not ready");
+    }
+    return this.session;
+  }
+
+  startNewVoyage(): void {
+    const session = this.requireSession();
+    session.startNewVoyage();
+    const home = getIsland("lantern-quay");
+    session.undockToSea({ x: home.position.x + 80, y: home.position.y + 210 }, -1.2);
+    this.overlay = "none";
+    this.dialogue = null;
+    this.claimed = null;
+    this.continueSummary = session.continueSummary();
+    soundEngine.playMusic("sea");
+    this.publishDebug();
+  }
+
+  async continueExisting(): Promise<void> {
+    const session = this.requireSession();
+    await session.continueVoyage();
+    this.overlay = "none";
+    this.publishDebug();
+  }
+
+  sessionFields() {
+    const session = this.session;
+    if (!session) {
+      return {
+        fogRevealed: 0,
+        heat: 0,
+        gold: 0,
+        echoCharge: 0,
+        echoSockets: [null, null] as Array<string | null>,
+        rumors: [] as string[],
+        windglass: null as { gold: number; crimson: number; cyan: number } | null,
+        claimedCount: 0,
+        ending: null as string | null,
+        continueAvailable: this.continueSummary !== null,
+        hp: 0,
+        invulnerable: false,
+        nowMs: 0,
+        invulnerableUntil: 0,
+      };
+    }
+    const snap = session.snapshot;
+    const art = snap.echo.sockets[0];
+    const reading = session.windglass();
+    return {
+      fogRevealed: Math.round(session.fogOfWar.explorationPercent() * 1000),
+      heat: snap.heat,
+      gold: snap.gold,
+      echoCharge: art ? (snap.echo.charge[art] ?? 0) : 0,
+      echoSockets: [...snap.echo.sockets],
+      rumors: [...snap.rumors.collectedIds],
+      windglass: {
+        gold: reading.gold.bearingRad,
+        crimson: reading.crimson.bearingRad,
+        cyan: reading.cyan.bearingRad,
+      },
+      claimedCount: snap.claimedIslandIds.length,
+      ending: snap.ending,
+      continueAvailable: this.continueSummary !== null,
+      hp: snap.player.hearts,
+      invulnerable: session.now < snap.player.invulnerableUntil,
+      nowMs: session.now,
+      invulnerableUntil: snap.player.invulnerableUntil,
+    };
+  }
+
+  activeEchoName(): string {
+    const art = this.requireSession().snapshot.echo.sockets[0];
+    return art ? ECHO_ARTS[art].name.toUpperCase() : "NO ECHO";
+  }
+
+  activeEchoColor(): number {
+    const art = this.requireSession().snapshot.echo.sockets[0];
+    if (art === "cinderwake") return 0xff7a22;
+    if (art === "tidebreaker") return 0x2ce6ff;
+    if (art === "ash-shadow") return 0x9e6bff;
+    return 0x36e6f5;
+  }
+
+  publishDebug(): void {
+    const runtime = this;
+    window.__galewake = {
+      ready: this.session !== null,
+      get scene() {
+        return runtime.sceneKey;
+      },
+      get overlay() {
+        return runtime.overlay;
+      },
+      snapshot: () => runtime.requireSession().snapshot,
+      newVoyage: () => runtime.debugActions.newVoyage?.(),
+      continueVoyage: async () => {
+        await runtime.debugActions.continueVoyage?.();
+      },
+      teleportNear: (islandId) => runtime.debugActions.teleportNear?.(islandId),
+      dock: (islandId) => runtime.debugActions.dock?.(islandId),
+      talk: () => runtime.debugActions.talk?.(),
+      choose: (optionId) => runtime.debugActions.choose?.(optionId),
+      openLog: () => runtime.debugActions.openLog?.(),
+      openBuild: () => runtime.debugActions.openBuild?.(),
+      closeOverlay: () => runtime.debugActions.closeOverlay?.(),
+      enterBoss: () => runtime.debugActions.enterBoss?.(),
+      setSail: () => runtime.debugActions.setSail?.(),
+      fireCannon: () => runtime.debugActions.fireCannon?.(),
+      fireEcho: () => runtime.debugActions.fireEcho?.(),
+      dash: () => runtime.debugActions.dash?.(),
+      attack: () => runtime.debugActions.attack?.(),
+      bossHp: () => runtime.debugActions.bossHp?.() ?? 0,
+      bossTelegraph: () => runtime.debugActions.bossTelegraph?.() ?? false,
+      hearts: () => runtime.requireSession().snapshot.player.hearts,
+      gold: () => runtime.requireSession().snapshot.gold,
+      shipwreck: () => runtime.debugActions.shipwreck?.(),
+      grantGold: (amount) => runtime.debugActions.grantGold?.(amount),
+      healFull: () => runtime.debugActions.healFull?.(),
+      setHeat: (heat) => runtime.debugActions.setHeat?.(heat),
+      autosave: async () => {
+        await runtime.debugActions.autosave?.();
+      },
+      teleportToBottle: () => runtime.debugActions.teleportToBottle?.(),
+      placeNearPatrol: () => runtime.debugActions.placeNearPatrol?.(),
+      defeatNearestPatrol: () => runtime.debugActions.defeatNearestPatrol?.(),
+      placeForBroadside: () => runtime.debugActions.placeForBroadside?.(),
+      placeAt: (x, y) => runtime.debugActions.placeAt?.(x, y),
+      placeNearGuard: () => runtime.debugActions.placeNearGuard?.(),
+      placeNearBoss: () => runtime.debugActions.placeNearBoss?.(),
+      setBossHp: (hp) => runtime.debugActions.setBossHp?.(hp),
+      unlockEcho: (artId) => runtime.debugActions.unlockEcho?.(artId),
+      returnToTitle: () => runtime.debugActions.returnToTitle?.(),
+      forceChoice: (choiceId, optionId) => runtime.debugActions.forceChoice?.(choiceId, optionId),
+    };
+    this.publishInspection(this.inspection);
+  }
+
+  publishInspection(
+    partial: Omit<
+      GalewakeInspection,
+      | "scene"
+      | "overlay"
+      | "fontSizes"
+      | "texts"
+      | "howToPlayText"
+      | "musicMuted"
+      | "sfxMuted"
+      | "missingTextures"
+    >,
+  ): void {
+    this.inspection = { ...this.inspection, ...partial };
+    const fontSizes: number[] = [];
+    const texts: string[] = [];
+    const missingTextures: string[] = [];
+    const scenes = (window as unknown as { __galewakeGame?: { scene?: { getScenes: (active: boolean) => Array<{ children?: { list: unknown[] } }> } } }).__galewakeGame;
+    const active = scenes?.scene?.getScenes(true) ?? [];
+    for (const scene of active) {
+      for (const child of scene.children?.list ?? []) {
+        const text = child as { type?: string; text?: string; style?: { fontSize?: string }; visible?: boolean; alpha?: number };
+        if (text.type === "Text" && text.style?.fontSize && text.visible !== false && (text.alpha ?? 1) > 0.05) {
+          fontSizes.push(Number.parseFloat(text.style.fontSize));
+          if (text.text) texts.push(text.text);
+        }
+        const sprite = child as { texture?: { key?: string }; type?: string };
+        if (sprite.texture?.key === "__MISSING") {
+          missingTextures.push(sprite.texture.key);
+        }
+      }
+    }
+    window.__GALEWAKE_DEBUG__ = {
+      scene: this.sceneKey,
+      overlay: this.overlay,
+      ...partial,
+      fontSizes,
+      texts,
+      missingTextures,
+      howToPlayText: MOBILE_HOW_TO_PLAY,
+      musicMuted: soundEngine.musicMuted,
+      sfxMuted: soundEngine.sfxMuted,
+    };
+  }
+}
+
+export const runtime = new GameRuntime();
+
+export function echoSigil(artId: EchoArtId | null): string {
+  if (artId === "cinderwake") return "sigil_cinder";
+  if (artId === "tidebreaker") return "sigil_tide";
+  if (artId === "ash-shadow") return "sigil_ash";
+  return "sigil_tempest";
+}

@@ -1,0 +1,123 @@
+import { expect, test } from "@playwright/test";
+import {
+  TOUCH,
+  auditScreen,
+  collectErrors,
+  debug,
+  dragJoystick,
+  releasePointer,
+  shot,
+  startVoyage,
+  tapGame,
+  waitForOverlay,
+  waitForScene,
+} from "./helpers";
+
+test.describe("open sea navigation and combat", () => {
+  test("joystick steers in eight directions, fog clears, and speed stays bounded", async ({ page }) => {
+    const errors = collectErrors(page);
+    await startVoyage(page);
+    const start = await debug(page);
+    const fogBefore = start.fogRevealed;
+
+    const directions = [
+      { dx: 40, dy: 0 },
+      { dx: -40, dy: 0 },
+      { dx: 0, dy: 40 },
+      { dx: 0, dy: -40 },
+      { dx: 32, dy: 32 },
+      { dx: -32, dy: 32 },
+      { dx: 32, dy: -32 },
+      { dx: -32, dy: -32 },
+    ];
+
+    for (const dir of directions) {
+      const before = await debug(page);
+      await dragJoystick(page, dir.dx, dir.dy, 260);
+      const mid = await debug(page);
+      expect(mid.joystick.active).toBe(true);
+      expect(Math.hypot(mid.joystick.dx, mid.joystick.dy)).toBeGreaterThan(10);
+      const moved = Math.hypot(mid.ship.x - before.ship.x, mid.ship.y - before.ship.y);
+      expect(moved).toBeGreaterThan(4);
+      expect(moved).toBeLessThan(160);
+      await releasePointer(page);
+    }
+
+    const after = await debug(page);
+    expect(after.fogRevealed).toBeGreaterThanOrEqual(fogBefore);
+    expect(after.joystick.active).toBe(false);
+    await shot(page, "galewake-mobile-sea-drag.png");
+    await auditScreen(page, errors, "sea-nav");
+  });
+
+  test("rumor bottle updates the log and windglass, then combat systems work", async ({ page }) => {
+    const errors = collectErrors(page);
+    await startVoyage(page);
+    const beforeBottle = await debug(page);
+    await page.evaluate(() => window.__galewake?.teleportToBottle());
+    await page.waitForFunction((count) => (window.__GALEWAKE_DEBUG__?.rumors.length ?? 0) > count, beforeBottle.rumors.length);
+    const afterBottle = await debug(page);
+    expect(afterBottle.rumors.length).toBeGreaterThan(beforeBottle.rumors.length);
+    expect(afterBottle.windglass).toBeTruthy();
+
+    await tapGame(page, TOUCH.log.x, TOUCH.log.y);
+    await waitForOverlay(page, "log");
+    const log = await debug(page);
+    expect(log.texts.join("\n")).not.toMatch(/No confirmed rumors yet/);
+    await tapGame(page, 640, 626);
+    await waitForOverlay(page, "none");
+
+    const chargeBefore = (await debug(page)).echoCharge;
+    await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
+    await page.waitForTimeout(80);
+    const afterEcho = await debug(page);
+    expect(afterEcho.echoCharge).toBeLessThan(chargeBefore);
+    await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
+    await page.waitForTimeout(60);
+    expect((await debug(page)).echoCharge).toBe(afterEcho.echoCharge);
+
+    await page.evaluate(() => window.__galewake?.placeAt(3200, 3200));
+    await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
+    await page.waitForTimeout(40);
+    const dashed = await debug(page);
+    expect(dashed.dashReady).toBe(false);
+    expect(dashed.invulnerable).toBe(true);
+    await page.waitForFunction(() => window.__GALEWAKE_DEBUG__?.invulnerable === false, undefined, { timeout: 2000 });
+
+    await page.evaluate(() => window.__galewake?.placeForBroadside());
+    const patrolBefore = await debug(page);
+    expect(patrolBefore.patrolHp).toBeGreaterThan(0);
+    for (let i = 0; i < 8; i += 1) {
+      await page.evaluate(() => window.__galewake?.placeForBroadside());
+      await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
+      await page.waitForTimeout(460);
+      const now = await debug(page);
+      if (now.patrolCount < patrolBefore.patrolCount || now.heat > patrolBefore.heat) break;
+    }
+    const afterFight = await debug(page);
+    expect(afterFight.gold).toBeGreaterThan(patrolBefore.gold);
+    expect(afterFight.heat).toBeGreaterThan(patrolBefore.heat);
+
+    for (let heat = afterFight.heat; heat < 3; heat += 1) {
+      await page.evaluate(() => window.__galewake?.placeForBroadside());
+      await page.evaluate(() => window.__galewake?.defeatNearestPatrol());
+      await page.waitForTimeout(80);
+    }
+    const maxHeat = await debug(page);
+    expect(maxHeat.heat).toBe(3);
+    expect(maxHeat.texts.join("\n")).toMatch(/HEAT/);
+    await auditScreen(page, errors, "sea-combat");
+  });
+
+  test("sailing up to an island shows DOCK and tapping it enters the island", async ({ page }) => {
+    const errors = collectErrors(page);
+    await startVoyage(page);
+    await page.evaluate(() => window.__galewake?.teleportNear("lantern-quay"));
+    await page.waitForFunction(() => (window.__GALEWAKE_DEBUG__?.texts ?? []).some((text) => text.includes("DOCK")));
+    const near = await debug(page);
+    expect(near.interactTarget).toBe("lantern-quay");
+    await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);
+    await waitForScene(page, "island");
+    await auditScreen(page, errors, "dock-enter");
+  });
+});
