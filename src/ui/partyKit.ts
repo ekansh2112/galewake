@@ -96,8 +96,9 @@ export class PixelNine extends Phaser.GameObjects.Container {
     const { left: l, right: r, top: t, bottom: b } = this.slice;
     const fw = base.width;
     const fh = base.height;
-    const W = this.boxW / PARTY_PX;
-    const H = this.boxH / PARTY_PX;
+    // Whole art pixels only, so the slices meet without seams.
+    const W = Math.round(this.boxW / PARTY_PX);
+    const H = Math.round(this.boxH / PARTY_PX);
     const cols = [
       { sx: 0, sw: l, dx: 0, dw: l },
       { sx: l, sw: fw - l - r, dx: l, dw: W - l - r },

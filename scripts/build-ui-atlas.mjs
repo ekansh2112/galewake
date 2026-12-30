@@ -71,7 +71,6 @@ function button(colors) {
   s.round(2, 2, 20, 22, 4, hex(colors.lip));
   s.round(2, 2, 20, 18, 4, hex(colors.face));
   s.round(4, 3, 16, 3, 1, hex(colors.shine));
-  s.rect(4, 7, 2, 2, hex("#ffffff", 200));
   return s;
 }
 
