@@ -17,10 +17,13 @@ export interface IslandLayout {
   pier: Rect;
   colliders: Rect[];
   npc: { x: number; y: number };
+  extraNpcs: Array<{ x: number; y: number; name: string; sprite: string; rumor: string }>;
   chests: Array<{ x: number; y: number }>;
   bossGate: { x: number; y: number };
   houses: Array<{ x: number; y: number; redRoof: boolean }>;
   trees: Array<{ x: number; y: number }>;
+  mapWidth: number;
+  mapHeight: number;
 }
 
 const WATER: Rect = { x: 0, y: 0, w: 200, h: 720 };
@@ -63,6 +66,10 @@ function layoutForIsland(islandId: IslandId): IslandLayout {
       ? [
           { x: 1088, y: 250 },
           { x: 430, y: 300 },
+          { x: 1240, y: 520 },
+          { x: 1380, y: 280 },
+          { x: 1460, y: 560 },
+          { x: 980, y: 600 },
         ]
       : island.biome === "glass-reef"
         ? [
@@ -95,15 +102,32 @@ function layoutForIsland(islandId: IslandId): IslandLayout {
     colliders.push({ x: 1060, y: 330, w: 70, h: 56 });
   }
 
+  const lantern = island.biome === "lantern-harbor";
+  const mapWidth = lantern ? 1600 : 1280;
+  const mapHeight = 720;
+  const land = lantern ? { x: 200, y: 0, w: 1400, h: 720 } : LAND;
+  const water = lantern ? { x: 0, y: 0, w: 200, h: 720 } : WATER;
+
   return {
     islandId,
     spawn: { x: 392, y: 468 },
     ship: { x: 74, y: 368 },
-    water: WATER,
-    land: LAND,
+    water,
+    land,
     pier: PIER,
     colliders,
     npc: { x: 560, y: 404 },
+    extraNpcs: lantern
+      ? [
+          {
+            x: 700,
+            y: 500,
+            name: "Netmender Cal",
+            sprite: "px_npc_fisher",
+            rumor: "Glassreef divers swear the tide bells ring before a squall.",
+          },
+        ]
+      : [],
     chests: [
       { x: 940, y: 500 },
       { x: 780, y: 540 },
@@ -111,6 +135,8 @@ function layoutForIsland(islandId: IslandId): IslandLayout {
     bossGate: { x: 1184, y: 176 },
     houses,
     trees,
+    mapWidth,
+    mapHeight,
   };
 }
 
@@ -152,7 +178,7 @@ export function isInWater(layout: IslandLayout, x: number, y: number): boolean {
 }
 
 export function isWalkable(layout: IslandLayout, x: number, y: number, radius = 16): boolean {
-  if (x < 28 || y < 36 || x > 1252 || y > 688) return false;
+  if (x < 28 || y < 36 || x > layout.mapWidth - 28 || y > layout.mapHeight - 32) return false;
   if (isInWater(layout, x, y)) return false;
   return !layout.colliders.some((rect) => circleHitsRect(x, y, radius, rect));
 }

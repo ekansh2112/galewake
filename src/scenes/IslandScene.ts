@@ -38,11 +38,13 @@ export class IslandScene extends Phaser.Scene {
   private overlays!: OverlayLayer;
   private player!: Phaser.GameObjects.Image;
   private ship!: Phaser.GameObjects.Image;
-  private facing = 1;
+  private facing: "down" | "up" | "left" | "right" = "down";
   private attackCd = 0;
   private dashMs = 0;
   private dashCd = 0;
   private walkBob = 0;
+  private walkStep = 0;
+  private ripples: Phaser.GameObjects.Image[] = [];
   private npcs: IslandNpc[] = [];
   private guards: Walker[] = [];
   private crates: Phaser.GameObjects.Image[] = [];
@@ -61,13 +63,26 @@ export class IslandScene extends Phaser.Scene {
     this.islandId = runtime.pendingIsland ?? "lantern-quay";
     runtime.sceneKey = "island";
     runtime.overlay = "none";
+    runtime.dialogue = null;
+    this.npcs = [];
+    this.guards = [];
+    this.crates = [];
+    this.ripples = [];
+    this.lava = [];
+    this.prompt = null;
+    this.facing = "down";
+    this.walkBob = 0;
+    this.walkStep = 0;
     const session = runtime.requireSession();
     session.setMode("foot");
     soundEngine.playMusic("island");
     this.cameras.main.setBackgroundColor("#1d89ab");
     this.buildMap();
     const layout = getIslandLayout(this.islandId);
-    this.player = this.add.image(layout.spawn.x, layout.spawn.y, "tiny_dungeon", 112).setScale(3.4).setDepth(40);
+    this.player = this.add.image(layout.spawn.x, layout.spawn.y, "px_captain_down_0").setScale(4.4).setDepth(40);
+    this.cameras.main.setBounds(0, 0, layout.mapWidth, layout.mapHeight);
+    this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
+    this.cameras.main.setDeadzone(72, 48);
     this.controls = new GameControls(this);
     this.hud = new LiveHud(this);
     this.overlays = new OverlayLayer(this);
@@ -87,7 +102,7 @@ export class IslandScene extends Phaser.Scene {
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.prompt !== null && runtime.overlay === "none";
-    this.controls.update(dt);
+    this.controls.update(delta);
     const input = this.controls.poll();
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.dashMs = Math.max(0, this.dashMs - dt);
@@ -112,6 +127,7 @@ export class IslandScene extends Phaser.Scene {
 
     this.updateGuards(dt);
     this.updateHazards();
+    this.updateRipples();
     this.updatePrompt();
     this.renderHud();
     this.overlays.refresh();
@@ -121,38 +137,17 @@ export class IslandScene extends Phaser.Scene {
   private buildMap(): void {
     const island = getIsland(this.islandId);
     const layout = getIslandLayout(this.islandId);
-    for (let r = 0; r < 15; r += 1) {
-      for (let c = 0; c < 27; c += 1) {
-        if (c < 4) {
-          this.place("tiny_battle", 37, c, r, 1);
-        } else if (c < 7) {
-          this.place("tiny_town", 25, c, r, 2);
-        } else if (island.biome === "bell-market" && c >= 8 && c <= 23 && r >= 2 && r <= 10) {
-          this.place("tiny_town", 109, c, r, 3);
-        } else if (island.biome === "cinder-volcanic") {
-          this.place("tiny_dungeon", (c + r) % 3 === 0 ? 12 : 8, c, r, 2);
-        } else if (island.biome === "glass-reef") {
-          this.place("tiny_battle", (c + r) % 2 === 0 ? 20 : 18, c, r, 2);
-        } else if (island.biome === "mire-mangrove") {
-          this.place("tiny_town", (c * 3 + r) % 5 === 0 ? 2 : 1, c, r, 2);
-        } else if (island.biome === "iron-citadel") {
-          this.place("tiny_dungeon", (c + r) % 4 === 0 ? 4 : 1, c, r, 2);
-        } else {
-          this.place("tiny_town", (c * 5 + r * 7) % 8 === 0 ? 1 : 0, c, r, 2);
-        }
-      }
-    }
-
-    const pier = this.add.graphics().setDepth(12);
-    pier.fillStyle(0x362010, 1);
-    pier.fillRect(layout.pier.x, layout.pier.y, layout.pier.w, layout.pier.h);
-    pier.fillStyle(island.biome === "cinder-volcanic" ? 0x635b6b : 0x9e6738, 1);
-    pier.fillRect(layout.pier.x + 4, layout.pier.y + 4, layout.pier.w - 8, layout.pier.h - 8);
+    this.paintGround(island.biome, layout);
+    this.drawPier(layout);
     this.ship = this.add
       .image(layout.ship.x, layout.ship.y, "px_player_sloop")
-      .setScale(2.4)
+      .setScale(3)
       .setRotation(1.57)
       .setDepth(22);
+    this.add
+      .image((layout.ship.x + layout.pier.x) / 2 + 8, layout.ship.y - 6, "px_mooring_rope")
+      .setScale(2.2)
+      .setDepth(23);
 
     for (const house of layout.houses) {
       this.buildHouse(house.x, house.y, house.redRoof);
@@ -184,7 +179,19 @@ export class IslandScene extends Phaser.Scene {
       }
     }
     if (island.biome === "lantern-harbor") {
-      this.add.image(980, 180, "px_lighthouse_small").setScale(2.2).setDepth(24);
+      this.add.image(980, 188, "px_lighthouse_harbor").setScale(2.6).setDepth(24);
+      for (const post of [
+        { x: 360, y: 300 },
+        { x: 360, y: 430 },
+        { x: 500, y: 360 },
+        { x: 640, y: 360 },
+      ]) {
+        this.add.image(post.x, post.y, "px_lantern_post").setScale(2.2).setDepth(23);
+      }
+      this.add.image(318, 300, "px_barrel").setScale(2.4).setDepth(24);
+      this.add.image(318, 430, "px_crate").setScale(2.4).setDepth(24);
+      this.add.image(860, 470, "px_barrel").setScale(2.2).setDepth(24);
+      this.add.image(1020, 430, "px_crate").setScale(2.3).setDepth(24);
     }
     for (const tree of layout.trees) {
       const key = island.biome === "mire-mangrove" ? "px_mangrove" : island.biome === "glass-reef" ? "px_coral" : "px_palm_tree";
@@ -192,18 +199,35 @@ export class IslandScene extends Phaser.Scene {
     }
 
     const choice = island.choices[0];
+    const leadSprite = island.biome === "lantern-harbor" ? "px_npc_dockmother" : "tiny_dungeon";
+    const lead =
+      leadSprite === "tiny_dungeon"
+        ? this.add.image(layout.npc.x, layout.npc.y, "tiny_dungeon", 86).setScale(3.4).setDepth(35)
+        : this.add.image(layout.npc.x, layout.npc.y, leadSprite).setScale(4.2).setDepth(35);
     this.npcs.push({
-      sprite: this.add.image(layout.npc.x, layout.npc.y, "tiny_dungeon", 86).setScale(3.4).setDepth(35),
+      sprite: lead,
       x: layout.npc.x,
       y: layout.npc.y,
       choiceId: choice?.id ?? null,
       rumorId: island.rumors[0]?.id ?? null,
       name: choice?.npcName ?? "Harbor Voice",
     });
-    this.add.image(layout.npc.x + 6, layout.npc.y - 48, "px_bottle_bubble").setScale(2.2).setDepth(45);
+    this.add.image(layout.npc.x + 8, layout.npc.y - 52, "px_talk_badge").setScale(2.2).setDepth(45);
+
+    for (const extra of layout.extraNpcs) {
+      this.npcs.push({
+        sprite: this.add.image(extra.x, extra.y, extra.sprite).setScale(4.2).setDepth(35),
+        x: extra.x,
+        y: extra.y,
+        choiceId: null,
+        rumorId: island.rumors[0]?.id ?? null,
+        name: extra.name,
+      });
+      this.add.image(extra.x + 8, extra.y - 52, "px_talk_badge").setScale(2.2).setDepth(45);
+    }
 
     for (const chestPos of layout.chests) {
-      const chest = this.add.image(chestPos.x, chestPos.y, "tiny_dungeon", 89).setScale(3).setDepth(26);
+      const chest = this.add.image(chestPos.x, chestPos.y, "px_chest").setScale(2.8).setDepth(26);
       this.crates.push(chest);
     }
 
@@ -231,9 +255,73 @@ export class IslandScene extends Phaser.Scene {
       .setDepth(21);
   }
 
-  private place(sheet: string, frame: number, col: number, row: number, depth: number): void {
-    const T = 48;
-    this.add.image(col * T + T / 2, row * T + T / 2, sheet, frame).setScale(3).setDepth(depth);
+  private paintGround(
+    biome: string,
+    layout: ReturnType<typeof getIslandLayout>,
+  ): void {
+    const tile = 16;
+    const cols = Math.ceil(layout.mapWidth / tile);
+    const rows = Math.ceil(layout.mapHeight / tile);
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        const x = col * tile + tile / 2;
+        const y = row * tile + tile / 2;
+        const shore = 188 + Math.round(Math.sin(row * 0.7) * 10) + ((row * 3) % 5);
+        let key = "px_grass_tile";
+        if (x < shore) key = "px_water_tile";
+        else if (x < shore + 56) key = "px_sand_tile";
+        else if (biome === "lantern-harbor" && this.onHarborPath(x, y)) key = "px_cobble_tile";
+        else if (biome === "bell-market" && x > 280 && x < 1100 && y > 80 && y < 520) key = "px_cobble_tile";
+        else if (biome === "cinder-volcanic") key = (col + row) % 3 === 0 ? "px_sand_tile" : "px_grass_tile";
+        else if (biome === "iron-citadel" && (col + row) % 4 === 0) key = "px_cobble_tile";
+        this.add.image(x, y, key).setScale(0.5).setDepth(key === "px_water_tile" ? 1 : 2);
+        if (key === "px_water_tile" && (col + row) % 3 === 0) {
+          const ripple = this.add.image(x, y, "px_wave_crest").setScale(2).setDepth(3).setAlpha(0.7);
+          ripple.setData("baseX", x);
+          this.ripples.push(ripple);
+        }
+        if (x >= shore - 8 && x <= shore + 18) {
+          this.add.image(x, y, "px_foam_tile").setScale(0.55).setDepth(4).setAlpha(0.85);
+        }
+      }
+    }
+  }
+
+  private onHarborPath(x: number, y: number): boolean {
+    const fromPier = x >= 340 && x <= 860 && y >= 352 && y <= 392;
+    const toTown = x >= 536 && x <= 568 && y >= 268 && y <= 470;
+    const quayWalk = x >= 360 && x <= 408 && y >= 392 && y <= 500;
+    return fromPier || toTown || quayWalk;
+  }
+
+  private drawPier(layout: ReturnType<typeof getIslandLayout>): void {
+    const pier = layout.pier;
+    for (let x = pier.x; x < pier.x + pier.w; x += 48) {
+      for (let y = pier.y; y < pier.y + pier.h; y += 32) {
+        this.add.image(x + 24, y + 16, "px_pier_deck").setDepth(12);
+      }
+    }
+    for (const post of [
+      { x: pier.x + 8, y: pier.y + 8 },
+      { x: pier.x + 8, y: pier.y + pier.h - 4 },
+      { x: pier.x + pier.w - 10, y: pier.y + 8 },
+      { x: pier.x + pier.w - 10, y: pier.y + pier.h - 4 },
+      { x: pier.x + pier.w / 2, y: pier.y - 2 },
+      { x: pier.x + pier.w / 2, y: pier.y + pier.h + 6 },
+    ]) {
+      this.add.image(post.x, post.y, "px_dock_post").setScale(1.6).setDepth(13);
+    }
+  }
+
+  private updateRipples(): void {
+    const t = this.time.now / 400;
+    for (let i = 0; i < this.ripples.length; i += 1) {
+      const ripple = this.ripples[i];
+      if (!ripple) continue;
+      const baseX = Number(ripple.getData("baseX") ?? ripple.x);
+      ripple.x = baseX + Math.sin(t + i) * 3;
+      ripple.setAlpha(0.35 + (Math.sin(t * 1.4 + i) + 1) * 0.25);
+    }
   }
 
   private buildHouse(x: number, y: number, redRoof: boolean): void {
@@ -256,11 +344,28 @@ export class IslandScene extends Phaser.Scene {
     const ny = this.player.y + axisY * speed;
     const next = slideMove(layout, this.player.x, this.player.y, nx, ny, 16);
     this.player.setPosition(next.x, next.y);
-    if (axisX !== 0 || axisY !== 0) {
+    const moving = axisX !== 0 || axisY !== 0;
+    if (moving) {
       this.walkBob += dt / 90;
-      this.player.y += Math.sin(this.walkBob) * 1.4;
-      if (axisX !== 0) this.facing = axisX > 0 ? 1 : -1;
-      this.player.setFlipX(this.facing < 0);
+      this.walkStep = Math.floor(this.walkBob) % 2;
+      if (Math.abs(axisX) >= Math.abs(axisY)) {
+        this.facing = axisX >= 0 ? "right" : "left";
+      } else {
+        this.facing = axisY >= 0 ? "down" : "up";
+      }
+    } else {
+      this.walkStep = 0;
+    }
+    const frame =
+      this.facing === "up"
+        ? `px_captain_up_${this.walkStep}`
+        : this.facing === "down"
+          ? `px_captain_down_${this.walkStep}`
+          : `px_captain_side_${this.walkStep}`;
+    this.player.setTexture(frame);
+    this.player.setFlipX(this.facing === "left");
+    if (moving) {
+      this.player.y += Math.sin(this.walkBob) * 1.2;
     }
   }
 
@@ -402,9 +507,16 @@ export class IslandScene extends Phaser.Scene {
 
   private talk(): void {
     const island = getIsland(this.islandId);
-    const choice = island.choices[0];
     const session = runtime.requireSession();
-    if (choice && !session.snapshot.choices.some((record) => record.choiceId === choice.id)) {
+    const npc =
+      this.npcs.find((entry) => Phaser.Math.Distance.Between(this.player.x, this.player.y, entry.x, entry.y) < 70) ??
+      this.npcs[0];
+    const choice = island.choices[0];
+    if (
+      npc?.choiceId &&
+      choice &&
+      !session.snapshot.choices.some((record) => record.choiceId === choice.id)
+    ) {
       const a = choice.options[0];
       const b = choice.options[1] ?? choice.options[0];
       if (!a || !b) return;
@@ -431,10 +543,23 @@ export class IslandScene extends Phaser.Scene {
       }
       return;
     }
+    const extra = getIslandLayout(this.islandId).extraNpcs.find((entry) => entry.name === npc?.name);
+    const rumor = extra?.rumor ?? island.rumors[0]?.text ?? "The harbor keeps its own counsel.";
     if (island.rumors[0]) {
       session.collectRumorSafe(island.rumors[0].id);
-      soundEngine.sfx("bottle");
     }
+    runtime.dialogue = {
+      choiceId: `lore-${npc?.name ?? "harbor"}`,
+      speaker: (npc?.name ?? "Harbor Voice").toUpperCase(),
+      role: island.name.toUpperCase(),
+      text: rumor,
+      portraitKey: "px_portrait_barkeep",
+      optionA: { id: "close", title: "CLOSE", meta: "" },
+      optionB: { id: "close", title: "CLOSE", meta: "" },
+      loreOnly: true,
+    };
+    runtime.overlay = "dialogue";
+    soundEngine.sfx("bottle");
   }
 
   private choose(optionId: string): void {
@@ -499,6 +624,7 @@ export class IslandScene extends Phaser.Scene {
       colliders: layout.colliders,
       water: [layout.water],
       interactTarget: this.prompt,
+      camera: { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY },
       hudTop: this.hud.hudTop(),
       chestsRemaining: this.crates.filter((crate) => crate.active).length,
       guardsAlive: this.guards.length,

@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { registerV7PixelAssets } from "../v7/pixelArtAssets";
 import { registerExtraPixelSprites } from "../v7/extraSprites";
+import { registerIslandSprites } from "../v7/islandSprites";
 import { registerSeaMistTextures } from "../ui/seaMist";
 import { runtime } from "../game/runtime";
 
@@ -27,6 +28,7 @@ export class BootScene extends Phaser.Scene {
   create(): void {
     registerV7PixelAssets(this);
     registerExtraPixelSprites(this);
+    registerIslandSprites(this);
     registerSeaMistTextures(this);
     runtime.sceneKey = "boot";
     runtime.publishDebug();
