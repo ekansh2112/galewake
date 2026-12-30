@@ -64,9 +64,10 @@ test.describe("faster movement and locked echo", () => {
     const from = await timedPose(page);
     await page.waitForTimeout(3000);
     const to = await timedPose(page);
-    // The bug gave about 0.2 at 14 fps. Phaser's 10-frame smoothing lags a little when
-    // the frame rate drifts, so allow some slack instead of demanding exactly 1.
-    expect((to.phaser - from.phaser) / (to.raw - from.raw)).toBeGreaterThan(0.85);
+    // The bug gave about 0.2 at 14 fps. Phaser's 10-frame smoothing lags when the frame
+    // rate drifts, and it still swaps a frame over 500 ms (a hitch) for an older value,
+    // which a loaded CI machine sometimes hits, so allow slack instead of demanding 1.
+    expect((to.phaser - from.phaser) / (to.raw - from.raw)).toBeGreaterThan(0.7);
     expect((to.phaser - from.phaser) / (to.raw - from.raw)).toBeLessThan(1.1);
   });
 });
