@@ -31,11 +31,12 @@ export class TitleScene extends Phaser.Scene {
     this.input.keyboard?.once("keydown", () => soundEngine.unlock());
   }
 
-  update(time: number): void {
+  update(time: number, delta: number): void {
     this.sloop.y = 430 + Math.sin(time / 420) * 6;
     this.sloop.rotation = Math.sin(time / 700) * 0.04;
+    const dtSec = Math.max(0, delta) / 1000;
     for (const cloud of this.clouds) {
-      cloud.x += 0.18;
+      cloud.x += 11.25 * dtSec;
       if (cloud.x > 1360) cloud.x = -80;
     }
     this.overlays.refresh();

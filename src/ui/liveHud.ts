@@ -300,14 +300,25 @@ export class LiveHud {
       0x8cc9e8,
       model.dashReady ? "DASH" : "WAIT",
     );
-    const echoShort = model.echoName.startsWith("CINDER")
-      ? "CINDER"
-      : model.echoName.startsWith("TIDE")
-        ? "TIDE"
-        : model.echoName.startsWith("ASH")
-          ? "SHADOW"
-          : "TEMPEST";
-    this.drawRoundButton(g, TOUCH_BUTTONS.echo.x, TOUCH_BUTTONS.echo.y, 38, 0x1b293b, model.echoColor, echoShort);
+    const echoLocked = model.echoName === "LOCKED" || model.echoName === "NO ECHO";
+    const echoShort = echoLocked
+      ? "LOCK"
+      : model.echoName.startsWith("CINDER")
+        ? "CINDER"
+        : model.echoName.startsWith("TIDE")
+          ? "TIDE"
+          : model.echoName.startsWith("ASH")
+            ? "SHADOW"
+            : "TEMPEST";
+    this.drawRoundButton(
+      g,
+      TOUCH_BUTTONS.echo.x,
+      TOUCH_BUTTONS.echo.y,
+      38,
+      echoLocked ? 0x15202c : 0x1b293b,
+      echoLocked ? 0x64748b : model.echoColor,
+      echoShort,
+    );
     this.drawCooldownRing(g, TOUCH_BUTTONS.echo.x, TOUCH_BUTTONS.echo.y, 44, model.echoCooldown);
 
     if (model.showSwap) {

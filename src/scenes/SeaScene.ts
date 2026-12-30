@@ -3,7 +3,19 @@ import { ISLANDS, allRumors, distance, dockableIslandAt, getIsland } from "../co
 import type { EchoArtId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
-import { SEA_ACCEL, SEA_DRAG, SEA_MAX_SPEED, SEA_TURN_RATE, expApproach, lerpAngle, turnToward } from "../input/stickMath";
+import { lerpAngle } from "../input/stickMath";
+import {
+  ENEMY_SHOT_SPEED,
+  PLAYER_SHOT_SPEED,
+  SEA_DASH_IMPULSE,
+  SEA_PATROL_CHASE_SPEED,
+  SEA_PATROL_CRUISE_SPEED,
+  SEA_PATROL_TURN_RATE,
+  SEA_TEMPEST_IMPULSE,
+  WAKE_FADE_PER_SEC,
+  applyShipSteer,
+  frameDeltaMs,
+} from "../input/movement";
 import { readSeaObjective } from "../core/seaObjective";
 import { deriveStats } from "../core/upgrades";
 import {
@@ -127,12 +139,12 @@ export class SeaScene extends Phaser.Scene {
 
   update(time: number, delta: number): void {
     const session = runtime.requireSession();
-    const dt = Math.min(32, delta);
+    const dt = frameDeltaMs(delta);
     session.tick(dt);
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.dockTarget !== null && runtime.overlay === "none";
-    this.controls.update(delta);
+    this.controls.update(dt);
     const input = this.controls.poll();
 
     if (runtime.overlay === "none") {
@@ -149,10 +161,15 @@ export class SeaScene extends Phaser.Scene {
     this.queuedEcho = false;
     this.queuedDash = false;
 
-    this.integrate(dt);
-    this.updatePatrols(dt);
-    this.updateShots(dt);
-    this.updatePickups();
+    // Hold the sea still behind the shipwreck panel. Patrols kept firing at the wreck,
+    // which salvaged it again (another fee) and, through moveShip, wrote the wreck spot
+    // back over the safe dock, so SAIL AGAIN respawned the ship under the same guns.
+    if (runtime.overlay !== "defeat") {
+      this.integrate(dt);
+      this.updatePatrols(dt);
+      this.updateShots(dt);
+      this.updatePickups();
+    }
     this.updateFog(time);
     this.updateDockPrompt();
     this.renderHud(delta);
@@ -256,26 +273,19 @@ export class SeaScene extends Phaser.Scene {
   }
 
   private steer(axisX: number, axisY: number, dt: number): void {
-    const mag = Math.hypot(axisX, axisY);
     const dashMul = this.dashMs > 0 ? 1.35 : 1;
     const stealthMul = this.stealthMs > 0 ? 1.08 : 1;
-    const maxSpeed = SEA_MAX_SPEED * dashMul * stealthMul;
-    const dtSec = dt / 1000;
-    if (mag > 0.02) {
-      const target = Math.atan2(axisY, axisX);
-      this.heading = turnToward(this.heading, target, SEA_TURN_RATE * dtSec);
-      const desired = maxSpeed * Math.min(1, mag);
-      this.vx = expApproach(this.vx, Math.cos(this.heading) * desired, SEA_ACCEL, dtSec);
-      this.vy = expApproach(this.vy, Math.sin(this.heading) * desired, SEA_ACCEL, dtSec);
-    } else {
-      this.vx = expApproach(this.vx, 0, SEA_DRAG, dtSec);
-      this.vy = expApproach(this.vy, 0, SEA_DRAG, dtSec);
-    }
-    const speed = Math.hypot(this.vx, this.vy);
-    if (speed > maxSpeed) {
-      this.vx = (this.vx / speed) * maxSpeed;
-      this.vy = (this.vy / speed) * maxSpeed;
-    }
+    const next = applyShipSteer(
+      { heading: this.heading, vx: this.vx, vy: this.vy },
+      axisX,
+      axisY,
+      dt,
+      dashMul,
+      stealthMul,
+    );
+    this.heading = next.heading;
+    this.vx = next.vx;
+    this.vy = next.vy;
   }
 
   private integrate(dt: number): void {
@@ -295,7 +305,7 @@ export class SeaScene extends Phaser.Scene {
       this.wake.push(puff);
     }
     for (const puff of this.wake) {
-      puff.alpha -= 0.02;
+      puff.alpha -= WAKE_FADE_PER_SEC * (dt / 1000);
     }
     this.wake = this.wake.filter((puff) => {
       if (puff.alpha <= 0) {
@@ -311,8 +321,8 @@ export class SeaScene extends Phaser.Scene {
     if (this.dashCd > 0) return;
     this.dashMs = 280;
     this.dashCd = 1100;
-    this.vx += Math.cos(this.heading) * 90;
-    this.vy += Math.sin(this.heading) * 90;
+    this.vx += Math.cos(this.heading) * SEA_DASH_IMPULSE;
+    this.vy += Math.sin(this.heading) * SEA_DASH_IMPULSE;
     runtime.requireSession().grantInvulnerability(320);
     soundEngine.sfx("dash");
   }
@@ -333,8 +343,8 @@ export class SeaScene extends Phaser.Scene {
     if (!fromPlayer) sprite.setPosition(this.ship.x, this.ship.y);
     this.shots.push({
       sprite,
-      vx: Math.cos(angle) * 9,
-      vy: Math.sin(angle) * 9,
+      vx: Math.cos(angle) * PLAYER_SHOT_SPEED,
+      vy: Math.sin(angle) * PLAYER_SHOT_SPEED,
       life: 900,
       fromPlayer,
       damage,
@@ -353,8 +363,8 @@ export class SeaScene extends Phaser.Scene {
   private applySeaEcho(artId: EchoArtId, damage: number, radius: number, durationMs: number): void {
     if (artId === "tempest-blade") {
       soundEngine.sfx("tempest");
-      this.vx += Math.cos(this.heading) * 110;
-      this.vy += Math.sin(this.heading) * 110;
+      this.vx += Math.cos(this.heading) * SEA_TEMPEST_IMPULSE;
+      this.vy += Math.sin(this.heading) * SEA_TEMPEST_IMPULSE;
       this.add.image(this.ship.x, this.ship.y, "px_tempest_arc").setScale(2.4).setDepth(32).setRotation(this.heading);
       this.damagePatrolsInRadius(radius + 20, damage);
     } else if (artId === "cinderwake") {
@@ -406,16 +416,16 @@ export class SeaScene extends Phaser.Scene {
 
       if (patrol.state === "chase") {
         patrol.heading = angleToPlayer;
-        patrol.x += Math.cos(patrol.heading) * 1.6 * (dt / 16);
-        patrol.y += Math.sin(patrol.heading) * 1.6 * (dt / 16);
+        patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
+        patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
         patrol.fireCd -= dt;
         if (patrol.fireCd <= 0 && dist < 240) {
           patrol.fireCd = patrol.bounty ? 900 : 1300;
           const ball = this.add.image(patrol.x, patrol.y, "px_cannonball").setScale(2).setDepth(28);
           this.shots.push({
             sprite: ball,
-            vx: Math.cos(angleToPlayer) * 7,
-            vy: Math.sin(angleToPlayer) * 7,
+            vx: Math.cos(angleToPlayer) * ENEMY_SHOT_SPEED,
+            vy: Math.sin(angleToPlayer) * ENEMY_SHOT_SPEED,
             life: 1000,
             fromPlayer: false,
             damage: 1,
@@ -423,9 +433,9 @@ export class SeaScene extends Phaser.Scene {
           soundEngine.sfx("cannon");
         }
       } else {
-        patrol.heading += 0.01;
-        patrol.x += Math.cos(patrol.heading) * 0.7 * (dt / 16);
-        patrol.y += Math.sin(patrol.heading) * 0.7 * (dt / 16);
+        patrol.heading += SEA_PATROL_TURN_RATE * (dt / 1000);
+        patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CRUISE_SPEED * (dt / 1000);
+        patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CRUISE_SPEED * (dt / 1000);
       }
 
       if (this.cinderMs > 0 && dist < 70) {
@@ -456,8 +466,8 @@ export class SeaScene extends Phaser.Scene {
     const session = runtime.requireSession();
     this.shots = this.shots.filter((shot) => {
       shot.life -= dt;
-      shot.sprite.x += shot.vx * (dt / 16);
-      shot.sprite.y += shot.vy * (dt / 16);
+      shot.sprite.x += shot.vx * (dt / 1000);
+      shot.sprite.y += shot.vy * (dt / 1000);
       if (shot.fromPlayer) {
         for (const patrol of this.patrols) {
           if (distance({ x: shot.sprite.x, y: shot.sprite.y }, { x: patrol.x, y: patrol.y }) < 28) {
@@ -900,6 +910,7 @@ export class SeaScene extends Phaser.Scene {
       },
       grantGold: (amount) => runtime.requireSession().addGold(amount),
       healFull: () => runtime.requireSession().healFull(),
+      grantInvulnerability: (durationMs) => runtime.requireSession().grantInvulnerability(durationMs),
       setHeat: (heat) => runtime.requireSession().setHeat(heat),
       autosave: async () => {
         await runtime.requireSession().autosave();
@@ -935,12 +946,16 @@ export class SeaScene extends Phaser.Scene {
         patrol.state = "patrol";
         patrol.heading = Math.PI;
         this.heading = 0;
-        this.ship.setPosition(patrol.x, patrol.y + 96);
+        this.ship.setPosition(patrol.x, patrol.y + 48);
         this.ship.setRotation(this.heading + Math.PI / 2);
         this.vx = 0;
         this.vy = 0;
       },
-      unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
+      unlockEcho: (artId) => {
+        const session = runtime.requireSession();
+        session.unlockEcho(artId);
+        session.fillEchoCharge(artId);
+      },
       forceChoice: (choiceId, optionId) => {
         try {
           runtime.requireSession().resolveChoice(choiceId, optionId);

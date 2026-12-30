@@ -111,7 +111,25 @@ export async function releasePointer(page: Page): Promise<void> {
   await page.waitForTimeout(80);
 }
 
+type LoopWindow = Window & {
+  __galewakeGame?: { events: { once: (event: string, fn: () => void) => void } };
+};
+
+/** Resolve after the game has run one more update, so state reflects input already sent. */
+export async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const game = (window as LoopWindow).__galewakeGame;
+        if (!game) return resolve();
+        game.events.once("poststep", () => resolve());
+        setTimeout(resolve, 2000);
+      }),
+  );
+}
+
 export async function debug(page: Page): Promise<Inspection> {
+  await nextFrame(page);
   const value = await page.evaluate(() => window.__GALEWAKE_DEBUG__);
   if (!value) throw new Error("debug inspection missing");
   return value;

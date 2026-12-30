@@ -1,9 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { PNG } from "pngjs";
+import { MAX_FRAME_DT_MS } from "../../src/input/movement";
+import { SEA_MAX_SPEED } from "../../src/input/stickMath";
 import {
   ARTIFACTS,
+  type Inspection,
   TOUCH,
   auditScreen,
   beginTouchDrag,
@@ -224,10 +227,10 @@ test.describe("screen 1 open sea", () => {
     expect(heldKnob.x - idleKnob.x, "joystick knob pixels must shift right while the finger is held").toBeGreaterThanOrEqual(15);
 
     const samples: Array<{ x: number; y: number; headingGuess: number; needle: number }> = [];
-    let prev = await debug(page);
+    let [prev, prevAt] = await framePose(page);
     for (let i = 0; i < 20; i += 1) {
       await page.waitForTimeout(32);
-      const now = await debug(page);
+      const [now, nowAt] = await framePose(page);
       samples.push({
         x: now.ship.x,
         y: now.ship.y,
@@ -235,12 +238,18 @@ test.describe("screen 1 open sea", () => {
         needle: now.compassNeedleRad ?? 0,
       });
       const step = Math.hypot(now.ship.x - prev.ship.x, now.ship.y - prev.ship.y);
-      expect(step, `frame ${i} ship step`).toBeLessThan(8);
-      if (i > 0) {
+      // No jumps: never further than top speed allows in the real time between the two
+      // updates (plus one capped frame for Phaser's delta smoothing), whatever the frame rate.
+      const allowed = SEA_MAX_SPEED * ((nowAt - prevAt + MAX_FRAME_DT_MS) / 1000);
+      expect(step, `frame ${i} ship step`).toBeLessThan(allowed);
+      // The banner retargets to the nearest island as the ship sails; a swing then is expected.
+      if (i > 0 && now.objectiveBanner === prev.objectiveBanner) {
         const needleDelta = Math.abs(wrapAngle((now.compassNeedleRad ?? 0) - (prev.compassNeedleRad ?? 0)));
-        expect(needleDelta, `frame ${i} compass jitter`).toBeLessThanOrEqual(0.15);
+        // 0.15 rad per 32 ms sample wait, scaled to the real time between samples.
+        expect(needleDelta, `frame ${i} compass jitter`).toBeLessThanOrEqual(0.15 * Math.max(1, (nowAt - prevAt) / 32));
       }
       prev = now;
+      prevAt = nowAt;
     }
 
     const first = samples[0]!;
@@ -295,4 +304,16 @@ function wrapAngle(value: number): number {
   while (next > Math.PI) next -= Math.PI * 2;
   while (next < -Math.PI) next += Math.PI * 2;
   return next;
+}
+
+/** Inspection and page clock taken in the same game update. */
+async function framePose(page: Page): Promise<[Inspection, number]> {
+  return page.evaluate(
+    () =>
+      new Promise<[Inspection, number]>((resolve) => {
+        const game = (window as unknown as { __galewakeGame: { events: { once: (e: string, fn: () => void) => void } } })
+          .__galewakeGame;
+        game.events.once("poststep", () => resolve([structuredClone(window.__GALEWAKE_DEBUG__!), performance.now()]));
+      }),
+  );
 }

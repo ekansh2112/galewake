@@ -291,13 +291,15 @@ export function renderGalewakeHud(scene: Phaser.Scene, cfg: HudConfig) {
       r: 36,
       fill: 0x1b293b,
       ring: cfg.echoColor,
-      label: cfg.echoName.startsWith("CINDER")
-        ? "CINDER"
-        : cfg.echoName.startsWith("TIDE")
-          ? "TIDE"
-          : cfg.echoName.startsWith("ASH")
-            ? "SHADOW"
-            : (cfg.echoName.split(" ")[0] ?? cfg.echoName),
+      label: cfg.echoName === "LOCKED" || cfg.echoName === "NO ECHO"
+        ? "LOCK"
+        : cfg.echoName.startsWith("CINDER")
+          ? "CINDER"
+          : cfg.echoName.startsWith("TIDE")
+            ? "TIDE"
+            : cfg.echoName.startsWith("ASH")
+              ? "SHADOW"
+              : (cfg.echoName.split(" ")[0] ?? cfg.echoName),
       icon: "✦",
     },
   ];

@@ -26,19 +26,29 @@ test.describe("screen 3 island combat", () => {
 
     const idle = await debug(page);
     expect(idle.guardsAlive).toBeGreaterThan(0);
+    expect(idle.echoSockets).toEqual([null, null]);
+    expect(idle.texts.join("\n")).toMatch(/ECHO: LOCKED/);
+    expect(idle.texts.join("\n")).toMatch(/\bLOCK\b/);
+    expect(idle.texts.join("\n")).not.toMatch(/TEMPEST BLADE/);
     await auditScreen(page, errors, "island-combat-idle");
 
-    await page.evaluate(() => window.__galewake?.placeNearGuard());
     const drag = await beginTouchDrag(page, TOUCH.joystick.x, TOUCH.joystick.y);
-    await drag.move(28, 0, 6);
     const canvas = await page.locator("canvas").boundingBox();
     if (!canvas) throw new Error("canvas missing");
-    await page.touchscreen.tap(
-      canvas.x + (TOUCH.attack.x / 1280) * canvas.width,
-      canvas.y + (TOUCH.attack.y / 720) * canvas.height,
-    );
-    await page.waitForTimeout(100);
-    const swung = await debug(page);
+    await drag.move(18, 0, 4);
+    // The guard patrols in real time while each Playwright call can take a second on CI,
+    // so step back beside it before each swing and allow a few swings to connect.
+    let swung = await debug(page);
+    for (let attempt = 0; attempt < 4 && swung.lastDamage <= 0; attempt += 1) {
+      await page.evaluate(() => window.__galewake?.placeNearGuard());
+      await page.touchscreen.tap(
+        canvas.x + (TOUCH.attack.x / 1280) * canvas.width,
+        canvas.y + (TOUCH.attack.y / 720) * canvas.height,
+      );
+      await page.waitForTimeout(80);
+      swung = await debug(page);
+      if (swung.lastDamage <= 0) await page.waitForTimeout(450);
+    }
     expect(swung.joystick.active).toBe(true);
     expect(swung.lastDamage).toBeGreaterThan(0);
     expect(swung.heat).toBeGreaterThan(idle.heat);
@@ -51,7 +61,8 @@ test.describe("screen 3 island combat", () => {
 
     await page.evaluate(() => window.__galewake?.fireEcho());
     await page.waitForTimeout(80);
-    expect((await debug(page)).echoCooldown).toBeGreaterThan(0);
+    expect((await debug(page)).echoCooldown).toBe(0);
+    expect((await debug(page)).echoSockets).toEqual([null, null]);
 
     await page.evaluate(() => window.__galewake?.setHeat(2));
     await page.waitForTimeout(200);
@@ -97,13 +108,18 @@ test.describe("screen 3 island combat", () => {
 
     await page.evaluate(() => window.__galewake?.setBossHp(0));
     await waitForOverlay(page, "claimed");
+    await page.waitForFunction(() => (window.__GALEWAKE_DEBUG__?.texts ?? []).join("\n").includes("ISLAND CLAIMED"));
     const claimed = await debug(page);
     expect(claimed.texts.join("\n")).toMatch(/ISLAND CLAIMED/);
     expect(claimed.texts.join("\n")).toMatch(/TEMPEST BLADE|ECHO ART UNLOCKED/);
     expect(claimed.claimedCount).toBeGreaterThan(0);
+    expect(claimed.echoSockets[0]).toBe("tempest-blade");
     await shot(page, "screen3-island-claimed.png");
     await tapGame(page, 640, 568);
     await waitForScene(page, "sea");
+    const unlocked = await debug(page);
+    expect(unlocked.texts.join("\n")).toMatch(/ECHO: TEMPEST BLADE/);
+    expect(unlocked.texts.join("\n")).toMatch(/TEMPEST/);
     await auditScreen(page, errors, "claimed-exit");
   });
 });

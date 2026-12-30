@@ -102,6 +102,18 @@ test.describe("screen 2 island walking", () => {
     expect((await debug(page)).overlay).toBe("none");
     expect((await page.evaluate(() => window.__galewake?.scene))).toBe("island");
 
+    const afterTalk = await debug(page);
+    expect(afterTalk.heat).toBe(0);
+    const pierWalk = await beginTouchDrag(page, TOUCH.joystick.x, TOUCH.joystick.y);
+    await pierWalk.move(-56, -8, 10);
+    await page.waitForTimeout(1600);
+    await pierWalk.end();
+    const afterPierWalk = await debug(page);
+    expect(afterPierWalk.heat).toBe(0);
+    expect(afterPierWalk.hp).toBe(afterTalk.hp);
+    expect(afterPierWalk.overlay).toBe("none");
+    expect(afterPierWalk.player.x).toBeLessThan(afterTalk.player.x - 80);
+
     await page.evaluate(() => window.__galewake?.placeAt(250, 367));
     await page.waitForTimeout(120);
     expect((await debug(page)).interactTarget ?? "").toMatch(/SET SAIL/);

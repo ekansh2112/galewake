@@ -5,6 +5,14 @@ OUT_DIR="${1:-android-ui-artifacts}"
 mkdir -p "$OUT_DIR"
 PKG="tech.projectbase.galewake"
 ACTIVITY="${PKG}/.MainActivity"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+
+cdp_eval() {
+  node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
+}
+
+# shellcheck source=dock-seek.sh
+source "$ROOT/.github/scripts/dock-seek.sh"
 
 adb wait-for-device
 adb shell input keyevent 82 >/dev/null 2>&1 || true
@@ -78,15 +86,8 @@ save_failure_evidence() {
   adb logcat -d -t 200 > "$OUT_DIR/screen2-logcat.txt" || true
 }
 
-launch_game
-if ! wait_for_title_frame; then
-  echo "Screen 2 never showed the letterboxed title screen." >&2
-  save_failure_evidence
-  exit 1
-fi
-
-adb exec-out screencap -p > "$OUT_DIR/screen2-android-title.png"
-read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$(python3 - "$OUT_DIR/screen2-android-title.png" <<'PY'
+detect_canvas() {
+  python3 - "$1" <<'PY'
 import sys
 from PIL import Image
 
@@ -126,7 +127,35 @@ if right - left < w * 0.4 or bottom - top < h * 0.4:
     raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
 print(left, top, right, bottom)
 PY
-)"
+}
+
+CANVAS_LEFT=""
+CANVAS_TOP=""
+CANVAS_RIGHT=""
+CANVAS_BOTTOM=""
+for attempt in $(seq 1 8); do
+  launch_game
+  if ! wait_for_title_frame; then
+    echo "Screen 2 title frame missing on launch ${attempt}" >&2
+    continue
+  fi
+  # A cold start after the previous screen can flash a painted frame, then drop
+  # back to a blank window. Recheck the saved title shot before measuring.
+  sleep 0.8
+  adb exec-out screencap -p > "$OUT_DIR/screen2-android-title.png"
+  if CANVAS_LINE="$(detect_canvas "$OUT_DIR/screen2-android-title.png")"; then
+    read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$CANVAS_LINE"
+    break
+  fi
+  echo "Screen 2 title shot was not letterboxed on launch ${attempt}; relaunching"
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  sleep 1
+done
+if [ -z "$CANVAS_LEFT" ] || [ -z "$CANVAS_RIGHT" ]; then
+  echo "Screen 2 never showed the letterboxed title screen." >&2
+  save_failure_evidence
+  exit 1
+fi
 echo "canvas ${CANVAS_LEFT},${CANVAS_TOP} ${CANVAS_RIGHT},${CANVAS_BOTTOM}"
 
 map_x() {
@@ -151,6 +180,8 @@ INTERACT_X="$(map_x 1148)"
 INTERACT_Y="$(map_y 428)"
 CLOSE_X="$(map_x 1056)"
 CLOSE_Y="$(map_y 434)"
+RETRY_X="$(map_x 640)"
+RETRY_Y="$(map_y 436)"
 
 knob_pixels() {
   python3 - "$1" <<'PY'
@@ -165,25 +196,6 @@ for y in range(int(h * 0.55), h):
     for x in range(int(w * 0.02), int(w * 0.40)):
         r, g, b = px[x, y]
         if r > 220 and g > 200 and 150 < b < 215 and r - b > 20:
-            n += 1
-print(n)
-PY
-}
-
-dock_button_pixels() {
-  python3 - "$1" "$INTERACT_X" "$INTERACT_Y" <<'PY'
-import sys
-from PIL import Image
-
-im = Image.open(sys.argv[1]).convert("RGB")
-cx, cy = int(sys.argv[2]), int(sys.argv[3])
-px = im.load()
-w, h = im.size
-n = 0
-for y in range(max(0, cy - 55), min(h, cy + 55)):
-    for x in range(max(0, cx - 55), min(w, cx + 55)):
-        r, g, b = px[x, y]
-        if r > 170 and g > 110 and b < 160 and r - b > 40:
             n += 1
 print(n)
 PY
@@ -241,15 +253,6 @@ elif green >= 8000:
 else:
     print("unknown")
 PY
-}
-
-on_island() {
-  local shot="$1"
-  local kind water
-  kind="$(scene_kind "$shot")"
-  water="$(harbor_water_pixels "$shot")"
-  echo "island detect kind=${kind} edge water=${water}"
-  [ "$kind" = "island" ] || [ "$kind" = "dialogue" ] || [ "$water" -ge 80 ]
 }
 
 on_sea() {
@@ -352,30 +355,11 @@ RECORD_PID=$!
 sleep 1
 
 docked=0
-for attempt in $(seq 1 16); do
-  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.85
-  adb shell input motionevent UP "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.35
-  adb exec-out screencap -p > /tmp/screen2-seek-dock.png
-  GOLD="$(dock_button_pixels /tmp/screen2-seek-dock.png)"
-  echo "dock seek ${attempt}: dock button pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
-    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-    for _ in $(seq 1 8); do
-      sleep 0.4
-      adb exec-out screencap -p > "$OUT_DIR/screen2-android-island-idle.png"
-      if on_island "$OUT_DIR/screen2-android-island-idle.png"; then
-        docked=1
-        break
-      fi
-    done
-    if [ "$docked" -eq 1 ]; then
-      break
-    fi
-  fi
-done
+if seek_dock_by_state; then
+  docked=1
+  sleep 0.6
+  adb exec-out screencap -p > "$OUT_DIR/screen2-android-island-idle.png"
+fi
 if [ "$docked" -ne 1 ]; then
   echo "Failed to dock onto Lantern Quay." >&2
   save_failure_evidence
@@ -516,40 +500,43 @@ if [ "$held_moved" -ne 1 ]; then
 fi
 
 talked=0
-for attempt in $(seq 1 18); do
-  adb exec-out screencap -p > /tmp/screen2-seek-npc.png
-  GOLD="$(dock_button_pixels /tmp/screen2-seek-npc.png)"
-  echo "npc seek ${attempt}: interact button pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
+# Steer by the captain's world position (read from the game), not by screen pixels:
+# the camera follows the captain, so screen x says nothing about where the NPC is.
+for attempt in $(seq 1 30); do
+  POSE="$(cdp_eval 'JSON.stringify({x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? "", overlay: window.__galewake?.overlay ?? ""})' 2>/dev/null || echo '{}')"
+  echo "npc seek ${attempt}: pose=${POSE}"
+  read -r TARGET DX DY <<<"$(python3 - "$POSE" <<'PY'
+import json, math, sys
+pose = json.loads(sys.argv[1] or "{}")
+target = (pose.get("target") or "").replace(" ", "_") or "-"
+# Lantern Quay's Dockmother Sera stands at (560, 404); talk range is 70.
+x, y = pose.get("x"), pose.get("y")
+if x is None or y is None:
+    print(target, 0, 0)
+    raise SystemExit(0)
+dx, dy = 560 - x, 404 - y
+dist = math.hypot(dx, dy) or 1.0
+reach = 36 if dist > 200 else 20
+print(target, int(round(dx / dist * reach)), int(round(dy / dist * reach)))
+PY
+)"
+  if [[ "$TARGET" == TALK:* ]]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     sleep 0.8
     adb exec-out screencap -p > "$OUT_DIR/screen2-android-npc-dialogue.png"
     NAVY="$(dialogue_navy_pixels "$OUT_DIR/screen2-android-npc-dialogue.png")"
-    echo "dialogue navy pixels: ${NAVY}"
-    if [ "$NAVY" -ge 800 ]; then
+    OVERLAY="$(cdp_eval 'String(window.__galewake?.overlay ?? "")' 2>/dev/null || echo "")"
+    echo "dialogue overlay=${OVERLAY} navy pixels: ${NAVY}"
+    if [ "$OVERLAY" = "dialogue" ]; then
       talked=1
       break
     fi
+    continue
   fi
-  CAP_X="$(captain_centroid /tmp/screen2-seek-npc.png | awk '{print $1}')"
-  echo "npc seek captain x ${CAP_X}"
-  if python3 - "$CAP_X" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
-import sys
-cap, left, right = map(float, sys.argv[1:])
-game_x = (cap - left) * 1280.0 / (right - left + 1.0)
-raise SystemExit(0 if game_x > 640 else 1)
-PY
-  then
-    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-    adb shell input motionevent MOVE "$((JOY_X - 36))" "$((JOY_Y - 8))"
-    sleep 0.28
-    adb shell input motionevent UP "$((JOY_X - 36))" "$((JOY_Y - 8))"
-  else
-    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-    adb shell input motionevent MOVE "$((JOY_X + 36))" "$((JOY_Y - 10))"
-    sleep 0.28
-    adb shell input motionevent UP "$((JOY_X + 36))" "$((JOY_Y - 10))"
-  fi
+  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+  adb shell input motionevent MOVE "$((JOY_X + DX))" "$((JOY_Y + DY))"
+  sleep 0.2
+  adb shell input motionevent UP "$((JOY_X + DX))" "$((JOY_Y + DY))"
   sleep 0.25
 done
 if [ "$talked" -ne 1 ]; then
@@ -572,50 +559,73 @@ if [ "$NAVY_AFTER" -ge 20000 ] || [ "$NAVY_AFTER" -ge $((NAVY / 8)) ]; then
 fi
 
 sailed=0
-for attempt in $(seq 1 24); do
+for attempt in $(seq 1 48); do
   adb exec-out screencap -p > /tmp/screen2-seek-sail.png
   KIND="$(scene_kind /tmp/screen2-seek-sail.png)"
-  GOLD="$(dock_button_pixels /tmp/screen2-seek-sail.png)"
-  echo "sail seek ${attempt}: kind=${KIND} interact button pixels ${GOLD}"
-  if [ "$KIND" = "sea" ]; then
+  POSE="$(cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", overlay: window.__GALEWAKE_DEBUG__?.overlay ?? "", x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? ""})' 2>/dev/null || echo '{}')"
+  echo "sail seek ${attempt}: kind=${KIND} pose=${POSE}"
+  if [ "$KIND" = "sea" ] || python3 - "$POSE" <<'PY'
+import json, sys
+pose = json.loads(sys.argv[1] or "{}")
+raise SystemExit(0 if pose.get("scene") == "sea" else 1)
+PY
+  then
     cp /tmp/screen2-seek-sail.png "$OUT_DIR/screen2-android-undocked.png"
     sailed=1
     break
   fi
-  if [ "$KIND" = "dialogue" ]; then
+  OVERLAY="$(python3 - "$POSE" <<'PY'
+import json, sys
+print(json.loads(sys.argv[1] or "{}").get("overlay") or "")
+PY
+)"
+  if [ "$OVERLAY" = "defeat" ]; then
+    echo "sail seek captain downed; retrying"
+    cdp_eval 'window.__galewake?.retryDefeat()' >/dev/null || true
+    adb shell input tap "$RETRY_X" "$RETRY_Y"
+    sleep 1.0
+    continue
+  fi
+  if [ "$OVERLAY" = "dialogue" ] || [ "$KIND" = "dialogue" ]; then
     adb shell input tap "$CLOSE_X" "$CLOSE_Y"
     sleep 0.6
     continue
   fi
-  CAP_X="$(captain_centroid /tmp/screen2-seek-sail.png | awk '{print $1}')"
-  GAME_X="$(python3 - "$CAP_X" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
-import sys
-cap, left, right = map(float, sys.argv[1:])
-print((cap - left) * 1280.0 / (right - left + 1.0))
+  TARGET="$(python3 - "$POSE" <<'PY'
+import json, sys
+print(json.loads(sys.argv[1] or "{}").get("target") or "")
 PY
 )"
-  echo "sail seek captain game x ${GAME_X}"
-  # TALK and SET SAIL share the same gold button. Only tap once the captain is on the pier.
-  if python3 - "$GAME_X" <<'PY'
-import sys
-raise SystemExit(0 if float(sys.argv[1]) <= 340 else 1)
-PY
-  then
-    if [ "$GOLD" -ge 80 ]; then
-      adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-      sleep 1.2
-      adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
-      if on_sea "$OUT_DIR/screen2-android-undocked.png"; then
-        sailed=1
-        break
-      fi
-      continue
+  if [[ "$TARGET" == *"SET SAIL"* ]]; then
+    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
+    sleep 1.2
+    adb exec-out screencap -p > "$OUT_DIR/screen2-android-undocked.png"
+    if on_sea "$OUT_DIR/screen2-android-undocked.png"; then
+      sailed=1
+      break
     fi
+    continue
   fi
+  read -r STEP_X STEP_Y <<<"$(python3 - "$POSE" <<'PY'
+import json, sys
+pose = json.loads(sys.argv[1] or "{}")
+x = pose.get("x")
+y = pose.get("y")
+if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+    print("-46 -18")
+    raise SystemExit(0)
+# Walk to the pier mouth. Short pulses keep the faster captain from overshooting.
+dx = 250 - float(x)
+dy = 367 - float(y)
+mag = max(1.0, (dx * dx + dy * dy) ** 0.5)
+scale = 52.0 / mag if mag > 52 else 1.0
+print(int(round(dx * scale)), int(round(dy * scale)))
+PY
+)"
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 46))" "$((JOY_Y - 22))"
-  sleep 0.7
-  adb shell input motionevent UP "$((JOY_X - 46))" "$((JOY_Y - 22))"
+  adb shell input motionevent MOVE "$((JOY_X + STEP_X))" "$((JOY_Y + STEP_Y))"
+  sleep 0.08
+  adb shell input motionevent UP "$((JOY_X + STEP_X))" "$((JOY_Y + STEP_Y))"
   sleep 0.2
 done
 if [ "$sailed" -ne 1 ]; then

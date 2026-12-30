@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { SEA_MAX_SPEED } from "../../src/input/stickMath";
 import {
   TOUCH,
   auditScreen,
   collectErrors,
   debug,
   dragJoystick,
+  nextFrame,
   releasePointer,
   shot,
   startVoyage,
@@ -33,13 +35,16 @@ test.describe("open sea navigation and combat", () => {
 
     for (const dir of directions) {
       const before = await debug(page);
+      const beforeAt = await page.evaluate(() => performance.now());
       await dragJoystick(page, dir.dx, dir.dy, 260);
       const mid = await debug(page);
+      const elapsed = ((await page.evaluate(() => performance.now())) - beforeAt) / 1000;
       expect(mid.joystick.active).toBe(true);
       expect(Math.hypot(mid.joystick.dx, mid.joystick.dy)).toBeGreaterThan(10);
       const moved = Math.hypot(mid.ship.x - before.ship.x, mid.ship.y - before.ship.y);
       expect(moved).toBeGreaterThan(4);
-      expect(moved).toBeLessThan(160);
+      // Bounded by top speed over the real time the drag took (calls are slow on CI).
+      expect(moved).toBeLessThan(SEA_MAX_SPEED * (elapsed + 0.2));
       await releasePointer(page);
     }
 
@@ -67,7 +72,14 @@ test.describe("open sea navigation and combat", () => {
     await tapGame(page, 640, 626);
     await waitForOverlay(page, "none");
 
+    const locked = await debug(page);
+    expect(locked.echoSockets).toEqual([null, null]);
+    expect(locked.texts.join("\n")).toMatch(/ECHO: LOCKED/);
+    expect(locked.texts.join("\n")).toMatch(/\bLOCK\b/);
+    expect(locked.texts.join("\n")).not.toMatch(/TEMPEST BLADE/);
+    await page.evaluate(() => window.__galewake?.unlockEcho("tempest-blade"));
     const chargeBefore = (await debug(page)).echoCharge;
+    expect(chargeBefore).toBeGreaterThan(0);
     await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
     await page.waitForTimeout(80);
     const afterEcho = await debug(page);
@@ -82,7 +94,14 @@ test.describe("open sea navigation and combat", () => {
     const dashed = await debug(page);
     expect(dashed.dashReady).toBe(false);
     expect(dashed.invulnerable).toBe(true);
-    await page.waitForFunction(() => window.__GALEWAKE_DEBUG__?.invulnerable === false, undefined, { timeout: 4000 });
+    // The dash gives a short i-frame window. Check its length on the game clock: at real
+    // speed a patrol shot can land and grant fresh i-frames before a slow CI poll looks.
+    expect(dashed.invulnerableUntil - dashed.nowMs).toBeLessThanOrEqual(340);
+    await page.waitForFunction(
+      (until) => (window.__GALEWAKE_DEBUG__?.nowMs ?? 0) >= until,
+      dashed.invulnerableUntil,
+      { timeout: 4000 },
+    );
 
     await page.evaluate(() => window.__galewake?.placeForBroadside());
     const patrolBefore = await debug(page);
@@ -92,9 +111,12 @@ test.describe("open sea navigation and combat", () => {
         await tapGame(page, 640, 436);
         await waitForOverlay(page, "none");
       }
-      await page.evaluate(() => window.__galewake?.placeForBroadside());
-      await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
-      await page.waitForTimeout(460);
+      await page.evaluate(() => {
+        window.__galewake?.grantInvulnerability(1200);
+        window.__galewake?.placeForBroadside();
+        window.__galewake?.fireCannon();
+      });
+      await page.waitForTimeout(480);
       const now = await debug(page);
       if (now.gold > patrolBefore.gold || now.patrolCount < patrolBefore.patrolCount || now.heat > patrolBefore.heat) break;
     }
@@ -105,12 +127,41 @@ test.describe("open sea navigation and combat", () => {
     for (let heat = afterFight.heat; heat < 3; heat += 1) {
       await page.evaluate(() => window.__galewake?.placeForBroadside());
       await page.evaluate(() => window.__galewake?.defeatNearestPatrol());
-      await page.waitForTimeout(80);
+      // The kill is resolved on the next update; a fixed wait can miss it at low fps.
+      await nextFrame(page);
     }
     const maxHeat = await debug(page);
     expect(maxHeat.heat).toBe(3);
     expect(maxHeat.texts.join("\n")).toMatch(/HEAT/);
     await auditScreen(page, errors, "sea-combat");
+  });
+
+  test("a patrol shipwreck holds the sea still and SAIL AGAIN respawns at the safe dock", async ({ page }) => {
+    const errors = collectErrors(page);
+    await startVoyage(page);
+    await page.evaluate(() => window.__galewake?.setHeat(3));
+    for (let i = 0; i < 60 && (await debug(page)).overlay !== "defeat"; i += 1) {
+      await page.evaluate(() => window.__galewake?.placeNearPatrol());
+      await page.waitForTimeout(400);
+    }
+    const wrecked = await debug(page);
+    expect(wrecked.overlay).toBe("defeat");
+    // Nothing fires behind the panel, so the wreck is not salvaged (and charged) again.
+    await page.waitForTimeout(1500);
+    const waited = await debug(page);
+    expect(waited.overlay).toBe("defeat");
+    expect(waited.gold).toBe(wrecked.gold);
+    expect(waited.hp).toBe(wrecked.hp);
+
+    await tapGame(page, 640, 436);
+    await waitForOverlay(page, "none");
+    await nextFrame(page);
+    await nextFrame(page);
+    const sailed = await debug(page);
+    // Lantern Quay, the only claimed dock on a new voyage, is at (1180, 4920).
+    expect(Math.hypot(sailed.ship.x - 1180, sailed.ship.y - 4920)).toBeLessThan(2);
+    expect(sailed.invulnerable).toBe(true);
+    expect(errors).toEqual([]);
   });
 
   test("sailing up to an island shows DOCK and tapping it enters the island", async ({ page }) => {

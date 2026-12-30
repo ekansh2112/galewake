@@ -5,6 +5,7 @@ import {
   collectErrors,
   debug,
   dockIsland,
+  nextFrame,
   startVoyage,
   tapGame,
   waitForOverlay,
@@ -17,6 +18,7 @@ test.describe("upgrades, echo arts, log, save, endings, and stress", () => {
     await startVoyage(page);
     await page.evaluate(() => {
       window.__galewake?.grantGold(400);
+      window.__galewake?.unlockEcho("tempest-blade");
       window.__galewake?.unlockEcho("cinderwake");
     });
     const before = await page.evaluate(() => window.__galewake?.snapshot());
@@ -228,6 +230,10 @@ async function wreckAndSail(page: import("@playwright/test").Page): Promise<void
   await tapGame(page, 640, 436);
   await waitForOverlay(page, "none");
   await waitForScene(page, "sea");
+  // SAIL AGAIN restarts the sea scene on the next update, and the scene key reads "sea"
+  // before and after. Let the restart finish so later debug calls reach the new scene.
+  await nextFrame(page);
+  await nextFrame(page);
   expect(await page.evaluate(() => window.__galewake?.hearts() ?? 0)).toBeGreaterThan(0);
 }
 

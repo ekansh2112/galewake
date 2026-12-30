@@ -42,6 +42,7 @@ import {
   addCharge,
   canActivate,
   createEmptyEchoLoadout,
+  ECHO_ARTS,
   echoArtForBoss,
   equipEchoArt,
   tickCooldowns,
@@ -193,6 +194,20 @@ export class GameSession {
 
   unlockEcho(artId: EchoArtId): void {
     this.state.echo = unlockEchoArt(this.state.echo, artId);
+    if (this.state.echo.sockets.includes(artId)) return;
+    if (this.state.echo.sockets[0] === null) {
+      this.socketEchoArt(artId, 0);
+    } else if (this.state.echo.sockets[1] === null) {
+      this.socketEchoArt(artId, 1);
+    }
+  }
+
+  fillEchoCharge(artId: EchoArtId): void {
+    if (!this.state.echo.unlocked.includes(artId)) return;
+    this.state.echo = {
+      ...this.state.echo,
+      charge: { ...this.state.echo.charge, [artId]: ECHO_ARTS[artId].maxCharge },
+    };
   }
 
   swapEchoSockets(): void {
@@ -503,7 +518,7 @@ export class GameSession {
     }
     const art = boss.rewards.echoArtId ?? echoArtForBoss(bossId);
     if (art) {
-      this.state.echo = unlockEchoArt(this.state.echo, art);
+      this.unlockEcho(art);
       this.emit("echo:unlocked", { artId: art });
     }
     if (boss.rewards.rumorId) {
@@ -575,12 +590,6 @@ export function createNewSave(fog: FogOfWar, now = Date.now()): SaveState {
     fog: fog.serialize(),
     ending: null,
     admiralDefeated: false,
-  };
-  save.echo = unlockEchoArt(save.echo, "tempest-blade");
-  save.echo = equipEchoArt(save.echo, "tempest-blade", 0);
-  save.echo = {
-    ...save.echo,
-    charge: { ...save.echo.charge, "tempest-blade": 100 },
   };
   return save;
 }

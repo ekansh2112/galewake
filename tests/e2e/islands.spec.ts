@@ -25,6 +25,9 @@ test.describe("all six handcrafted islands", () => {
       const errors = collectErrors(page);
       await startVoyage(page);
       await dockIsland(page, island.id);
+      // Guards act in real time while each Playwright step can take a second or more on
+      // CI. This tour checks layout, loot, talk and the player's own hits, not survival.
+      await page.evaluate(() => window.__galewake?.grantInvulnerability(120_000));
 
       const layout = await debug(page);
       expect(layout.player.x).toBeGreaterThan(200);
@@ -82,16 +85,23 @@ test.describe("all six handcrafted islands", () => {
       for (let i = 0; i < 16; i += 1) {
         await page.evaluate(() => {
           window.__galewake?.healFull();
+          window.__galewake?.grantInvulnerability(1500);
           window.__galewake?.placeNearGuard();
         });
-        await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
         await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
+        await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
         await page.waitForTimeout(300);
         const now = await debug(page);
         if (now.guardsAlive < guardsBefore || now.gold > goldBeforeFight || now.lastDamage > 0) break;
       }
-      await page.evaluate(() => window.__galewake?.placeNearGuard());
-      await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
+      // Guards now act in real time while each Playwright step can take a second on CI,
+      // so keep the captain topped up through the last swing and the walk to the pier.
+      await page.evaluate(() => {
+        window.__galewake?.healFull();
+        window.__galewake?.grantInvulnerability(6000);
+        window.__galewake?.placeNearGuard();
+      });
+      await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
       await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
       const fought = await debug(page);
       expect(fought.overlay).toBe("none");

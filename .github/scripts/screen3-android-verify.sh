@@ -83,15 +83,11 @@ cdp_eval() {
   node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
 }
 
-launch_game
-if ! wait_for_title_frame; then
-  echo "Screen 3 never showed the letterboxed title screen." >&2
-  save_failure_evidence
-  exit 1
-fi
+# shellcheck source=dock-seek.sh
+source "$ROOT/.github/scripts/dock-seek.sh"
 
-adb exec-out screencap -p > "$OUT_DIR/screen3-android-title.png"
-read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$(python3 - "$OUT_DIR/screen3-android-title.png" <<'PY'
+detect_canvas() {
+  python3 - "$1" <<'PY'
 import sys
 from PIL import Image
 
@@ -131,7 +127,35 @@ if right - left < w * 0.4 or bottom - top < h * 0.4:
     raise SystemExit(f"could not find game canvas in {w}x{h} title screenshot")
 print(left, top, right, bottom)
 PY
-)"
+}
+
+CANVAS_LEFT=""
+CANVAS_TOP=""
+CANVAS_RIGHT=""
+CANVAS_BOTTOM=""
+for attempt in $(seq 1 8); do
+  launch_game
+  if ! wait_for_title_frame; then
+    echo "Screen 3 title frame missing on launch ${attempt}" >&2
+    continue
+  fi
+  # A cold start after the previous screen can flash a painted frame, then drop
+  # back to a blank window. Recheck the saved title shot before measuring.
+  sleep 0.8
+  adb exec-out screencap -p > "$OUT_DIR/screen3-android-title.png"
+  if CANVAS_LINE="$(detect_canvas "$OUT_DIR/screen3-android-title.png")"; then
+    read -r CANVAS_LEFT CANVAS_TOP CANVAS_RIGHT CANVAS_BOTTOM <<<"$CANVAS_LINE"
+    break
+  fi
+  echo "Screen 3 title shot was not letterboxed on launch ${attempt}; relaunching"
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  sleep 1
+done
+if [ -z "$CANVAS_LEFT" ] || [ -z "$CANVAS_RIGHT" ]; then
+  echo "Screen 3 never showed the letterboxed title screen." >&2
+  save_failure_evidence
+  exit 1
+fi
 echo "canvas ${CANVAS_LEFT},${CANVAS_TOP} ${CANVAS_RIGHT},${CANVAS_BOTTOM}"
 
 map_x() {
@@ -408,32 +432,11 @@ RECORD_PID=$!
 sleep 1
 
 docked=0
-for attempt in $(seq 1 16); do
-  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-  adb shell input motionevent MOVE "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.85
-  adb shell input motionevent UP "$((JOY_X - 8))" "$((JOY_Y - 46))"
-  sleep 0.35
-  adb exec-out screencap -p > /tmp/screen3-seek-dock.png
-  GOLD="$(dock_button_pixels /tmp/screen3-seek-dock.png)"
-  echo "dock seek ${attempt}: dock button pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
-    adb shell input tap "$INTERACT_X" "$INTERACT_Y"
-    for _ in $(seq 1 8); do
-      sleep 0.4
-      adb exec-out screencap -p > /tmp/screen3-island.png
-      KIND="$(scene_kind /tmp/screen3-island.png)"
-      echo "dock result kind=${KIND}"
-      if [ "$KIND" = "island" ]; then
-        docked=1
-        break
-      fi
-    done
-    if [ "$docked" -eq 1 ]; then
-      break
-    fi
-  fi
-done
+if seek_dock_by_state; then
+  docked=1
+  sleep 0.6
+  adb exec-out screencap -p > /tmp/screen3-island.png
+fi
 if [ "$docked" -ne 1 ]; then
   echo "Failed to dock onto Lantern Quay." >&2
   save_failure_evidence
@@ -444,7 +447,7 @@ fi
 for _ in 1 2 3 4 5; do
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X + 46))" "$((JOY_Y - 6))"
-  sleep 0.55
+  sleep 0.08
   adb shell input motionevent UP "$((JOY_X + 46))" "$((JOY_Y - 6))"
   sleep 0.2
 done
@@ -491,7 +494,7 @@ PY
   else
     adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
     adb shell input motionevent MOVE "$((JOY_X + 40))" "$JOY_Y"
-    sleep 0.12
+    sleep 0.08
     adb shell input tap "$ATTACK_X" "$ATTACK_Y"
     adb shell input motionevent UP "$((JOY_X + 40))" "$JOY_Y"
   fi
@@ -674,7 +677,7 @@ PY
   fi
   adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
   adb shell input motionevent MOVE "$((JOY_X + 42))" "$((JOY_Y - 28))"
-  sleep 0.55
+  sleep 0.08
   adb shell input motionevent UP "$((JOY_X + 42))" "$((JOY_Y - 28))"
   sleep 0.2
 done

@@ -15,6 +15,11 @@ async function boot(): Promise<void> {
     width: 1280,
     height: 720,
     backgroundColor: "#07141c",
+    // Phaser clamps every frame to 16.7 ms for 120 frames after boot, focus or resume
+    // ("panic" cool-down), and swaps frames over 200 ms for an old value. Below 60 fps
+    // that ran the whole game in slow motion, so pass real frame time through and let
+    // frameDeltaMs cap hitches in one place.
+    fps: { panicMax: 0, min: 2 },
     pixelArt: true,
     roundPixels: true,
     scale: {
