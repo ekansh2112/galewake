@@ -11,6 +11,7 @@ import {
   goToScene,
   partyButton,
   partyPanel,
+  partyRibbon,
   partyText,
   popIn,
   type PartyButtonOptions,
@@ -170,7 +171,7 @@ export class TitleScene extends Phaser.Scene {
     this.time.delayedCall(260, () => burst(this, 640, 80, 18));
 
     const ribbon = this.add.container(640, 136).setDepth(41);
-    ribbon.add(this.add.nineslice(0, 0, PARTY_ATLAS, "ribbon", 120, 12, 6, 6, 5, 5).setScale(PARTY_PX));
+    ribbon.add(partyRibbon(this, 0, 0, 360, 36));
     ribbon.add(partyText(this, 0, -3, "THE SHATTERED WAKE", 22));
     popIn(this, ribbon, 80);
 

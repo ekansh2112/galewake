@@ -59,6 +59,69 @@ export function partyText(
     .setOrigin(0.5);
 }
 
+/**
+ * Nine-slice built from nine plain images, so it draws the same with the WebGL and Canvas
+ * renderers (Phaser's NineSlice object is WebGL only). Sizes are in game pixels.
+ */
+export class PixelNine extends Phaser.GameObjects.Container {
+  private parts: Phaser.GameObjects.Image[] = [];
+
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    y: number,
+    private frameName: string,
+    private boxW: number,
+    private boxH: number,
+    private slice: { left: number; right: number; top: number; bottom: number },
+    private centred: boolean,
+  ) {
+    super(scene, x, y);
+    for (let i = 0; i < 9; i += 1) this.parts.push(scene.add.image(0, 0, PARTY_ATLAS).setOrigin(0));
+    this.add(this.parts);
+    this.setScale(PARTY_PX);
+    this.layout();
+    scene.add.existing(this);
+  }
+
+  setFrameName(frameName: string): this {
+    this.frameName = frameName;
+    this.layout();
+    return this;
+  }
+
+  private layout(): void {
+    const texture = this.scene.textures.get(PARTY_ATLAS);
+    const base = texture.get(this.frameName);
+    const { left: l, right: r, top: t, bottom: b } = this.slice;
+    const fw = base.width;
+    const fh = base.height;
+    const W = this.boxW / PARTY_PX;
+    const H = this.boxH / PARTY_PX;
+    const cols = [
+      { sx: 0, sw: l, dx: 0, dw: l },
+      { sx: l, sw: fw - l - r, dx: l, dw: W - l - r },
+      { sx: fw - r, sw: r, dx: W - r, dw: r },
+    ];
+    const rows = [
+      { sy: 0, sh: t, dy: 0, dh: t },
+      { sy: t, sh: fh - t - b, dy: t, dh: H - t - b },
+      { sy: fh - b, sh: b, dy: H - b, dh: b },
+    ];
+    const ox = this.centred ? -W / 2 : 0;
+    const oy = this.centred ? -H / 2 : 0;
+    rows.forEach((row, j) =>
+      cols.forEach((col, i) => {
+        const key = `${this.frameName}#${i}${j}`;
+        if (!texture.has(key)) texture.add(key, base.sourceIndex, base.cutX + col.sx, base.cutY + row.sy, col.sw, row.sh);
+        const part = this.parts[j * 3 + i];
+        if (!part) return;
+        part.setFrame(key).setPosition(ox + col.dx, oy + row.dy).setScale(col.dw / col.sw, row.dh / row.sh);
+      }),
+    );
+  }
+}
+
 function nine(
   scene: Phaser.Scene,
   frame: string,
@@ -67,16 +130,20 @@ function nine(
   w: number,
   h: number,
   slice: { left: number; right: number; top: number; bottom: number },
-): Phaser.GameObjects.NineSlice {
-  return scene.add
-    .nineslice(x, y, PARTY_ATLAS, frame, w / PARTY_PX, h / PARTY_PX, slice.left, slice.right, slice.top, slice.bottom)
-    .setScale(PARTY_PX);
+  centred = true,
+): PixelNine {
+  return new PixelNine(scene, x, y, frame, w, h, slice, centred);
 }
 
 /** Panel with its top-left corner at x, y. */
-export function partyPanel(scene: Phaser.Scene, x: number, y: number, w: number, h: number): Phaser.GameObjects.NineSlice {
+export function partyPanel(scene: Phaser.Scene, x: number, y: number, w: number, h: number): PixelNine {
   const s = PANEL_SLICE;
-  return nine(scene, "panel", x, y, w, h, { left: s, right: s, top: s, bottom: s }).setOrigin(0);
+  return nine(scene, "panel", x, y, w, h, { left: s, right: s, top: s, bottom: s }, false);
+}
+
+/** Pink title ribbon centred on x, y. */
+export function partyRibbon(scene: Phaser.Scene, x: number, y: number, w: number, h: number): PixelNine {
+  return nine(scene, "ribbon", x, y, w, h, { left: 6, right: 6, top: 5, bottom: 5 });
 }
 
 export interface PartyButton {
@@ -137,7 +204,7 @@ export function partyButton(
     container,
     zone,
     rect: { x: cx - w / 2, y: cy - h / 2, w, h },
-    setColor: (color) => face.setFrame(`btn_${color}`),
+    setColor: (color) => face.setFrameName(`btn_${color}`),
   };
 }
 
