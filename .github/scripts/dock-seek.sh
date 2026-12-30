@@ -6,6 +6,9 @@
 seek_dock_by_state() {
   local attempt pose scene target dx dy
   for attempt in $(seq 1 30); do
+    # Patrols fire in real time while each adb round-trip takes about a second. Keep the
+    # ship afloat for the seek only: this checks docking, and Screen 3 tests damage later.
+    cdp_eval 'window.__galewake?.grantInvulnerability(6000)' >/dev/null 2>&1 || true
     pose="$(cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", overlay: window.__galewake?.overlay ?? "", x: window.__GALEWAKE_DEBUG__?.ship?.x ?? null, y: window.__GALEWAKE_DEBUG__?.ship?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? ""})' 2>/dev/null || echo '{}')"
     echo "dock seek ${attempt}: ${pose}"
     read -r scene overlay target dx dy <<<"$(python3 - "$pose" <<'PY'
