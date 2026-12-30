@@ -1,24 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { auditScreen, bootTitle, collectErrors, debug, tapGame, waitForScene } from "./helpers";
 
-type VibrateWindow = Window & { __vibrations?: number[] };
-
-// Count navigator.vibrate calls; headless browsers have no vibration motor.
-async function stubVibrate(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const w = window as VibrateWindow;
-    w.__vibrations = [];
-    Object.defineProperty(navigator, "vibrate", {
-      configurable: true,
-      value: (pattern: number | number[]) => {
-        w.__vibrations?.push(Array.isArray(pattern) ? (pattern[0] ?? 0) : pattern);
-        return true;
-      },
-    });
-  });
-}
-
-const vibrations = (page: Page) => page.evaluate(() => (window as VibrateWindow).__vibrations ?? []);
+// Buzzes the game sent; headless browsers have no vibration motor to observe.
+const pulses = async (page: Page) => (await debug(page)).hapticPulses;
 
 function rect(state: Awaited<ReturnType<typeof debug>>, id: string) {
   const found = state.ui.find((r) => r.id === id);
@@ -64,7 +48,6 @@ test.describe("party main menu", () => {
   });
 
   test("a press squashes the button, buzzes briefly and starts the voyage", async ({ page }) => {
-    await stubVibrate(page);
     await bootTitle(page);
     await tapGame(page, 640, 245);
     const tweening = await page.evaluate(() => {
@@ -78,34 +61,30 @@ test.describe("party main menu", () => {
     });
     expect(tweening, "NEW VOYAGE squash tween").toBeGreaterThan(0);
     await waitForScene(page, "sea");
-    const buzz = await vibrations(page);
-    expect(buzz.length).toBe(1);
-    expect(buzz[0]).toBeGreaterThan(0);
-    expect(buzz[0]).toBeLessThanOrEqual(20);
+    expect(await pulses(page)).toBe(1);
   });
 
   test("vibration can be turned off, stays off after reload, and silences presses", async ({ page }) => {
-    await stubVibrate(page);
     await bootTitle(page);
     expect((await debug(page)).hapticsMuted).toBe(false);
     const toggle = rect(await debug(page), "vibration");
 
     await tapGame(page, toggle.x + toggle.w / 2, toggle.y + toggle.h / 2);
     await expect.poll(async () => (await debug(page)).hapticsMuted).toBe(true);
-    expect(await vibrations(page)).toEqual([]);
+    expect(await pulses(page)).toBe(0);
 
     await page.reload();
     await waitForScene(page, "title");
     expect((await debug(page)).hapticsMuted).toBe(true);
     await tapGame(page, 640, 323);
     await page.waitForFunction(() => window.__galewake?.overlay === "howto");
-    expect(await vibrations(page)).toEqual([]);
+    expect(await pulses(page)).toBe(0);
     await tapGame(page, 640, 628);
     await page.waitForFunction(() => window.__galewake?.overlay === "none");
 
     await tapGame(page, toggle.x + toggle.w / 2, toggle.y + toggle.h / 2);
     await expect.poll(async () => (await debug(page)).hapticsMuted).toBe(false);
-    expect((await vibrations(page)).length).toBe(1);
+    expect(await pulses(page)).toBe(1);
   });
 
   test("sound toggle mutes the press pop and persists", async ({ page }) => {

@@ -103,6 +103,7 @@ export interface GalewakeInspection {
   musicMuted: boolean;
   sfxMuted: boolean;
   hapticsMuted: boolean;
+  hapticPulses: number;
   boss?: { x: number; y: number };
   missingTextures: string[];
   fogRevealed: number;
@@ -164,6 +165,7 @@ class GameRuntime {
     | "musicMuted"
     | "sfxMuted"
     | "hapticsMuted"
+    | "hapticPulses"
     | "missingTextures"
   > = {
     player: { x: 0, y: 0 },
@@ -367,6 +369,8 @@ class GameRuntime {
       | "musicMuted"
       | "sfxMuted"
       | "hapticsMuted"
+      | "hapticPulses"
+    | "hapticPulses"
       | "missingTextures"
     >,
   ): void {
@@ -377,7 +381,12 @@ class GameRuntime {
     const scenes = (window as unknown as { __galewakeGame?: { scene?: { getScenes: (active: boolean) => Array<{ children?: { list: unknown[] } }> } } }).__galewakeGame;
     const active = scenes?.scene?.getScenes(true) ?? [];
     for (const scene of active) {
-      for (const child of scene.children?.list ?? []) {
+      // Walk into containers too: the party menu keeps its button labels inside them.
+      const list: unknown[] = [...(scene.children?.list ?? [])];
+      for (let i = 0; i < list.length; i += 1) {
+        const child = list[i];
+        const container = child as { type?: string; list?: unknown[]; visible?: boolean };
+        if (container.type === "Container" && container.visible !== false) list.push(...(container.list ?? []));
         const text = child as { type?: string; text?: string; style?: { fontSize?: string }; visible?: boolean; alpha?: number };
         if (text.type === "Text" && text.style?.fontSize && text.visible !== false && (text.alpha ?? 1) > 0.05) {
           fontSizes.push(Number.parseFloat(text.style.fontSize));
@@ -400,6 +409,7 @@ class GameRuntime {
       musicMuted: soundEngine.musicMuted,
       sfxMuted: soundEngine.sfxMuted,
       hapticsMuted: haptics.muted,
+      hapticPulses: haptics.pulses,
     };
   }
 }

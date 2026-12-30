@@ -12,8 +12,11 @@ function readMuted(): boolean {
 
 export const haptics = {
   muted: readMuted(),
+  /** Buzzes sent this session, read by the UI tests. */
+  pulses: 0,
   tap(ms = 12): void {
     if (this.muted) return;
+    this.pulses += 1;
     navigator.vibrate?.(ms);
   },
   toggle(): void {
