@@ -94,7 +94,14 @@ test.describe("open sea navigation and combat", () => {
     const dashed = await debug(page);
     expect(dashed.dashReady).toBe(false);
     expect(dashed.invulnerable).toBe(true);
-    await page.waitForFunction(() => window.__GALEWAKE_DEBUG__?.invulnerable === false, undefined, { timeout: 4000 });
+    // The dash gives a short i-frame window. Check its length on the game clock: at real
+    // speed a patrol shot can land and grant fresh i-frames before a slow CI poll looks.
+    expect(dashed.invulnerableUntil - dashed.nowMs).toBeLessThanOrEqual(340);
+    await page.waitForFunction(
+      (until) => (window.__GALEWAKE_DEBUG__?.nowMs ?? 0) >= until,
+      dashed.invulnerableUntil,
+      { timeout: 4000 },
+    );
 
     await page.evaluate(() => window.__galewake?.placeForBroadside());
     const patrolBefore = await debug(page);

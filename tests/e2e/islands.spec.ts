@@ -82,6 +82,7 @@ test.describe("all six handcrafted islands", () => {
       for (let i = 0; i < 16; i += 1) {
         await page.evaluate(() => {
           window.__galewake?.healFull();
+          window.__galewake?.grantInvulnerability(1500);
           window.__galewake?.placeNearGuard();
         });
         await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);

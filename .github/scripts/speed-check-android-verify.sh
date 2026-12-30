@@ -261,11 +261,19 @@ adb shell screenrecord --time-limit 180 --bit-rate 4000000 /sdcard/speed-check.m
 RECORD_PID=$!
 sleep 1
 
-read_pose() {
-  cdp_eval 'JSON.stringify({t: performance.now(), fps: window.__galewakeGame?.loop?.actualFps ?? null, scene: window.__galewake?.scene ?? "", ship: window.__GALEWAKE_DEBUG__?.ship ?? null, player: window.__GALEWAKE_DEBUG__?.player ?? null, echo: window.__GALEWAKE_DEBUG__?.echoSockets ?? null, texts: window.__GALEWAKE_DEBUG__?.texts ?? [], scrollX: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollX ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollX ?? null, scrollY: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollY ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollY ?? null})'
+# Sum, per game update, the real frame time and the time movement used after the
+# 100 ms hitch cap (MAX_FRAME_DT_MS in src/input/movement.ts). Both are taken in the same
+# update as the pose, so a slow adb or CDP round-trip does not skew the timing.
+install_clock() {
+  cdp_eval '(() => { if (!window.__clock) { const g = window.__galewakeGame; const c = {applied: 0, raw: 0, frames: 0}; window.__clock = c; g.events.on("step", () => { c.applied += Math.min(100, g.loop.delta); c.raw += g.loop.rawDelta; c.frames += 1; }); } return "ok"; })()' >/dev/null
 }
 
-# Hold the stick, let the ship reach speed, then time both poses with the WebView's own
+read_pose() {
+  cdp_eval 'JSON.stringify({clock: window.__clock ?? null, fps: window.__galewakeGame?.loop?.actualFps ?? null, scene: window.__galewake?.scene ?? "", ship: window.__GALEWAKE_DEBUG__?.ship ?? null, player: window.__GALEWAKE_DEBUG__?.player ?? null, echo: window.__GALEWAKE_DEBUG__?.echoSockets ?? null, texts: window.__GALEWAKE_DEBUG__?.texts ?? [], scrollX: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollX ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollX ?? null, scrollY: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollY ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollY ?? null})'
+}
+
+install_clock
+# Hold the stick, let the ship reach speed, then time both poses with the game's own
 # clock. Host-side timers also counted adb latency, which is not the player's experience.
 adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
 adb shell input motionevent MOVE "$((JOY_X + 56))" "$JOY_Y"
@@ -282,7 +290,9 @@ python3 - "$SAIL_BEFORE" "$SAIL_AFTER" "$DEVICE_SCALE" "$LOG" <<'PY'
 import json, sys
 before = json.loads(sys.argv[1])
 after = json.loads(sys.argv[2])
-dt = max(0.001, (after["t"] - before["t"]) / 1000.0)
+real = max(0.001, (after["clock"]["raw"] - before["clock"]["raw"]) / 1000.0)
+dt = max(0.001, (after["clock"]["applied"] - before["clock"]["applied"]) / 1000.0)
+frame_ms = real * 1000.0 / max(1, after["clock"]["frames"] - before["clock"]["frames"])
 scale = float(sys.argv[3])
 log_path = sys.argv[4]
 dx = after["ship"]["x"] - before["ship"]["x"]
@@ -296,16 +306,19 @@ if before.get("scrollX") is not None and after.get("scrollX") is not None:
     sdy = (after.get("scrollY") or 0) - (before.get("scrollY") or 0)
     scroll = ((sdx * sdx + sdy * sdy) ** 0.5) / dt
 line = (
-    f"ship full-stick: {dist:.1f} game px in {dt:.2f}s = {game_speed:.1f} game px/s, "
-    f"{device_speed:.1f} on-screen px/s, camera scroll {scroll:.1f} game px/s, "
-    f"{after.get('fps') or 0:.1f} fps"
+    f"ship full-stick: {dist:.1f} game px in {dt:.2f} game s ({real:.2f} real s) = {game_speed:.1f} game px/s, "
+    f"{dist / real:.1f} game px per real s, {device_speed:.1f} on-screen px/s, camera scroll {scroll:.1f} game px/s, "
+    f"{frame_ms:.0f} ms frames ({1000.0 / frame_ms:.1f} fps)"
 )
 print(line)
 with open(log_path, "a", encoding="utf8") as fh:
     fh.write(line + "\n")
-# SEA_MAX_SPEED is 360; three quarters of it in real time means no slow motion.
-if game_speed < 270:
-    raise SystemExit("ship speed is still too slow")
+# SEA_MAX_SPEED is 360. Movement must use all the game time it gets...
+if game_speed < 360 * 0.9:
+    raise SystemExit("ship speed per game second is too slow")
+# ...and get real time unless frames are slower than the 100 ms cap (10 fps).
+if frame_ms < 90 and dist / real < 360 * 0.85:
+    raise SystemExit("ship runs in slow motion")
 PY
 
 docked=0
@@ -354,7 +367,9 @@ python3 - "$WALK_BEFORE" "$WALK_AFTER" "$DEVICE_SCALE" "$LOG" <<'PY'
 import json, sys
 before = json.loads(sys.argv[1])
 after = json.loads(sys.argv[2])
-dt = max(0.001, (after["t"] - before["t"]) / 1000.0)
+real = max(0.001, (after["clock"]["raw"] - before["clock"]["raw"]) / 1000.0)
+dt = max(0.001, (after["clock"]["applied"] - before["clock"]["applied"]) / 1000.0)
+frame_ms = real * 1000.0 / max(1, after["clock"]["frames"] - before["clock"]["frames"])
 scale = float(sys.argv[3])
 dx = after["player"]["x"] - before["player"]["x"]
 dy = after["player"]["y"] - before["player"]["y"]
@@ -362,14 +377,17 @@ dist = (dx * dx + dy * dy) ** 0.5
 game_speed = dist / dt
 device_speed = game_speed * scale
 line = (
-    f"captain full-stick: {dist:.1f} game px in {dt:.2f}s = {game_speed:.1f} game px/s, "
-    f"{device_speed:.1f} on-screen px/s, {after.get('fps') or 0:.1f} fps"
+    f"captain full-stick: {dist:.1f} game px in {dt:.2f} game s ({real:.2f} real s) = {game_speed:.1f} game px/s, "
+    f"{dist / real:.1f} game px per real s, {device_speed:.1f} on-screen px/s, "
+    f"{frame_ms:.0f} ms frames ({1000.0 / frame_ms:.1f} fps)"
 )
 print(line)
 with open(sys.argv[4], "a", encoding="utf8") as fh:
     fh.write(line + "\n")
-# FOOT_WALK_SPEED is 470; three quarters of it in real time means no slow motion.
-if game_speed < 352:
+# FOOT_WALK_SPEED is 470, by the same two rules as the ship.
+if frame_ms < 90 and dist / real < 470 * 0.85:
+    raise SystemExit("captain walks in slow motion")
+if game_speed < 470 * 0.9:
     raise SystemExit("captain walk speed is still too slow")
 PY
 
