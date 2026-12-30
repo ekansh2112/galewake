@@ -59,6 +59,22 @@ export function applyIFrames(nowMs: number, durationMs = BASE_IFRAMES_MS): numbe
   return nowMs + durationMs;
 }
 
+export function slashHitsTarget(
+  attacker: Vec2,
+  facing: Vec2,
+  target: Vec2,
+  range: number,
+): boolean {
+  const dx = target.x - attacker.x;
+  const dy = target.y - attacker.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > range) return false;
+  if (dist < 10) return true;
+  const mag = Math.hypot(facing.x, facing.y) || 1;
+  const dot = (dx / dist) * (facing.x / mag) + (dy / dist) * (facing.y / mag);
+  return dot > -0.15;
+}
+
 export function computeKnockback(
   from: Vec2,
   to: Vec2,

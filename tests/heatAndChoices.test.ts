@@ -3,8 +3,11 @@ import {
   adjustedPrice,
   applyChoice,
   applyHeatDelta,
+  decayHeatOverTime,
   evaluateEnding,
   heatModifiers,
+  islandMarineCount,
+  marineHitPoints,
 } from "../src/core/heatAndChoices";
 import type { ChoiceRecord, HeatLevel } from "../src/core/types";
 
@@ -37,6 +40,21 @@ describe("heatAndChoices", () => {
     expect(bounties[0]).toBe(0);
     expect(bounties[3]).toBeGreaterThan(bounties[1] ?? 0);
     expect(adjustedPrice(40, 3)).toBeGreaterThan(adjustedPrice(40, 0));
+  });
+
+  it("escalates marine patrols with Heat and decays Heat after a quiet stretch", () => {
+    expect(islandMarineCount(1, 0)).toBe(2);
+    expect(islandMarineCount(1, 3)).toBe(5);
+    expect(marineHitPoints(1, 3)).toBeGreaterThan(marineHitPoints(1, 0));
+
+    const seen = decayHeatOverTime(2, 4000, 2000, true);
+    expect(seen).toEqual({ heat: 2, quietMs: 0 });
+
+    const waiting = decayHeatOverTime(2, 4000, 2000, false);
+    expect(waiting).toEqual({ heat: 2, quietMs: 6000 });
+
+    const decayed = decayHeatOverTime(2, 9000, 1500, false);
+    expect(decayed.heat).toBe(1);
   });
 
   it("applies town aid, smuggling, and broker choices", () => {

@@ -521,10 +521,11 @@ export const BOSSES: BossDef[] = [
     islandId: "lantern-quay",
     maxHp: 180,
     position: { x: 1260, y: 4980 },
-    phases: phases(
-      ["Levy Stance", "Chain Sweep", "Pennant Fury"],
-      [["cutlass-arc"], ["cutlass-arc", "chain-sweep"], ["chain-sweep", "pennant-slam"]],
-    ),
+    phases: [
+      { index: 0, name: "Levy Stance", hpThreshold: 1, attackPatternIds: ["cutlass-arc", "chain-sweep"] },
+      { index: 1, name: "Chain Sweep", hpThreshold: 0.5, attackPatternIds: ["cutlass-arc", "chain-sweep"] },
+      { index: 2, name: "Pennant Fury", hpThreshold: 0.25, attackPatternIds: ["chain-sweep", "pennant-slam"] },
+    ],
     attacks: [
       { id: "cutlass-arc", name: "Cutlass Arc", damage: 8, telegraphMs: 520, cooldownMs: 1400, range: 70, knockback: 18 },
       { id: "chain-sweep", name: "Chain Sweep", damage: 12, telegraphMs: 700, cooldownMs: 2100, range: 110, knockback: 28 },

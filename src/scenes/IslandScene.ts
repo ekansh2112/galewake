@@ -2,10 +2,12 @@ import Phaser from "phaser";
 import { getBoss, getIsland } from "../core/worldData";
 import type { IslandId } from "../core/types";
 import { getIslandLayout, isOnPier, slideMove } from "../core/islandLayout";
+import { computeKnockback, slashHitsTarget } from "../core/combatMath";
+import { islandMarineCount, marineHitPoints } from "../core/heatAndChoices";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
 import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
-import { LiveHud, echoChargeRatio, socketsShowSwap } from "../ui/liveHud";
+import { LiveHud, echoChargeRatio, echoCooldownRatio, socketsShowSwap } from "../ui/liveHud";
 import { OverlayLayer } from "../ui/overlays";
 import { runtime } from "../game/runtime";
 import { soundEngine } from "../audio/soundEngine";
@@ -13,13 +15,22 @@ import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
 import { PX_FONT } from "../v7/pixelUi";
 
+type MarineState = "patrol" | "notice" | "chase" | "windup" | "recover";
+
 interface Walker {
   sprite: Phaser.GameObjects.Image;
+  alert: Phaser.GameObjects.Image;
   x: number;
   y: number;
   hp: number;
+  maxHp: number;
   homeX: number;
   homeY: number;
+  state: MarineState;
+  stateMs: number;
+  flashMs: number;
+  hitOnce: boolean;
+  patrolDir: number;
 }
 
 interface IslandNpc {
@@ -29,6 +40,13 @@ interface IslandNpc {
   choiceId: string | null;
   rumorId: string | null;
   name: string;
+}
+
+interface LootDrop {
+  sprite: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  gold: number;
 }
 
 export class IslandScene extends Phaser.Scene {
@@ -42,18 +60,26 @@ export class IslandScene extends Phaser.Scene {
   private attackCd = 0;
   private dashMs = 0;
   private dashCd = 0;
+  private swingMs = 0;
+  private lastDamage = 0;
   private walkBob = 0;
   private walkStep = 0;
   private ripples: Phaser.GameObjects.Image[] = [];
   private npcs: IslandNpc[] = [];
   private guards: Walker[] = [];
   private crates: Phaser.GameObjects.Image[] = [];
+  private drops: LootDrop[] = [];
   private lava: Array<{ x: number; y: number; w: number; h: number }> = [];
   private prompt: string | null = null;
   private queuedAttack = false;
   private queuedDash = false;
   private queuedEcho = false;
   private queuedTalk = false;
+  private lootPopup: string | null = null;
+  private lootPopupMs = 0;
+  private lootText: Phaser.GameObjects.Text | null = null;
+  private slashFx: Phaser.GameObjects.Image | null = null;
+  private defeated = false;
 
   constructor() {
     super("island");
@@ -67,12 +93,18 @@ export class IslandScene extends Phaser.Scene {
     this.npcs = [];
     this.guards = [];
     this.crates = [];
+    this.drops = [];
     this.ripples = [];
     this.lava = [];
     this.prompt = null;
     this.facing = "down";
     this.walkBob = 0;
     this.walkStep = 0;
+    this.swingMs = 0;
+    this.lastDamage = 0;
+    this.lootPopup = null;
+    this.lootPopupMs = 0;
+    this.defeated = false;
     const session = runtime.requireSession();
     session.setMode("foot");
     soundEngine.playMusic("island");
@@ -88,11 +120,6 @@ export class IslandScene extends Phaser.Scene {
     this.overlays = new OverlayLayer(this);
     this.bindDebug();
     runtime.publishDebug();
-    session.on("player:salvaged", (result) => {
-      runtime.lastSalvageFee = result.repairFee;
-      runtime.lastSalvageDock = result.dockId;
-      runtime.overlay = "defeat";
-    });
   }
 
   update(_time: number, delta: number): void {
@@ -107,8 +134,18 @@ export class IslandScene extends Phaser.Scene {
     this.attackCd = Math.max(0, this.attackCd - dt);
     this.dashMs = Math.max(0, this.dashMs - dt);
     this.dashCd = Math.max(0, this.dashCd - dt);
+    this.swingMs = Math.max(0, this.swingMs - dt);
+    this.lootPopupMs = Math.max(0, this.lootPopupMs - dt);
+    if (this.lootPopupMs <= 0) this.lootPopup = null;
+    if (this.slashFx) {
+      this.slashFx.setAlpha(Math.max(0, this.swingMs / 420));
+      if (this.swingMs <= 0) {
+        this.slashFx.destroy();
+        this.slashFx = null;
+      }
+    }
 
-    if (runtime.overlay === "none") {
+    if (runtime.overlay === "none" && !this.defeated) {
       if (input.log) runtime.overlay = "log";
       if (input.build) runtime.overlay = "build";
       if (input.swap) session.swapEchoSockets();
@@ -126,9 +163,12 @@ export class IslandScene extends Phaser.Scene {
     this.queuedTalk = false;
 
     this.updateGuards(dt);
+    this.updateDrops();
     this.updateHazards();
     this.updateRipples();
     this.updatePrompt();
+    this.syncHeatSpawns();
+    this.checkDefeat();
     this.renderHud();
     this.overlays.refresh();
     runtime.publishInspection(this.inspect());
@@ -231,14 +271,7 @@ export class IslandScene extends Phaser.Scene {
       this.crates.push(chest);
     }
 
-    const heat = runtime.requireSession().snapshot.heat;
-    const guardCount = island.tier + heat;
-    for (let i = 0; i < guardCount; i += 1) {
-      const x = 860 + i * 70;
-      const y = 340 + (i % 2) * 50;
-      const sprite = this.add.image(x, y, "tiny_dungeon", 96).setScale(3.4).setDepth(36);
-      this.guards.push({ sprite, x, y, hp: 28 + island.tier * 8, homeX: x, homeY: y });
-    }
+    this.syncHeatSpawns(true);
 
     const boss = getBoss(island.bossId);
     this.add.image(layout.bossGate.x - 28, layout.bossGate.y - 20, "px_iron_wall").setScale(3.2).setDepth(20);
@@ -337,6 +370,13 @@ export class IslandScene extends Phaser.Scene {
     }
   }
 
+  private facingVec(): { x: number; y: number } {
+    if (this.facing === "left") return { x: -1, y: 0 };
+    if (this.facing === "right") return { x: 1, y: 0 };
+    if (this.facing === "up") return { x: 0, y: -1 };
+    return { x: 0, y: 1 };
+  }
+
   private walk(axisX: number, axisY: number, dt: number): void {
     const layout = getIslandLayout(this.islandId);
     const speed = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * (dt / 1000);
@@ -364,6 +404,7 @@ export class IslandScene extends Phaser.Scene {
           : `px_captain_side_${this.walkStep}`;
     this.player.setTexture(frame);
     this.player.setFlipX(this.facing === "left");
+    this.player.setAlpha(this.dashMs > 0 ? 0.55 : 1);
     if (moving) {
       this.player.y += Math.sin(this.walkBob) * 1.2;
     }
@@ -374,26 +415,53 @@ export class IslandScene extends Phaser.Scene {
     this.dashMs = 220;
     this.dashCd = 900;
     runtime.requireSession().grantInvulnerability(280);
+    const dir = this.facingVec();
+    const layout = getIslandLayout(this.islandId);
+    const next = slideMove(layout, this.player.x, this.player.y, this.player.x + dir.x * 54, this.player.y + dir.y * 54, 16);
+    this.player.setPosition(next.x, next.y);
     soundEngine.sfx("dash");
   }
 
   private slash(): void {
     if (this.attackCd > 0) return;
     this.attackCd = 280;
+    this.swingMs = 420;
     soundEngine.sfx("slash");
     const session = runtime.requireSession();
     const dmg = session.derivedStats().cutlassDamage;
+    const face = this.facingVec();
+    const arcX = this.player.x + face.x * 28;
+    const arcY = this.player.y + face.y * 18;
+    if (this.slashFx) this.slashFx.destroy();
+    this.slashFx = this.add.image(arcX, arcY, "px_slash_arc").setScale(5.4).setDepth(48);
+    this.slashFx.setFlipX(this.facing === "left");
+    this.slashFx.setRotation(this.facing === "up" ? -1.2 : this.facing === "down" ? 1.2 : 0);
+    let hit = false;
     for (const guard of this.guards) {
-      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, guard.x, guard.y) < 54) {
-        guard.hp -= dmg;
-        session.chargeEquippedArts();
-        soundEngine.sfx("hit");
+      if (!slashHitsTarget({ x: this.player.x, y: this.player.y }, face, { x: guard.x, y: guard.y }, 62)) continue;
+      guard.hp -= dmg;
+      guard.flashMs = 140;
+      const kb = computeKnockback({ x: this.player.x, y: this.player.y }, { x: guard.x, y: guard.y }, 26);
+      const layout = getIslandLayout(this.islandId);
+      const pushed = slideMove(layout, guard.x, guard.y, guard.x + kb.vx, guard.y + kb.vy, 14);
+      guard.x = pushed.x;
+      guard.y = pushed.y;
+      this.floatDamage(guard.x, guard.y - 36, dmg);
+      this.lastDamage = dmg;
+      session.chargeEquippedArts();
+      soundEngine.sfx("hit");
+      hit = true;
+      if (!guard.hitOnce) {
+        guard.hitOnce = true;
+        session.raiseHeat(1);
       }
     }
+    if (hit) this.cameras.main.shake(60, 0.003);
     this.guards = this.guards.filter((guard) => {
       if (guard.hp > 0) return true;
       guard.sprite.destroy();
-      session.addGold(12);
+      guard.alert.destroy();
+      this.spawnDrop(guard.x, guard.y, 12);
       return false;
     });
   }
@@ -405,6 +473,14 @@ export class IslandScene extends Phaser.Scene {
     const effect = session.tryFireEchoArt(artId);
     if (!effect) return;
     soundEngine.sfx(artId === "cinderwake" ? "cinder" : artId === "tidebreaker" ? "tide" : artId === "ash-shadow" ? "shadow" : "tempest");
+    const ring = this.add.image(this.player.x, this.player.y, "px_tempest_arc").setScale(3.4).setDepth(47).setAlpha(0.95);
+    this.tweens.add({
+      targets: ring,
+      scale: 5.2,
+      alpha: 0,
+      duration: effect.durationMs,
+      onComplete: () => ring.destroy(),
+    });
     if (artId === "ash-shadow") {
       session.grantInvulnerability(effect.durationMs);
       this.player.setAlpha(0.4);
@@ -413,27 +489,168 @@ export class IslandScene extends Phaser.Scene {
     for (const guard of this.guards) {
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, guard.x, guard.y) < effect.radius + 20) {
         guard.hp -= effect.damage;
+        guard.flashMs = 140;
+        this.floatDamage(guard.x, guard.y - 36, effect.damage);
+        this.lastDamage = effect.damage;
+        if (!guard.hitOnce) {
+          guard.hitOnce = true;
+          session.raiseHeat(1);
+        }
       }
     }
+    this.guards = this.guards.filter((guard) => {
+      if (guard.hp > 0) return true;
+      guard.sprite.destroy();
+      guard.alert.destroy();
+      this.spawnDrop(guard.x, guard.y, 12);
+      return false;
+    });
   }
 
   private updateGuards(dt: number): void {
     const session = runtime.requireSession();
     const heat = session.snapshot.heat;
+    const noticeRange = 118 + heat * 18;
+    let seen = false;
     for (const guard of this.guards) {
+      guard.flashMs = Math.max(0, guard.flashMs - dt);
+      guard.stateMs = Math.max(0, guard.stateMs - dt);
       const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, guard.x, guard.y);
-      const aggro = heat >= 1 || dist < 90;
-      if (aggro && dist > 28) {
-        const ang = Math.atan2(this.player.y - guard.y, this.player.x - guard.x);
-        guard.x += Math.cos(ang) * 1.3 * (dt / 16);
-        guard.y += Math.sin(ang) * 1.3 * (dt / 16);
-      } else if (!aggro) {
-        guard.x += Math.sin(this.time.now / 700 + guard.homeX) * 0.3;
+      if (dist < noticeRange) seen = true;
+
+      if (guard.state === "patrol") {
+        guard.x += guard.patrolDir * 0.55 * (dt / 16);
+        if (Math.abs(guard.x - guard.homeX) > 36) guard.patrolDir *= -1;
+        if (dist < noticeRange || heat >= 1) {
+          guard.state = "notice";
+          guard.stateMs = 280;
+        }
+      } else if (guard.state === "notice") {
+        if (guard.stateMs <= 0) guard.state = "chase";
+      } else if (guard.state === "chase") {
+        if (dist > 34) {
+          const ang = Math.atan2(this.player.y - guard.y, this.player.x - guard.x);
+          const speed = 1.15 + heat * 0.18;
+          const nextX = guard.x + Math.cos(ang) * speed * (dt / 16);
+          const nextY = guard.y + Math.sin(ang) * speed * (dt / 16);
+          const stepped = slideMove(getIslandLayout(this.islandId), guard.x, guard.y, nextX, nextY, 12);
+          guard.x = stepped.x;
+          guard.y = stepped.y;
+        } else {
+          guard.state = "windup";
+          guard.stateMs = 420;
+        }
+        if (dist > noticeRange + 40 && heat < 1) {
+          guard.state = "patrol";
+        }
+      } else if (guard.state === "windup") {
+        guard.sprite.setTint(0xff6b6b);
+        if (guard.stateMs <= 0) {
+          guard.sprite.clearTint();
+          if (dist < 42 && this.dashMs <= 0) {
+            this.hurtPlayer(1);
+          }
+          guard.state = "recover";
+          guard.stateMs = 360;
+        }
+      } else if (guard.state === "recover") {
+        if (guard.stateMs <= 0) guard.state = dist < noticeRange || heat >= 1 ? "chase" : "patrol";
       }
+
       guard.sprite.setPosition(guard.x, guard.y);
-      if (dist < 30 && this.dashMs <= 0) {
-        if (session.damagePlayer(1)) soundEngine.sfx("hit");
-      }
+      guard.sprite.setTexture(guard.state === "chase" || guard.state === "windup" ? "px_marine_1" : "px_marine_0");
+      if (guard.flashMs > 0) guard.sprite.setTint(0xffffff);
+      else if (guard.state !== "windup") guard.sprite.clearTint();
+      const showAlert = guard.state === "notice" || guard.state === "chase" || guard.state === "windup";
+      guard.alert.setVisible(showAlert);
+      guard.alert.setPosition(guard.x, guard.y - 46);
+    }
+    session.noteHeatSight(seen);
+  }
+
+  private hurtPlayer(amount: number): void {
+    const session = runtime.requireSession();
+    if (!session.damagePlayer(amount, "down")) return;
+    soundEngine.sfx("hit");
+    this.player.setTint(0xffffff);
+    this.time.delayedCall(90, () => this.player.clearTint());
+    this.cameras.main.shake(110, 0.008);
+  }
+
+  private checkDefeat(): void {
+    if (this.defeated) return;
+    if (runtime.requireSession().snapshot.player.hearts > 0) return;
+    this.defeated = true;
+    runtime.defeatKind = "island";
+    runtime.overlay = "defeat";
+  }
+
+  private spawnDrop(x: number, y: number, gold: number): void {
+    const sprite = this.add.image(x, y, "px_gold_drop").setScale(2.6).setDepth(34);
+    this.drops.push({ sprite, x, y, gold });
+  }
+
+  private updateDrops(): void {
+    const session = runtime.requireSession();
+    this.drops = this.drops.filter((drop) => {
+      if (Phaser.Math.Distance.Between(this.player.x, this.player.y, drop.x, drop.y) > 38) return true;
+      session.addGold(drop.gold);
+      this.lootPopup = `+${drop.gold}g`;
+      this.lootPopupMs = 900;
+      soundEngine.sfx("coin");
+      drop.sprite.destroy();
+      return false;
+    });
+  }
+
+  private floatDamage(x: number, y: number, damage: number): void {
+    const text = this.add
+      .text(x, y, `-${damage}`, {
+        fontFamily: PX_FONT,
+        fontSize: FONT.button,
+        fontStyle: "bold",
+        color: "#ffe08a",
+        stroke: "#09101a",
+        strokeThickness: 6,
+      })
+      .setOrigin(0.5)
+      .setDepth(70);
+    this.tweens.add({
+      targets: text,
+      y: y - 34,
+      alpha: 0,
+      duration: 720,
+      onComplete: () => text.destroy(),
+    });
+  }
+
+  private syncHeatSpawns(force = false): void {
+    const island = getIsland(this.islandId);
+    const heat = runtime.requireSession().snapshot.heat;
+    const want = islandMarineCount(island.tier, heat);
+    if (!force && this.guards.length >= want) return;
+    const hp = marineHitPoints(island.tier, heat);
+    while (this.guards.length < want) {
+      const i = this.guards.length;
+      const x = 800 + i * 62;
+      const y = 430 + (i % 2) * 46;
+      const sprite = this.add.image(x, y, "px_marine_0").setScale(4.2).setDepth(36);
+      const alert = this.add.image(x, y - 46, "px_alert_mark").setScale(2.4).setDepth(46).setVisible(false);
+      this.guards.push({
+        sprite,
+        alert,
+        x,
+        y,
+        hp,
+        maxHp: hp,
+        homeX: x,
+        homeY: y,
+        state: "patrol",
+        stateMs: 0,
+        flashMs: 0,
+        hitOnce: false,
+        patrolDir: i % 2 === 0 ? 1 : -1,
+      });
     }
   }
 
@@ -445,7 +662,7 @@ export class IslandScene extends Phaser.Scene {
         this.player.y > pool.y &&
         this.player.y < pool.y + pool.h
       ) {
-        runtime.requireSession().damagePlayer(1);
+        this.hurtPlayer(1);
       }
     }
   }
@@ -495,10 +712,15 @@ export class IslandScene extends Phaser.Scene {
     this.crates = this.crates.filter((crate) => {
       if (!crate.active) return false;
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, crate.x, crate.y) < 46) {
-        session.addGold(24);
+        const guarded = this.guards.some(
+          (guard) => Phaser.Math.Distance.Between(guard.x, guard.y, crate.x, crate.y) < 160,
+        );
+        if (guarded) session.raiseHeat(1);
+        this.spawnDrop(crate.x, crate.y - 8, 24);
         if (Math.random() < 0.35) session.healHearts(1);
         soundEngine.sfx("chest");
         crate.destroy();
+        this.updateDrops();
         return false;
       }
       return true;
@@ -590,6 +812,12 @@ export class IslandScene extends Phaser.Scene {
     this.scene.start("sea");
   }
 
+  private retryDefeat(): void {
+    runtime.requireSession().retryAfterDefeat();
+    runtime.overlay = "none";
+    this.scene.restart();
+  }
+
   private renderHud(): void {
     const session = runtime.requireSession();
     const snap = session.snapshot;
@@ -610,13 +838,38 @@ export class IslandScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       dashReady: this.dashCd <= 0,
+      echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
       showSwap: socketsShowSwap(),
     });
+    if (this.lootPopup) {
+      if (!this.lootText) {
+        this.lootText = this.add
+          .text(this.player.x, this.player.y - 58, this.lootPopup, {
+            fontFamily: PX_FONT,
+            fontSize: FONT.button,
+            fontStyle: "bold",
+            color: "#fde047",
+            stroke: "#09101a",
+            strokeThickness: 5,
+          })
+          .setOrigin(0.5)
+          .setDepth(72);
+      } else {
+        this.lootText.setText(this.lootPopup);
+        this.lootText.setPosition(this.player.x, this.player.y - 58);
+        this.lootText.setVisible(true);
+      }
+    } else if (this.lootText) {
+      this.lootText.setVisible(false);
+    }
   }
 
   private inspect() {
     const layout = getIslandLayout(this.islandId);
+    const session = runtime.requireSession();
+    const artId = session.snapshot.echo.sockets[0];
+    const def = artId ? ECHO_ARTS[artId] : null;
     return {
       player: { x: this.player.x, y: this.player.y },
       ship: { x: this.ship.x, y: this.ship.y },
@@ -635,6 +888,11 @@ export class IslandScene extends Phaser.Scene {
       patrolCount: 0,
       patrolHp: 0,
       ui: [...HUD_UI],
+      swingActive: this.swingMs > 0,
+      lastDamage: this.lastDamage,
+      lootPopup: this.lootPopup,
+      marinesChasing: this.guards.filter((guard) => guard.state === "chase" || guard.state === "windup" || guard.state === "notice").length,
+      echoCooldown: def && artId ? echoCooldownRatio(artId, session.snapshot.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       ...runtime.sessionFields(),
     };
   }
@@ -668,9 +926,12 @@ export class IslandScene extends Phaser.Scene {
       },
       shipwreck: () => {
         runtime.requireSession().forceShipwreck();
+        runtime.defeatKind = "sea";
+        runtime.overlay = "defeat";
       },
       grantGold: (amount) => runtime.requireSession().addGold(amount),
       healFull: () => runtime.requireSession().healFull(),
+      grantInvulnerability: (durationMs) => runtime.requireSession().grantInvulnerability(durationMs),
       setHeat: (heat) => runtime.requireSession().setHeat(heat),
       autosave: async () => {
         await runtime.requireSession().autosave();
@@ -681,6 +942,14 @@ export class IslandScene extends Phaser.Scene {
         const guard = this.guards[0];
         if (!guard) return;
         this.player.setPosition(guard.x - 36, guard.y);
+        this.facing = "right";
+      },
+      retryDefeat: () => this.retryDefeat(),
+      downPlayer: () => {
+        const session = runtime.requireSession();
+        session.clearInvulnerability();
+        session.damagePlayer(99, "down");
+        this.checkDefeat();
       },
       unlockEcho: (artId) => runtime.requireSession().unlockEcho(artId),
       forceChoice: (choiceId, optionId) => {

@@ -120,10 +120,10 @@ export function drawBossHpBar(
   phaseLabel: string,
   depth = 1050
 ) {
-  const bx = 408;
-  const by = 70;
-  const bw = 464;
-  const bh = 52;
+  const bx = 392;
+  const by = 68;
+  const bw = 496;
+  const bh = 58;
 
   const g = scene.add.graphics().setDepth(depth).setScrollFactor(0);
   g.fillStyle(0x09111c, 0.88);
@@ -134,7 +134,7 @@ export function drawBossHpBar(
   scene.add
     .text(bx + 12, by + 14, bossName + " — " + subtitle, {
       fontFamily: PX_FONT,
-      fontSize: "16px",
+      fontSize: "18px",
       fontStyle: "bold",
       color: "#ffe4b8",
     })
@@ -145,7 +145,7 @@ export function drawBossHpBar(
   scene.add
     .text(bx + bw - 12, by + 14, phaseLabel, {
       fontFamily: PX_FONT,
-      fontSize: "16px",
+      fontSize: "18px",
       fontStyle: "bold",
       color: "#ff7a85",
     })

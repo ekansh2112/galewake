@@ -8,7 +8,7 @@ on:
 jobs:
   emulator-screen1:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -65,7 +65,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check pillow || python3 -m pip install --user --break-system-packages pillow
           python3 -c "from PIL import Image; print('Pillow ready')"
 
-      - name: Boot Android 14 emulator and run Screen 1 and Screen 2 UI automation
+      - name: Boot Android 14 emulator and run Screen 1, Screen 2, and Screen 3 UI automation
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -78,7 +78,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: bash .github/scripts/run-screen1-emulator.sh
 
-      - name: Upload Screen 1 and Screen 2 Android artifacts
+      - name: Upload Screen 1, Screen 2, and Screen 3 Android artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:

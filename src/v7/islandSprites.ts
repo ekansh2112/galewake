@@ -209,6 +209,48 @@ export function registerIslandSprites(scene: Phaser.Scene): void {
     r(ctx, 10, 6, 2, 2, "#1b2430");
   });
 
+  for (const step of [0, 1]) {
+    makePx(scene, `px_marine_${step}`, 16, 22, (ctx) => {
+      const bob = step === 1 ? 1 : 0;
+      r(ctx, 4, 18, 8, 2, "rgba(0,0,0,0.28)");
+      r(ctx, 5, 14 + bob, 3, 5, "#1a2230");
+      r(ctx, 9, 14 + (step === 0 ? 1 : 0), 3, 5, "#141c28");
+      r(ctx, 4, 8 + bob, 9, 7, "#1c3358");
+      r(ctx, 5, 9 + bob, 7, 5, "#2a4a78");
+      r(ctx, 4, 11 + bob, 9, 2, "#c43b3b");
+      r(ctx, 12, 9 + bob, 3, 8, "#8a9098");
+      r(ctx, 13, 8 + bob, 2, 3, "#d8dde4");
+      r(ctx, 5, 4 + bob, 7, 5, "#e0b888");
+      r(ctx, 4, 2 + bob, 9, 3, "#1b2430");
+      r(ctx, 5, 1 + bob, 7, 2, "#c43b3b");
+      r(ctx, 6, 6 + bob, 2, 2, "#1b2430");
+      r(ctx, 10, 6 + bob, 2, 2, "#1b2430");
+    });
+  }
+
+  makePx(scene, "px_alert_mark", 10, 14, (ctx) => {
+    r(ctx, 3, 0, 4, 9, "#f0c14a");
+    r(ctx, 4, 1, 2, 7, "#fff1a8");
+    r(ctx, 3, 11, 4, 3, "#f0c14a");
+  });
+
+  makePx(scene, "px_slash_arc", 32, 26, (ctx) => {
+    r(ctx, 2, 2, 22, 4, "#ffffff");
+    r(ctx, 6, 5, 22, 4, "#fff4a8");
+    r(ctx, 10, 9, 20, 4, "#ffe08a");
+    r(ctx, 14, 13, 16, 4, "#f0c14a");
+    r(ctx, 18, 17, 12, 4, "#fff6c8");
+    r(ctx, 20, 21, 8, 3, "#ffe08a");
+    r(ctx, 0, 3, 6, 3, "#ffffff");
+    r(ctx, 24, 8, 6, 3, "#ffffff");
+  });
+
+  makePx(scene, "px_gold_drop", 12, 12, (ctx) => {
+    r(ctx, 2, 2, 8, 8, "#8a5a12");
+    r(ctx, 3, 3, 6, 6, "#f0c14a");
+    r(ctx, 4, 4, 3, 2, "#fff1a8");
+  });
+
   makePx(scene, "px_npc_fisher", 16, 22, (ctx) => {
     r(ctx, 4, 18, 8, 2, "rgba(0,0,0,0.28)");
     r(ctx, 5, 14, 3, 5, "#1b3a4a");

@@ -8,6 +8,8 @@ import { soundEngine } from "../audio/soundEngine";
 import { MOBILE_HOW_TO_PLAY } from "../ui/howToPlay";
 import type { JoystickVisual } from "../input/controls";
 
+export type DefeatKind = "sea" | "island" | "boss";
+
 export type OverlayId =
   | "none"
   | "howto"
@@ -62,6 +64,7 @@ export interface GalewakeDebug {
   shipwreck: () => void;
   grantGold: (amount: number) => void;
   healFull: () => void;
+  grantInvulnerability: (durationMs: number) => void;
   setHeat: (heat: number) => void;
   autosave: () => Promise<void>;
   teleportToBottle: () => void;
@@ -75,6 +78,8 @@ export interface GalewakeDebug {
   unlockEcho: (artId: EchoArtId) => void;
   returnToTitle: () => void;
   forceChoice: (choiceId: string, optionId: string) => void;
+  retryDefeat: () => void;
+  downPlayer: () => void;
 }
 
 export interface GalewakeInspection {
@@ -120,6 +125,11 @@ export interface GalewakeInspection {
   nowMs: number;
   invulnerableUntil: number;
   ui: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+  swingActive: boolean;
+  lastDamage: number;
+  lootPopup: string | null;
+  marinesChasing: number;
+  echoCooldown: number;
 }
 
 declare global {
@@ -140,6 +150,7 @@ class GameRuntime {
   pendingBoss: BossId | null = null;
   lastSalvageFee = 0;
   lastSalvageDock: IslandId = "lantern-quay";
+  defeatKind: DefeatKind = "sea";
   debugActions: Partial<GalewakeDebug> = {};
   inspection: Omit<
     GalewakeInspection,
@@ -184,6 +195,11 @@ class GameRuntime {
     nowMs: 0,
     invulnerableUntil: 0,
     ui: [],
+    swingActive: false,
+    lastDamage: 0,
+    lootPopup: null,
+    marinesChasing: 0,
+    echoCooldown: 0,
   };
 
   async boot(): Promise<GameSession> {
@@ -314,6 +330,7 @@ class GameRuntime {
       shipwreck: () => runtime.debugActions.shipwreck?.(),
       grantGold: (amount) => runtime.debugActions.grantGold?.(amount),
       healFull: () => runtime.debugActions.healFull?.(),
+      grantInvulnerability: (durationMs) => runtime.debugActions.grantInvulnerability?.(durationMs),
       setHeat: (heat) => runtime.debugActions.setHeat?.(heat),
       autosave: async () => {
         await runtime.debugActions.autosave?.();
@@ -329,6 +346,8 @@ class GameRuntime {
       unlockEcho: (artId) => runtime.debugActions.unlockEcho?.(artId),
       returnToTitle: () => runtime.debugActions.returnToTitle?.(),
       forceChoice: (choiceId, optionId) => runtime.debugActions.forceChoice?.(choiceId, optionId),
+      retryDefeat: () => runtime.debugActions.retryDefeat?.(),
+      downPlayer: () => runtime.debugActions.downPlayer?.(),
     };
     this.publishInspection(this.inspection);
   }

@@ -15,7 +15,7 @@ import {
   SEA_MIST_KEYS,
 } from "../ui/seaMist";
 import { bayer8, fogViewColor, mistFieldDensity, mistStamp } from "../ui/seaMistMath";
-import { LiveHud, echoChargeRatio, socketsShowSwap } from "../ui/liveHud";
+import { LiveHud, echoChargeRatio, echoCooldownRatio, socketsShowSwap } from "../ui/liveHud";
 import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
 import { PX_FONT } from "../v7/pixelUi";
@@ -120,6 +120,7 @@ export class SeaScene extends Phaser.Scene {
     session.on("player:salvaged", (result) => {
       runtime.lastSalvageFee = result.repairFee;
       runtime.lastSalvageDock = result.dockId;
+      runtime.defeatKind = "sea";
       runtime.overlay = "defeat";
     });
   }
@@ -816,6 +817,7 @@ export class SeaScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       dashReady: this.dashCd <= 0,
+      echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
       showSwap: socketsShowSwap(),
     });
@@ -841,6 +843,11 @@ export class SeaScene extends Phaser.Scene {
       patrolCount: this.patrols.length,
       patrolHp: this.patrols[0]?.hp ?? 0,
       ui: [...HUD_UI],
+      swingActive: false,
+      lastDamage: 0,
+      lootPopup: null,
+      marinesChasing: 0,
+      echoCooldown: 0,
       ...runtime.sessionFields(),
     };
   }

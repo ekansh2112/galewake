@@ -1,0 +1,30 @@
+appId: tech.projectbase.galewake
+---
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd:
+    timeout: 12000
+- tapOn:
+    point: "50%,34%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- startRecording: screen3-island-combat
+- swipe:
+    start: "21%,82%"
+    end: "21%,74%"
+    duration: 1400
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn:
+    point: "90%,59%"
+- waitForAnimationToEnd:
+    timeout: 2500
+- swipe:
+    start: "21%,82%"
+    end: "30%,82%"
+    duration: 1400
+- tapOn:
+    point: "92%,82%"
+- waitForAnimationToEnd:
+    timeout: 1200
+- stopRecording

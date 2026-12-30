@@ -211,7 +211,10 @@ export class GameControls {
 
   private onPhaserDown(pointer: Phaser.Input.Pointer): void {
     if (this.hideTouch) return;
-    if (this.nativeTouchId !== null) return;
+    if (this.nativeTouchId !== null) {
+      this.queueButtons(pointer.x, pointer.y);
+      return;
+    }
     this.beginOrTap(pointer.id, pointer.x, pointer.y);
   }
 
@@ -240,8 +243,9 @@ export class GameControls {
         this.placeBase(point.x, point.y);
         this.updateStick(point.x, point.y);
         if (event.cancelable) event.preventDefault();
-        return;
+        continue;
       }
+      if (touch.identifier === this.nativeTouchId) continue;
       this.queueButtons(point.x, point.y);
     }
   }
@@ -258,8 +262,8 @@ export class GameControls {
 
   private handleTouchEnd(event: TouchEvent): void {
     if (this.nativeTouchId === null) return;
-    const touch = this.findTouch(event, this.nativeTouchId);
-    if (!touch && event.type !== "touchcancel") return;
+    const joystickEnded = Array.from(event.changedTouches).some((touch) => touch.identifier === this.nativeTouchId);
+    if (!joystickEnded && event.type !== "touchcancel") return;
     this.nativeTouchId = null;
     this.resetStick(false);
   }

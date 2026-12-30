@@ -39,9 +39,35 @@ const REPAIR_BY_HEAT: Record<HeatLevel, number> = {
   3: 42,
 };
 
+export const HEAT_DECAY_MS = 10000;
+
 export function clampHeat(value: number): HeatLevel {
   const clamped = Math.max(0, Math.min(MAX_HEAT, Math.round(value)));
   return clamped as HeatLevel;
+}
+
+export function islandMarineCount(tier: number, heat: number): number {
+  return Math.min(6, 1 + Math.max(1, tier) + clampHeat(heat));
+}
+
+export function marineHitPoints(tier: number, heat: number): number {
+  return 22 + Math.max(1, tier) * 6 + clampHeat(heat) * 8;
+}
+
+export function decayHeatOverTime(
+  heat: HeatLevel,
+  quietMs: number,
+  dtMs: number,
+  seen: boolean,
+): { heat: HeatLevel; quietMs: number } {
+  if (seen || heat <= 0) {
+    return { heat, quietMs: 0 };
+  }
+  const nextQuiet = quietMs + Math.max(0, dtMs);
+  if (nextQuiet < HEAT_DECAY_MS) {
+    return { heat, quietMs: nextQuiet };
+  }
+  return { heat: clampHeat(heat - 1), quietMs: nextQuiet - HEAT_DECAY_MS };
 }
 
 export function applyHeatDelta(heat: HeatLevel, delta: number): HeatLevel {

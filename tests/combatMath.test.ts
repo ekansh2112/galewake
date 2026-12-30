@@ -9,6 +9,7 @@ import {
   nearestClaimedDock,
   phaseIndexForHp,
   salvageAfterDefeat,
+  slashHitsTarget,
 } from "../src/core/combatMath";
 import { getBoss, getIsland } from "../src/core/worldData";
 import { deriveStats, createStartingUpgrades } from "../src/core/upgrades";
@@ -41,6 +42,11 @@ describe("combatMath", () => {
     expect(blocked.reason).toBe("iframe");
   });
 
+  it("hits targets in the slash arc and ignores foes behind the captain", () => {
+    expect(slashHitsTarget({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 40, y: 4 }, 62)).toBe(true);
+    expect(slashHitsTarget({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: -40, y: 0 }, 62)).toBe(false);
+  });
+
   it("computes knockback away from the attacker", () => {
     const kb = computeKnockback({ x: 0, y: 0 }, { x: 10, y: 0 }, 20);
     expect(kb.vx).toBeCloseTo(20);
@@ -51,7 +57,8 @@ describe("combatMath", () => {
     const boss = getBoss("harbor-reeve");
     let runtime = createBossRuntime(boss);
     expect(phaseIndexForHp(boss, boss.maxHp)).toBe(0);
-    const toPhase2 = applyBossDamage(boss, runtime, Math.ceil(boss.maxHp * 0.4));
+    expect(phaseIndexForHp(boss, Math.ceil(boss.maxHp * 0.5))).toBe(1);
+    const toPhase2 = applyBossDamage(boss, runtime, Math.ceil(boss.maxHp * 0.5));
     expect(toPhase2.phaseChanged).toBe(true);
     expect(toPhase2.runtime.phaseIndex).toBeGreaterThanOrEqual(1);
     runtime = toPhase2.runtime;

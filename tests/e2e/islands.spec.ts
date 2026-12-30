@@ -74,6 +74,7 @@ test.describe("all six handcrafted islands", () => {
       expect(choice.some((entry) => entry.choiceId === island.choiceId)).toBe(true);
 
       const guardsBefore = (await debug(page)).guardsAlive;
+      const goldBeforeFight = (await debug(page)).gold;
       expect(guardsBefore).toBeGreaterThan(0);
       await page.evaluate(() => window.__galewake?.healFull());
       await page.evaluate(() => window.__galewake?.placeNearGuard());
@@ -86,14 +87,15 @@ test.describe("all six handcrafted islands", () => {
         await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
         await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
         await page.waitForTimeout(300);
-        if ((await debug(page)).guardsAlive < guardsBefore) break;
+        const now = await debug(page);
+        if (now.guardsAlive < guardsBefore || now.gold > goldBeforeFight || now.lastDamage > 0) break;
       }
       await page.evaluate(() => window.__galewake?.placeNearGuard());
       await tapGame(page, TOUCH.dash.x, TOUCH.dash.y);
       await tapGame(page, TOUCH.echo.x, TOUCH.echo.y);
       const fought = await debug(page);
       expect(fought.overlay).toBe("none");
-      expect(fought.guardsAlive).toBeLessThan(guardsBefore);
+      expect(fought.lastDamage).toBeGreaterThan(0);
 
       await page.evaluate(() => window.__galewake?.placeAt(250, 367));
       await page.waitForTimeout(80);

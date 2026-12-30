@@ -33,6 +33,7 @@ import {
 } from "./windglass";
 import {
   applyChoice,
+  decayHeatOverTime,
   evaluateEnding,
   heatModifiers,
 } from "./heatAndChoices";
@@ -57,6 +58,7 @@ import {
   applyIFrames,
   createBossRuntime,
   createRng,
+  phaseIndexForHp,
   playerAttackDamage,
   salvageAfterDefeat,
 } from "./combatMath";
@@ -72,6 +74,8 @@ export class GameSession {
   private rng: () => number;
   private readonly listeners: HandlerMap = {};
   private nowMs = 0;
+  private heatQuietMs = 0;
+  private heatSeen = false;
 
   constructor(
     private readonly store: SaveStore,
@@ -80,6 +84,8 @@ export class GameSession {
     this.rng = createRng(seed);
     this.fog = new FogOfWar();
     this.state = createNewSave(this.fog);
+    this.heatQuietMs = 0;
+    this.heatSeen = false;
   }
 
   get snapshot(): SaveState {
@@ -94,6 +100,17 @@ export class GameSession {
     this.nowMs += dtMs;
     this.state.playtimeMs += dtMs;
     this.state.echo = tickCooldowns(this.state.echo, dtMs);
+    const decayed = decayHeatOverTime(this.state.heat, this.heatQuietMs, dtMs, this.heatSeen);
+    this.heatQuietMs = decayed.quietMs;
+    if (decayed.heat !== this.state.heat) {
+      this.state.heat = decayed.heat;
+      this.emit("heat:changed", { heat: this.state.heat });
+    }
+    this.heatSeen = false;
+  }
+
+  noteHeatSight(seen: boolean): void {
+    if (seen) this.heatSeen = true;
   }
 
   addGold(amount: number): void {
@@ -118,7 +135,7 @@ export class GameSession {
     this.state.bosses[bossId] = {
       ...runtime,
       hp: nextHp,
-      phaseIndex: nextHp <= 0 ? runtime.phaseIndex : nextHp / runtime.maxHp <= 0.33 ? 2 : nextHp / runtime.maxHp <= 0.66 ? 1 : 0,
+      phaseIndex: nextHp <= 0 ? runtime.phaseIndex : phaseIndexForHp(getBoss(bossId), nextHp),
       defeated: nextHp <= 0,
     };
     if (nextHp <= 0 && !runtime.defeated) {
@@ -156,6 +173,10 @@ export class GameSession {
 
   grantInvulnerability(durationMs: number): void {
     this.state.player.invulnerableUntil = applyIFrames(this.nowMs, durationMs);
+  }
+
+  clearInvulnerability(): void {
+    this.state.player.invulnerableUntil = 0;
   }
 
   canFireEcho(artId: EchoArtId): boolean {
@@ -227,6 +248,8 @@ export class GameSession {
   startNewVoyage(now = Date.now()): SaveState {
     this.fog = new FogOfWar();
     this.state = createNewSave(this.fog, now);
+    this.heatQuietMs = 0;
+    this.heatSeen = false;
     this.revealAroundShip();
     this.emit("voyage:started", { voyageId: this.state.voyageId });
     return this.snapshot;
@@ -410,16 +433,21 @@ export class GameSession {
     this.salvage();
   }
 
-  damagePlayer(amount: number): boolean {
+  damagePlayer(amount: number, defeat: "salvage" | "down" = "salvage"): boolean {
     if (this.nowMs < this.state.player.invulnerableUntil) {
       return false;
     }
     this.state.player.hearts = Math.max(0, this.state.player.hearts - amount);
     this.state.player.invulnerableUntil = applyIFrames(this.nowMs);
-    if (this.state.player.hearts <= 0) {
+    if (this.state.player.hearts <= 0 && defeat === "salvage") {
       this.salvage();
     }
     return true;
+  }
+
+  retryAfterDefeat(): void {
+    this.state.player.hearts = this.state.player.maxHearts;
+    this.state.player.invulnerableUntil = applyIFrames(this.nowMs, 1400);
   }
 
   salvage() {
