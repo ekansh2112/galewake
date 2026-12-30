@@ -3,6 +3,7 @@
 # stuck start: each iteration is one player-visible cold start.
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT_DIR="${1:-android-ui-artifacts}"
 LAUNCHES="${COLD_LAUNCHES:-24}"
 WAIT_SECONDS="${COLD_LAUNCH_WAIT_SECONDS:-25}"
@@ -129,6 +130,11 @@ for i in $(seq 1 "$LAUNCHES"); do
       echo "cold launch ${i}: painted, then blank (${state})" | tee -a "$summary"
       cp "$shot" "$PROBE_DIR/launch-$(printf '%02d' "$i")-blank.png" || true
       explain_blank "$i" "$start_out"
+      # What the page itself reports, and whether the picture comes back on its own.
+      page="$(timeout 20 node "$ROOT/.github/scripts/screen3-cdp.mjs" eval 'JSON.stringify({scene: window.__galewake?.scene ?? null, frame: window.__galewakeGame?.loop?.frame ?? null, fps: Math.round(window.__galewakeGame?.loop?.actualFps ?? 0), visible: document.visibilityState, canvas: (() => { const c = document.querySelector("canvas"); return c ? [c.width, c.height, c.clientWidth, c.clientHeight] : null; })(), glLost: (() => { const c = document.querySelector("canvas"); const gl = c && (c.getContext("webgl2") || c.getContext("webgl")); return gl ? gl.isContextLost() : null; })()})' 2>&1 | tail -n 1 || echo "no page")"
+      sleep 5
+      timeout 20 adb exec-out screencap -p > "$shot.late.png" || true
+      echo "cold launch ${i} page: ${page}; 6s later: $(classify_frame "$shot.late.png" 2>/dev/null || echo unknown)" | tee -a "$summary"
       dump_boot_logs "$PROBE_DIR/launch-$(printf '%02d' "$i")-logcat.txt"
       wait "$start_pid" 2>/dev/null || true
       continue

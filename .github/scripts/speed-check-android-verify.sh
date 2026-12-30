@@ -353,15 +353,19 @@ adb exec-out screencap -p > "$OUT_DIR/speed-check-locked-echo.png"
 
 cdp_eval 'window.__galewake?.placeAt(260, 468)' >/dev/null
 sleep 0.25
+# The quay is only about 2.8 s of walking wide, and each CDP read takes about a second,
+# so host-timed reads let the captain reach the east edge mid-measurement. Arm a timer
+# in the page instead: from the first update at full stick, capture 1.2 game seconds.
+cdp_eval '(() => { const g = window.__galewakeGame; const c = window.__clock; const snap = () => ({clock: {...c}, player: {...window.__GALEWAKE_DEBUG__.player}}); window.__walkSpan = new Promise((resolve) => { let from = null; const on = () => { const s = window.__GALEWAKE_DEBUG__.joystick; if (from === null) { if (!(s.active && Math.hypot(s.dx, s.dy) >= 31)) return g.events.once("poststep", on); from = snap(); } if (c.applied - from.clock.applied < 1200) return g.events.once("poststep", on); resolve(JSON.stringify([from, snap()])); }; g.events.once("poststep", on); }); return "armed"; })()' >/dev/null
 adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
 adb shell input motionevent MOVE "$((JOY_X + 80))" "$JOY_Y"
-sleep 0.3
-WALK_BEFORE="$(read_pose)"
-echo "walk before ${WALK_BEFORE}"
 sleep 1.6
-WALK_AFTER="$(read_pose)"
-echo "walk after ${WALK_AFTER}"
+WALK_SPAN="$(cdp_eval 'window.__walkSpan')"
 adb shell input motionevent UP "$((JOY_X + 80))" "$JOY_Y"
+WALK_BEFORE="$(python3 -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1])[0]))' "$WALK_SPAN")"
+WALK_AFTER="$(python3 -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1])[1]))' "$WALK_SPAN")"
+echo "walk before ${WALK_BEFORE}"
+echo "walk after ${WALK_AFTER}"
 adb exec-out screencap -p > "$OUT_DIR/speed-check-quay-walk.png"
 
 python3 - "$WALK_BEFORE" "$WALK_AFTER" "$DEVICE_SCALE" "$LOG" <<'PY'
