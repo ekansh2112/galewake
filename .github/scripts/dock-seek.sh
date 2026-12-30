@@ -6,27 +6,42 @@
 seek_dock_by_state() {
   local attempt pose scene target dx dy
   for attempt in $(seq 1 30); do
-    pose="$(cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", x: window.__GALEWAKE_DEBUG__?.ship?.x ?? null, y: window.__GALEWAKE_DEBUG__?.ship?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? ""})' 2>/dev/null || echo '{}')"
+    pose="$(cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", overlay: window.__galewake?.overlay ?? "", x: window.__GALEWAKE_DEBUG__?.ship?.x ?? null, y: window.__GALEWAKE_DEBUG__?.ship?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? ""})' 2>/dev/null || echo '{}')"
     echo "dock seek ${attempt}: ${pose}"
-    read -r scene target dx dy <<<"$(python3 - "$pose" <<'PY'
+    read -r scene overlay target dx dy <<<"$(python3 - "$pose" <<'PY'
 import json, math, sys
 pose = json.loads(sys.argv[1] or "{}")
 scene = pose.get("scene") or "-"
+overlay = pose.get("overlay") or "-"
 target = pose.get("target") or "-"
 x, y = pose.get("x"), pose.get("y")
 if x is None or y is None:
-    print(scene, target, 0, 0)
+    print(scene, overlay, target, 0, 0)
     raise SystemExit(0)
 # Lantern Quay sits at (1180, 4920) on the sea map.
 ddx, ddy = 1180 - x, 4920 - y
 dist = math.hypot(ddx, ddy) or 1.0
 # Docking range is 96 px, so slow down near it rather than overshoot.
 reach = 46 if dist > 500 else 30 if dist > 250 else 22
-print(scene, target, int(round(ddx / dist * reach)), int(round(ddy / dist * reach)))
+print(scene, overlay, target, int(round(ddx / dist * reach)), int(round(ddy / dist * reach)))
 PY
 )"
     if [ "$scene" = "island" ]; then
       return 0
+    fi
+    # Patrols fire in real time while each adb round-trip takes about a second, so a
+    # shipwreck can interrupt the seek. Sail again from the salvage dock and carry on.
+    if [ "$overlay" = "defeat" ]; then
+      echo "dock seek ${attempt}: shipwrecked on the way; sailing again"
+      cdp_eval 'window.__galewake?.setSail()' >/dev/null 2>&1 || true
+      sleep 1.5
+      continue
+    fi
+    if [ "$overlay" != "none" ] && [ "$overlay" != "-" ]; then
+      echo "dock seek ${attempt}: closing ${overlay} overlay"
+      cdp_eval 'window.__galewake?.closeOverlay()' >/dev/null 2>&1 || true
+      sleep 0.6
+      continue
     fi
     if [ "$target" = "lantern-quay" ]; then
       adb shell input tap "$INTERACT_X" "$INTERACT_Y"

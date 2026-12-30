@@ -61,6 +61,12 @@ explain_blank() {
   local windows pid
   windows="$(adb shell dumpsys window windows 2>/dev/null | tr -d '\r' | grep -E 'Window #[0-9]+ Window\{' | grep -E 'galewake|Splash' | sed -E 's/.*Window\{[0-9a-f]+ u0 //; s/\}.*//' | tr '\n' ';' || true)"
   pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
+  # Android kills an app process that does not attach to the system in time and leaves
+  # only its splash window. No app code has run by then, so count those separately.
+  if adb logcat -d -v brief 2>/dev/null | grep -q "tech.projectbase.galewake/u0a[0-9]*} failed to attach"; then
+    attach_failed=$((attach_failed + 1))
+    echo "cold launch ${i}: Android gave up starting the app process (failed to attach)" | tee -a "$summary"
+  fi
   echo "cold launch ${i} detail: ${clear_note}; pid=${pid:-none} windows=[${windows}] am_start=[$(tr -d '\r' < "$start_out" | grep -E 'LaunchState|TotalTime|WaitTime|Status' | tr '\n' ' ')]" | tee -a "$summary"
   adb logcat -d -v brief 2>/dev/null | tr -d '\r' | grep -E 'chromium|cr_|WebView|Davey|Skipped [0-9]+ frames|RenderProcessGone|FATAL|ANR|Displayed tech.projectbase|Start proc|frozen|Freez|Killing|galewake' | tail -n 16 | sed "s/^/cold launch ${i} log: /" | tee -a "$summary" || true
 }
@@ -76,6 +82,7 @@ dump_boot_logs() {
 }
 
 blank=0
+attach_failed=0
 painted=0
 flashed=0
 summary="$PROBE_DIR/summary.txt"
@@ -156,6 +163,7 @@ adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   echo "cold launches: ${LAUNCHES}"
   echo "painted: ${painted}"
   echo "blank windows: ${blank}"
+  echo "of which Android never attached the app process: ${attach_failed}"
   echo "painted then blank: ${flashed}"
 } | tee -a "$summary"
 
