@@ -161,10 +161,15 @@ export class SeaScene extends Phaser.Scene {
     this.queuedEcho = false;
     this.queuedDash = false;
 
-    this.integrate(dt);
-    this.updatePatrols(dt);
-    this.updateShots(dt);
-    this.updatePickups();
+    // Hold the sea still behind the shipwreck panel. Patrols kept firing at the wreck,
+    // which salvaged it again (another fee) and, through moveShip, wrote the wreck spot
+    // back over the safe dock, so SAIL AGAIN respawned the ship under the same guns.
+    if (runtime.overlay !== "defeat") {
+      this.integrate(dt);
+      this.updatePatrols(dt);
+      this.updateShots(dt);
+      this.updatePickups();
+    }
     this.updateFog(time);
     this.updateDockPrompt();
     this.renderHud(delta);

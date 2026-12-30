@@ -136,6 +136,34 @@ test.describe("open sea navigation and combat", () => {
     await auditScreen(page, errors, "sea-combat");
   });
 
+  test("a patrol shipwreck holds the sea still and SAIL AGAIN respawns at the safe dock", async ({ page }) => {
+    const errors = collectErrors(page);
+    await startVoyage(page);
+    await page.evaluate(() => window.__galewake?.setHeat(3));
+    for (let i = 0; i < 60 && (await debug(page)).overlay !== "defeat"; i += 1) {
+      await page.evaluate(() => window.__galewake?.placeNearPatrol());
+      await page.waitForTimeout(400);
+    }
+    const wrecked = await debug(page);
+    expect(wrecked.overlay).toBe("defeat");
+    // Nothing fires behind the panel, so the wreck is not salvaged (and charged) again.
+    await page.waitForTimeout(1500);
+    const waited = await debug(page);
+    expect(waited.overlay).toBe("defeat");
+    expect(waited.gold).toBe(wrecked.gold);
+    expect(waited.hp).toBe(wrecked.hp);
+
+    await tapGame(page, 640, 436);
+    await waitForOverlay(page, "none");
+    await nextFrame(page);
+    await nextFrame(page);
+    const sailed = await debug(page);
+    // Lantern Quay, the only claimed dock on a new voyage, is at (1180, 4920).
+    expect(Math.hypot(sailed.ship.x - 1180, sailed.ship.y - 4920)).toBeLessThan(2);
+    expect(sailed.invulnerable).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
   test("sailing up to an island shows DOCK and tapping it enters the island", async ({ page }) => {
     const errors = collectErrors(page);
     await startVoyage(page);

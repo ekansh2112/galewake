@@ -279,6 +279,9 @@ export class OverlayLayer {
       );
       this.button(470, 400, 340, 72, "SAIL AGAIN", () => {
         runtime.overlay = "none";
+        // A moment of safety to sail clear, as RETRY gives on islands. (The sea advances
+        // the session clock twice per frame, so this is about 1.5 s.)
+        runtime.requireSession().grantInvulnerability(3000);
         runtime.debugActions.setSail?.();
       }, "gold");
       return;
