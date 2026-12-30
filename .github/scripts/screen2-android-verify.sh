@@ -544,40 +544,43 @@ if [ "$held_moved" -ne 1 ]; then
 fi
 
 talked=0
-for attempt in $(seq 1 18); do
-  adb exec-out screencap -p > /tmp/screen2-seek-npc.png
-  GOLD="$(dock_button_pixels /tmp/screen2-seek-npc.png)"
-  echo "npc seek ${attempt}: interact button pixels ${GOLD}"
-  if [ "$GOLD" -ge 80 ]; then
+# Steer by the captain's world position (read from the game), not by screen pixels:
+# the camera follows the captain, so screen x says nothing about where the NPC is.
+for attempt in $(seq 1 30); do
+  POSE="$(cdp_eval 'JSON.stringify({x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? "", overlay: window.__galewake?.overlay ?? ""})' 2>/dev/null || echo '{}')"
+  echo "npc seek ${attempt}: pose=${POSE}"
+  read -r TARGET DX DY <<<"$(python3 - "$POSE" <<'PY'
+import json, math, sys
+pose = json.loads(sys.argv[1] or "{}")
+target = (pose.get("target") or "").replace(" ", "_") or "-"
+# Lantern Quay's Dockmother Sera stands at (560, 404); talk range is 70.
+x, y = pose.get("x"), pose.get("y")
+if x is None or y is None:
+    print(target, 0, 0)
+    raise SystemExit(0)
+dx, dy = 560 - x, 404 - y
+dist = math.hypot(dx, dy) or 1.0
+reach = 36 if dist > 200 else 20
+print(target, int(round(dx / dist * reach)), int(round(dy / dist * reach)))
+PY
+)"
+  if [[ "$TARGET" == TALK:* ]]; then
     adb shell input tap "$INTERACT_X" "$INTERACT_Y"
     sleep 0.8
     adb exec-out screencap -p > "$OUT_DIR/screen2-android-npc-dialogue.png"
     NAVY="$(dialogue_navy_pixels "$OUT_DIR/screen2-android-npc-dialogue.png")"
-    echo "dialogue navy pixels: ${NAVY}"
-    if [ "$NAVY" -ge 800 ]; then
+    OVERLAY="$(cdp_eval 'String(window.__galewake?.overlay ?? "")' 2>/dev/null || echo "")"
+    echo "dialogue overlay=${OVERLAY} navy pixels: ${NAVY}"
+    if [ "$OVERLAY" = "dialogue" ]; then
       talked=1
       break
     fi
+    continue
   fi
-  CAP_X="$(captain_centroid /tmp/screen2-seek-npc.png | awk '{print $1}')"
-  echo "npc seek captain x ${CAP_X}"
-  if python3 - "$CAP_X" "$CANVAS_LEFT" "$CANVAS_RIGHT" <<'PY'
-import sys
-cap, left, right = map(float, sys.argv[1:])
-game_x = (cap - left) * 1280.0 / (right - left + 1.0)
-raise SystemExit(0 if game_x > 640 else 1)
-PY
-  then
-    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-    adb shell input motionevent MOVE "$((JOY_X - 36))" "$((JOY_Y - 8))"
-    sleep 0.09
-    adb shell input motionevent UP "$((JOY_X - 36))" "$((JOY_Y - 8))"
-  else
-    adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
-    adb shell input motionevent MOVE "$((JOY_X + 36))" "$((JOY_Y - 10))"
-    sleep 0.09
-    adb shell input motionevent UP "$((JOY_X + 36))" "$((JOY_Y - 10))"
-  fi
+  adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
+  adb shell input motionevent MOVE "$((JOY_X + DX))" "$((JOY_Y + DY))"
+  sleep 0.2
+  adb shell input motionevent UP "$((JOY_X + DX))" "$((JOY_Y + DY))"
   sleep 0.25
 done
 if [ "$talked" -ne 1 ]; then

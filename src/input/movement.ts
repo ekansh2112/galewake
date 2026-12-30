@@ -8,8 +8,8 @@ import {
   turnToward,
 } from "./stickMath";
 
-/** Cap a hitch so a stalled frame cannot teleport the player, while 30 fps (~33 ms) still counts in full. */
-export const MAX_FRAME_DT_MS = 50;
+/** Cap a hitch so a stalled frame cannot teleport the player, while 10 fps (100 ms) still counts in full. */
+export const MAX_FRAME_DT_MS = 100;
 export const VIEW_WIDTH = 1280;
 
 export const MARINE_PATROL_SPEED = 109;

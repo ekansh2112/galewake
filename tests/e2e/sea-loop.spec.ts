@@ -5,6 +5,7 @@ import {
   collectErrors,
   debug,
   dragJoystick,
+  nextFrame,
   releasePointer,
   shot,
   startVoyage,
@@ -115,7 +116,8 @@ test.describe("open sea navigation and combat", () => {
     for (let heat = afterFight.heat; heat < 3; heat += 1) {
       await page.evaluate(() => window.__galewake?.placeForBroadside());
       await page.evaluate(() => window.__galewake?.defeatNearestPatrol());
-      await page.waitForTimeout(80);
+      // The kill is resolved on the next update; a fixed wait can miss it at low fps.
+      await nextFrame(page);
     }
     const maxHeat = await debug(page);
     expect(maxHeat.heat).toBe(3);

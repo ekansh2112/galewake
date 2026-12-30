@@ -79,13 +79,6 @@ cdp_eval() {
   node "$ROOT/.github/scripts/screen3-cdp.mjs" eval "$1"
 }
 
-now_ms() {
-  python3 - <<'PY'
-import time
-print(int(time.time() * 1000))
-PY
-}
-
 detect_canvas() {
   python3 - "$1" <<'PY'
 import sys
@@ -318,29 +311,29 @@ RECORD_PID=$!
 sleep 1
 
 read_pose() {
-  cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", ship: window.__GALEWAKE_DEBUG__?.ship ?? null, player: window.__GALEWAKE_DEBUG__?.player ?? null, echo: window.__GALEWAKE_DEBUG__?.echoSockets ?? null, texts: window.__GALEWAKE_DEBUG__?.texts ?? [], scrollX: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollX ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollX ?? null, scrollY: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollY ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollY ?? null})'
+  cdp_eval 'JSON.stringify({t: performance.now(), fps: window.__galewakeGame?.loop?.actualFps ?? null, scene: window.__galewake?.scene ?? "", ship: window.__GALEWAKE_DEBUG__?.ship ?? null, player: window.__GALEWAKE_DEBUG__?.player ?? null, echo: window.__GALEWAKE_DEBUG__?.echoSockets ?? null, texts: window.__GALEWAKE_DEBUG__?.texts ?? [], scrollX: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollX ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollX ?? null, scrollY: window.__galewakeGame?.scene?.getScene?.("sea")?.cameras?.main?.scrollY ?? window.__galewakeGame?.scene?.getScene?.("island")?.cameras?.main?.scrollY ?? null})'
 }
 
-SAIL_BEFORE="$(read_pose)"
-echo "sail before ${SAIL_BEFORE}"
-SAIL_T0="$(now_ms)"
+# Hold the stick, let the ship reach speed, then time both poses with the WebView's own
+# clock. Host-side timers also counted adb latency, which is not the player's experience.
 adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
 adb shell input motionevent MOVE "$((JOY_X + 56))" "$JOY_Y"
-sleep 3.2
-adb shell input motionevent UP "$((JOY_X + 56))" "$JOY_Y"
-SAIL_T1="$(now_ms)"
-sleep 0.2
+sleep 0.6
+SAIL_BEFORE="$(read_pose)"
+echo "sail before ${SAIL_BEFORE}"
+sleep 3.0
 SAIL_AFTER="$(read_pose)"
 echo "sail after ${SAIL_AFTER}"
+adb shell input motionevent UP "$((JOY_X + 56))" "$JOY_Y"
 adb exec-out screencap -p > "$OUT_DIR/speed-check-sea-sail.png"
 
-python3 - "$SAIL_BEFORE" "$SAIL_AFTER" "$SAIL_T0" "$SAIL_T1" "$DEVICE_SCALE" "$LOG" <<'PY'
+python3 - "$SAIL_BEFORE" "$SAIL_AFTER" "$DEVICE_SCALE" "$LOG" <<'PY'
 import json, sys
 before = json.loads(sys.argv[1])
 after = json.loads(sys.argv[2])
-dt = max(0.001, (int(sys.argv[4]) - int(sys.argv[3])) / 1000.0)
-scale = float(sys.argv[5])
-log_path = sys.argv[6]
+dt = max(0.001, (after["t"] - before["t"]) / 1000.0)
+scale = float(sys.argv[3])
+log_path = sys.argv[4]
 dx = after["ship"]["x"] - before["ship"]["x"]
 dy = after["ship"]["y"] - before["ship"]["y"]
 dist = (dx * dx + dy * dy) ** 0.5
@@ -353,12 +346,14 @@ if before.get("scrollX") is not None and after.get("scrollX") is not None:
     scroll = ((sdx * sdx + sdy * sdy) ** 0.5) / dt
 line = (
     f"ship full-stick: {dist:.1f} game px in {dt:.2f}s = {game_speed:.1f} game px/s, "
-    f"{device_speed:.1f} on-screen px/s, camera scroll {scroll:.1f} game px/s"
+    f"{device_speed:.1f} on-screen px/s, camera scroll {scroll:.1f} game px/s, "
+    f"{after.get('fps') or 0:.1f} fps"
 )
 print(line)
 with open(log_path, "a", encoding="utf8") as fh:
     fh.write(line + "\n")
-if game_speed < 180:
+# SEA_MAX_SPEED is 360; three quarters of it in real time means no slow motion.
+if game_speed < 270:
     raise SystemExit("ship speed is still too slow")
 PY
 
@@ -414,25 +409,23 @@ adb exec-out screencap -p > "$OUT_DIR/speed-check-locked-echo.png"
 
 cdp_eval 'window.__galewake?.placeAt(260, 468)' >/dev/null
 sleep 0.25
-WALK_BEFORE="$(read_pose)"
-echo "walk before ${WALK_BEFORE}"
-WALK_T0="$(now_ms)"
 adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
 adb shell input motionevent MOVE "$((JOY_X + 56))" "$JOY_Y"
-sleep 2.6
-adb shell input motionevent UP "$((JOY_X + 56))" "$JOY_Y"
-WALK_T1="$(now_ms)"
-sleep 0.15
+sleep 0.3
+WALK_BEFORE="$(read_pose)"
+echo "walk before ${WALK_BEFORE}"
+sleep 1.6
 WALK_AFTER="$(read_pose)"
 echo "walk after ${WALK_AFTER}"
+adb shell input motionevent UP "$((JOY_X + 56))" "$JOY_Y"
 adb exec-out screencap -p > "$OUT_DIR/speed-check-quay-walk.png"
 
-python3 - "$WALK_BEFORE" "$WALK_AFTER" "$WALK_T0" "$WALK_T1" "$DEVICE_SCALE" "$LOG" <<'PY'
+python3 - "$WALK_BEFORE" "$WALK_AFTER" "$DEVICE_SCALE" "$LOG" <<'PY'
 import json, sys
 before = json.loads(sys.argv[1])
 after = json.loads(sys.argv[2])
-dt = max(0.001, (int(sys.argv[4]) - int(sys.argv[3])) / 1000.0)
-scale = float(sys.argv[5])
+dt = max(0.001, (after["t"] - before["t"]) / 1000.0)
+scale = float(sys.argv[3])
 dx = after["player"]["x"] - before["player"]["x"]
 dy = after["player"]["y"] - before["player"]["y"]
 dist = (dx * dx + dy * dy) ** 0.5
@@ -440,12 +433,13 @@ game_speed = dist / dt
 device_speed = game_speed * scale
 line = (
     f"captain full-stick: {dist:.1f} game px in {dt:.2f}s = {game_speed:.1f} game px/s, "
-    f"{device_speed:.1f} on-screen px/s"
+    f"{device_speed:.1f} on-screen px/s, {after.get('fps') or 0:.1f} fps"
 )
 print(line)
-with open(sys.argv[6], "a", encoding="utf8") as fh:
+with open(sys.argv[4], "a", encoding="utf8") as fh:
     fh.write(line + "\n")
-if game_speed < 280:
+# FOOT_WALK_SPEED is 470; three quarters of it in real time means no slow motion.
+if game_speed < 352:
     raise SystemExit("captain walk speed is still too slow")
 PY
 

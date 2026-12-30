@@ -6,6 +6,8 @@ set -euo pipefail
 OUT_DIR="${1:-android-ui-artifacts}"
 LAUNCHES="${COLD_LAUNCHES:-24}"
 WAIT_SECONDS="${COLD_LAUNCH_WAIT_SECONDS:-25}"
+# After a blank, keep watching this long to tell a slow start from a stuck one.
+LATE_SECONDS="${COLD_LAUNCH_LATE_SECONDS:-90}"
 LABEL="${COLD_LAUNCH_LABEL:-before-fix}"
 PKG="tech.projectbase.galewake"
 ACTIVITY="${PKG}/.MainActivity"
@@ -53,6 +55,16 @@ else:
 PY
 }
 
+# One line per blank launch in the job log, so a run can be judged without the artifact.
+explain_blank() {
+  local i="$1" start_out="$2"
+  local windows pid
+  windows="$(adb shell dumpsys window windows 2>/dev/null | tr -d '\r' | grep -E 'Window #[0-9]+ Window\{' | grep -E 'galewake|Splash' | sed -E 's/.*Window\{[0-9a-f]+ u0 //; s/\}.*//' | tr '\n' ';' || true)"
+  pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)"
+  echo "cold launch ${i} detail: pid=${pid:-none} windows=[${windows}] am_start=[$(tr -d '\r' < "$start_out" | grep -E 'LaunchState|TotalTime|WaitTime|Status' | tr '\n' ' ')]" | tee -a "$summary"
+  adb logcat -d -v brief 2>/dev/null | tr -d '\r' | grep -E 'chromium|cr_|WebView|Davey|Skipped [0-9]+ frames|RenderProcessGone|FATAL|ANR|Displayed tech.projectbase' | tail -n 12 | sed "s/^/cold launch ${i} log: /" | tee -a "$summary" || true
+}
+
 dump_boot_logs() {
   local dest="$1"
   {
@@ -76,7 +88,11 @@ for i in $(seq 1 "$LAUNCHES"); do
   adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
   timeout 60 adb shell pm clear "$PKG" >/dev/null || true
   adb logcat -c >/dev/null 2>&1 || true
-  timeout 25 adb shell am start -n "$ACTIVITY" >/dev/null || echo "cold launch ${i}: am start did not return"
+  start_out="$PROBE_DIR/launch-$(printf '%02d' "$i")-am-start.txt"
+  launch_at=$SECONDS
+  # -W reports when the activity drew its first frame; run it beside the screenshots.
+  ( timeout $((WAIT_SECONDS + LATE_SECONDS)) adb shell am start -W -n "$ACTIVITY" > "$start_out" 2>&1 || echo "am start -W did not return" >> "$start_out" ) &
+  start_pid=$!
 
   state="missing"
   saw_paint=0
@@ -103,17 +119,33 @@ for i in $(seq 1 "$LAUNCHES"); do
       blank=$((blank + 1))
       echo "cold launch ${i}: painted, then blank (${state})" | tee -a "$summary"
       cp "$shot" "$PROBE_DIR/launch-$(printf '%02d' "$i")-blank.png" || true
+      explain_blank "$i" "$start_out"
       dump_boot_logs "$PROBE_DIR/launch-$(printf '%02d' "$i")-logcat.txt"
+      wait "$start_pid" 2>/dev/null || true
       continue
     fi
     painted=$((painted + 1))
-    echo "cold launch ${i}: painted" | tee -a "$summary"
+    wait "$start_pid" 2>/dev/null || true
+    echo "cold launch ${i}: painted after $((SECONDS - launch_at))s; am_start=[$(tr -d '\r' < "$start_out" | grep -E 'TotalTime' | tr '\n' ' ')]" | tee -a "$summary"
     continue
   fi
 
   blank=$((blank + 1))
   echo "cold launch ${i}: blank window (${state})" | tee -a "$summary"
+  explain_blank "$i" "$start_out"
   dump_boot_logs "$PROBE_DIR/launch-$(printf '%02d' "$i")-logcat.txt"
+  late="never within $((WAIT_SECONDS + LATE_SECONDS))s"
+  late_deadline=$((launch_at + WAIT_SECONDS + LATE_SECONDS))
+  while [ "$SECONDS" -lt "$late_deadline" ]; do
+    sleep 3
+    timeout 20 adb exec-out screencap -p > "$shot.late.png" || true
+    if [ -s "$shot.late.png" ] && [ "$(classify_frame "$shot.late.png")" = "painted" ]; then
+      late="painted after $((SECONDS - launch_at))s"
+      break
+    fi
+  done
+  wait "$start_pid" 2>/dev/null || true
+  echo "cold launch ${i} outcome: ${late}; am_start=[$(tr -d '\r' < "$start_out" | grep -E 'TotalTime|WaitTime' | tr '\n' ' ')]" | tee -a "$summary"
 done
 
 adb shell am force-stop "$PKG" >/dev/null 2>&1 || true

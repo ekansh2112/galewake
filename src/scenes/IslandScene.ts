@@ -392,9 +392,12 @@ export class IslandScene extends Phaser.Scene {
   private walk(axisX: number, axisY: number, dt: number): void {
     const layout = getIslandLayout(this.islandId);
     const speed = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * (dt / 1000);
-    const nx = this.player.x + axisX * speed;
-    const ny = this.player.y + axisY * speed;
-    const next = slideMove(layout, this.player.x, this.player.y, nx, ny, 16);
+    // Split long low-fps steps so a dash cannot skip through a tree collider.
+    const steps = Math.max(1, Math.ceil(speed / 24));
+    let next = { x: this.player.x, y: this.player.y };
+    for (let i = 0; i < steps; i += 1) {
+      next = slideMove(layout, next.x, next.y, next.x + (axisX * speed) / steps, next.y + (axisY * speed) / steps, 16);
+    }
     this.player.setPosition(next.x, next.y);
     const moving = axisX !== 0 || axisY !== 0;
     if (moving) {
