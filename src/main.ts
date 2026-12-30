@@ -7,8 +7,15 @@ import { BossScene } from "./scenes/BossScene";
 import { runtime } from "./game/runtime";
 import { installA11yBridge } from "./ui/a11yBridge";
 
+// Canvas text only uses a web font once it has loaded, so wait for the menu font (at most 2 s).
+async function loadFonts(): Promise<void> {
+  const timeout = new Promise<void>((resolve) => setTimeout(resolve, 2000));
+  const load = document.fonts.load(`700 32px "Pixelify Sans"`).then(() => undefined, () => undefined);
+  await Promise.race([load, timeout]);
+}
+
 async function boot(): Promise<void> {
-  await runtime.boot();
+  await Promise.all([runtime.boot(), loadFonts()]);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: "game-root",

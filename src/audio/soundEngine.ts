@@ -13,6 +13,7 @@ export type SfxId =
   | "chest"
   | "bottle"
   | "click"
+  | "pop"
   | "victory"
   | "dash";
 
@@ -190,6 +191,10 @@ export class SoundEngine {
         break;
       case "click":
         this.tone(now, 330, 0.06, "sine", 0.08);
+        break;
+      case "pop":
+        this.tone(now, 660, 0.04, "sine", 0.07);
+        this.tone(now + 0.03, 990, 0.05, "tri", 0.05);
         break;
       case "victory":
         this.tone(now, 392, 0.16, "sine", 0.14);

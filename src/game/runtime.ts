@@ -4,6 +4,7 @@ import { GameSession } from "../core/gameSession";
 import { createDefaultSaveStore } from "../core/saveStore";
 import { ECHO_ARTS } from "../core/echoArts";
 import { getIsland } from "../core/worldData";
+import { haptics } from "../ui/haptics";
 import { soundEngine } from "../audio/soundEngine";
 import { MOBILE_HOW_TO_PLAY } from "../ui/howToPlay";
 import type { JoystickVisual } from "../input/controls";
@@ -101,6 +102,7 @@ export interface GalewakeInspection {
   howToPlayText: string;
   musicMuted: boolean;
   sfxMuted: boolean;
+  hapticsMuted: boolean;
   boss?: { x: number; y: number };
   missingTextures: string[];
   fogRevealed: number;
@@ -161,6 +163,7 @@ class GameRuntime {
     | "howToPlayText"
     | "musicMuted"
     | "sfxMuted"
+    | "hapticsMuted"
     | "missingTextures"
   > = {
     player: { x: 0, y: 0 },
@@ -363,6 +366,7 @@ class GameRuntime {
       | "howToPlayText"
       | "musicMuted"
       | "sfxMuted"
+      | "hapticsMuted"
       | "missingTextures"
     >,
   ): void {
@@ -395,6 +399,7 @@ class GameRuntime {
       howToPlayText: MOBILE_HOW_TO_PLAY,
       musicMuted: soundEngine.musicMuted,
       sfxMuted: soundEngine.sfxMuted,
+      hapticsMuted: haptics.muted,
     };
   }
 }

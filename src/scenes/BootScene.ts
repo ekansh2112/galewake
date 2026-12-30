@@ -4,6 +4,7 @@ import { registerExtraPixelSprites } from "../v7/extraSprites";
 import { registerIslandSprites } from "../v7/islandSprites";
 import { registerSeaMistTextures } from "../ui/seaMist";
 import { runtime } from "../game/runtime";
+import { loadPartyAssets } from "../ui/partyKit";
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -11,6 +12,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
+    loadPartyAssets(this);
     this.load.spritesheet("tiny_town", "assets/pixel/tiny_town.png", {
       frameWidth: 16,
       frameHeight: 16,

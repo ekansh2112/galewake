@@ -1,15 +1,27 @@
 import Phaser from "phaser";
-import { PX_FONT, drawPixelButton, drawPixelPanel } from "../v7/pixelUi";
 import { OverlayLayer } from "../ui/overlays";
 import { runtime } from "../game/runtime";
 import { soundEngine } from "../audio/soundEngine";
+import { haptics } from "../ui/haptics";
+import {
+  PARTY_ATLAS,
+  PARTY_COLORS,
+  PARTY_PX,
+  burst,
+  goToScene,
+  partyButton,
+  partyPanel,
+  partyText,
+  popIn,
+  type PartyButtonOptions,
+} from "../ui/partyKit";
 
 export class TitleScene extends Phaser.Scene {
   private overlays!: OverlayLayer;
   private clouds: Phaser.GameObjects.Image[] = [];
   private sloop!: Phaser.GameObjects.Image;
-  private musicLabel!: Phaser.GameObjects.Text;
-  private sfxLabel!: Phaser.GameObjects.Text;
+  private hero!: Phaser.GameObjects.Sprite;
+  private buttons: Array<{ id: string; x: number; y: number; w: number; h: number }> = [];
 
   constructor() {
     super("title");
@@ -19,9 +31,13 @@ export class TitleScene extends Phaser.Scene {
     runtime.sceneKey = "title";
     runtime.overlay = "none";
     soundEngine.playMusic("title");
+    this.data.reset();
+    this.clouds = [];
     this.cameras.main.setBackgroundColor("#105875");
+    this.cameras.main.fadeIn(160, 27, 16, 53);
     this.drawOcean();
     this.drawLandmarks();
+    this.drawHero();
     this.drawMenu();
     this.overlays = new OverlayLayer(this);
     this.bindDebug();
@@ -32,7 +48,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
-    this.sloop.y = 430 + Math.sin(time / 420) * 6;
+    this.sloop.y = 560 + Math.sin(time / 420) * 6;
     this.sloop.rotation = Math.sin(time / 700) * 0.04;
     const dtSec = Math.max(0, delta) / 1000;
     for (const cloud of this.clouds) {
@@ -56,7 +72,7 @@ export class TitleScene extends Phaser.Scene {
       dashReady: true,
       patrolCount: 0,
       patrolHp: 0,
-      ui: [],
+      ui: this.buttons,
       swingActive: false,
       lastDamage: 0,
       lootPopup: null,
@@ -104,138 +120,142 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private drawLandmarks(): void {
-    this.add.image(1088, 168, "px_volcano_island").setScale(2.4).setDepth(10);
-    this.add.image(1020, 198, "px_palm_tree").setScale(1.8).setDepth(11);
-    this.add.image(1148, 196, "px_palm_tree").setScale(1.8).setDepth(11);
+    this.add.image(1120, 300, "px_volcano_island").setScale(2.4).setDepth(10);
+    this.add.image(1050, 330, "px_palm_tree").setScale(1.8).setDepth(11);
+    this.add.image(1182, 326, "px_palm_tree").setScale(1.8).setDepth(11);
+    this.sloop = this.add.image(1010, 560, "px_player_sloop").setScale(2.4).setDepth(16);
+
+    // Sandbar the captain stands on.
     const islet = this.add.graphics().setDepth(12);
     islet.fillStyle(0x52d6d0, 0.42);
-    islet.fillEllipse(250, 520, 150, 80);
+    islet.fillEllipse(205, 600, 320, 116);
     islet.fillStyle(0xe8c982, 1);
-    islet.fillEllipse(250, 520, 100, 50);
+    islet.fillEllipse(205, 600, 250, 78);
     islet.fillStyle(0x4ea352, 1);
-    islet.fillEllipse(246, 516, 64, 30);
-    this.add.image(230, 490, "px_palm_tree").setScale(2.1).setDepth(13);
-    this.add.image(270, 486, "px_lighthouse_small").setScale(1.7).setDepth(14);
-    this.sloop = this.add.image(300, 560, "px_player_sloop").setScale(2.2).setDepth(16);
+    islet.fillEllipse(200, 592, 170, 42);
+    this.add.image(92, 540, "px_palm_tree").setScale(2.4).setDepth(13);
+    this.add.image(318, 548, "px_lighthouse_small").setScale(1.8).setDepth(13);
+  }
+
+  private drawHero(): void {
+    if (!this.anims.exists("hero_idle")) {
+      this.anims.create({
+        key: "hero_idle",
+        frames: [0, 1, 2, 1, 0, 0, 1, 2, 1, 0, 3, 0].map((i) => ({ key: PARTY_ATLAS, frame: `hero_${i}` })),
+        frameRate: 6,
+        repeat: -1,
+      });
+    }
+    this.add.image(205, 596, PARTY_ATLAS, "shadow_oval").setScale(PARTY_PX + 1).setDepth(14);
+    this.hero = this.add.sprite(205, 600, PARTY_ATLAS, "hero_0").setOrigin(0.5, 1).setScale(5).setDepth(15);
+    this.hero.play("hero_idle");
+    // Breathing squash-and-stretch on top of the frame animation.
+    this.tweens.add({
+      targets: this.hero,
+      scaleX: 5.15,
+      scaleY: 4.85,
+      duration: 520,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+      delay: 600,
+    });
+    popIn(this, this.hero, 120);
   }
 
   private drawMenu(): void {
-    drawPixelPanel(this, 340, 36, 600, 92, 40, { border: 0xf2c962 });
-    this.add
-      .text(640, 68, "GALEWAKE", {
-        fontFamily: PX_FONT,
-        fontSize: "46px",
-        fontStyle: "bold",
-        color: "#fae18c",
-      })
-      .setOrigin(0.5)
-      .setDepth(42);
-    this.add
-      .text(640, 104, "THE SHATTERED WAKE  ·  OFFLINE 2D SEA RPG", {
-        fontFamily: PX_FONT,
-        fontSize: "16px",
-        fontStyle: "bold",
-        color: "#8ef7ff",
-      })
-      .setOrigin(0.5)
-      .setDepth(42);
+    const logo = partyText(this, 640, 72, "GALEWAKE", 84, PARTY_COLORS.yellow).setDepth(42);
+    popIn(this, logo, 0);
+    this.tweens.add({ targets: logo, angle: { from: -1.5, to: 1.5 }, duration: 1600, yoyo: true, repeat: -1, ease: "Sine.easeInOut", delay: 640 });
+    this.time.delayedCall(260, () => burst(this, 640, 80, 18));
 
-    drawPixelPanel(this, 390, 168, 500, 360, 40);
+    const ribbon = this.add.container(640, 136).setDepth(41);
+    ribbon.add(this.add.nineslice(0, 0, PARTY_ATLAS, "ribbon", 120, 12, 6, 6, 5, 5).setScale(PARTY_PX));
+    ribbon.add(partyText(this, 0, -3, "THE SHATTERED WAKE", 22));
+    popIn(this, ribbon, 80);
+
     const summary = runtime.continueSummary;
+    const panelBottom = summary ? 446 : 376;
+    partyPanel(this, 396, 170, 488, panelBottom - 170).setDepth(30);
+
+    // Button centres match the earlier layout, so taps, Maestro flows and the a11y anchor stay put.
+    this.buttons = [];
     if (summary) {
-      drawPixelButton(this, 430, 196, 420, 70, "CONTINUE VOYAGE", 42, {
-        variant: "gold",
-        fontSize: "22px",
-        sublabel: `${summary.claimedIslandCount}/6 Islands Claimed · ${summary.gold}g · Heat ${summary.heat}/3`,
-      });
-      this.add.zone(640, 231, 420, 70).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
-        void this.continueVoyage();
+      this.addMenuButton("continue", 231, 76, {
+        color: "orange",
+        label: "CONTINUE VOYAGE",
+        labelSize: 26,
+        sublabel: `${summary.claimedIslandCount}/6 Islands · ${summary.gold}g · Heat ${summary.heat}/3`,
+        delayMs: 110,
+        onPress: () => void this.continueVoyage(),
       });
     }
+    this.addMenuButton("new-voyage", summary ? 315 : 245, 70, {
+      color: "green",
+      label: "NEW VOYAGE",
+      labelSize: 30,
+      delayMs: 110,
+      onPress: () => this.newVoyage(),
+    });
+    this.addMenuButton("how-to-play", summary ? 393 : 323, 62, {
+      color: "blue",
+      label: "HOW TO PLAY",
+      labelSize: 26,
+      delayMs: 90,
+      onPress: () => {
+        runtime.overlay = "howto";
+        this.overlays.refresh();
+      },
+    });
 
-    const newY = summary ? 280 : 210;
-    drawPixelButton(this, 430, newY, 420, 70, "NEW VOYAGE", 42, {
-      variant: "teal",
-      fontSize: "22px",
-      sublabel: "Start fresh on an uncharted archipelago",
-    });
-    this.add.zone(640, newY + 35, 420, 70).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
-      this.newVoyage();
-    });
+    partyText(this, 640, 694, "AUTOSAVE READY  ·  100% SOLO OFFLINE", 16, PARTY_COLORS.cream).setDepth(42);
 
-    const howY = summary ? 364 : 294;
-    drawPixelButton(this, 430, howY, 420, 58, "HOW TO PLAY", 42, { variant: "slate", fontSize: "22px" });
-    this.add.zone(640, howY + 29, 420, 58).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
-      runtime.overlay = "howto";
-      this.overlays.refresh();
-    });
+    this.addToggle("music", 1012, "icon_music", "MUSIC", () => soundEngine.musicMuted, () => soundEngine.toggleMusic());
+    this.addToggle("sfx", 1100, "icon_sound", "SOUND", () => soundEngine.sfxMuted, () => soundEngine.toggleSfx());
+    this.addToggle("vibration", 1188, "icon_vibrate", "VIBRATE", () => haptics.muted, () => haptics.toggle());
+  }
 
-    this.add
-      .text(640, 470, "AUTOSAVE READY  ·  LOCAL DEVICE STORAGE", {
-        fontFamily: PX_FONT,
-        fontSize: "16px",
-        color: "#f8fafc",
-      })
-      .setOrigin(0.5)
-      .setDepth(42);
-    this.add
-      .text(640, 496, "v1.0 ANDROID BUILD  ·  100% SOLO OFFLINE", {
-        fontFamily: PX_FONT,
-        fontSize: "16px",
-        color: "#dce8f5",
-      })
-      .setOrigin(0.5)
-      .setDepth(42);
+  private addMenuButton(id: string, cy: number, h: number, opts: PartyButtonOptions): void {
+    const button = partyButton(this, 640, cy, 420, h, opts);
+    button.container.setDepth(40);
+    popIn(this, button.container, 140 + this.buttons.length * 70);
+    this.buttons.push({ id, ...button.rect });
+  }
 
-    drawPixelButton(this, 1028, 28, 112, 48, "MUSIC", 42, { variant: "slate", fontSize: "18px" });
-    drawPixelButton(this, 1150, 28, 112, 48, "SFX", 42, { variant: "slate", fontSize: "18px" });
-    this.musicLabel = this.add
-      .text(1084, 88, soundEngine.musicMuted ? "MUSIC OFF" : "MUSIC ON", {
-        fontFamily: PX_FONT,
-        fontSize: "16px",
-        fontStyle: "bold",
-        color: "#f8fafc",
-      })
-      .setOrigin(0.5)
-      .setDepth(43);
-    this.sfxLabel = this.add
-      .text(1206, 88, soundEngine.sfxMuted ? "SFX OFF" : "SFX ON", {
-        fontFamily: PX_FONT,
-        fontSize: "16px",
-        fontStyle: "bold",
-        color: "#f8fafc",
-      })
-      .setOrigin(0.5)
-      .setDepth(43);
-    this.add.zone(1084, 52, 112, 48).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
-      soundEngine.unlock();
-      soundEngine.toggleMusic();
-      this.musicLabel.setText(soundEngine.musicMuted ? "MUSIC OFF" : "MUSIC ON");
+  private addToggle(id: string, cx: number, icon: string, label: string, isOff: () => boolean, toggle: () => void): void {
+    const off = this.add.image(0, -6, PARTY_ATLAS, "icon_off").setScale(PARTY_PX);
+    const button = partyButton(this, cx, 52, 76, 68, {
+      color: isOff() ? "gray" : "purple",
+      icon,
+      onPress: () => {
+        soundEngine.unlock();
+        toggle();
+        button.setColor(isOff() ? "gray" : "purple");
+        off.setVisible(isOff());
+      },
     });
-    this.add.zone(1206, 52, 112, 48).setInteractive({ useHandCursor: true }).on("pointerdown", () => {
-      soundEngine.unlock();
-      soundEngine.toggleSfx();
-      this.sfxLabel.setText(soundEngine.sfxMuted ? "SFX OFF" : "SFX ON");
-    });
+    button.container.add(off).setDepth(40);
+    off.setVisible(isOff());
+    partyText(this, cx, 104, label, 16).setDepth(42);
+    popIn(this, button.container, 300 + this.buttons.length * 40);
+    this.buttons.push({ id, ...button.rect });
   }
 
   private newVoyage(): void {
     soundEngine.unlock();
-    soundEngine.sfx("click");
     runtime.startNewVoyage();
-    this.scene.start("sea");
+    goToScene(this, "sea");
   }
 
   private async continueVoyage(): Promise<void> {
     soundEngine.unlock();
-    soundEngine.sfx("click");
     await runtime.continueExisting();
     const snap = runtime.requireSession().snapshot;
     if (snap.player.dockedIslandId) {
       runtime.pendingIsland = snap.player.dockedIslandId;
-      this.scene.start("island");
+      goToScene(this, "island");
     } else {
-      this.scene.start("sea");
+      goToScene(this, "sea");
     }
   }
 
