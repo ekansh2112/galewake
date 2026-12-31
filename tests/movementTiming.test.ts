@@ -5,6 +5,8 @@ import {
   frameDeltaMs,
   simulateShipDistance,
   simulateWalkDistance,
+  stepFootVelocity,
+  SEA_PATROL_CHASE_SPEED,
 } from "../src/input/movement";
 
 function relativeGap(values: number[]): number {
@@ -20,10 +22,24 @@ describe("movement timing", () => {
   });
 
   it("crosses a screen width in the requested real-world windows", () => {
-    expect(VIEW_WIDTH / FOOT_WALK_SPEED).toBeGreaterThanOrEqual(2.5);
-    expect(VIEW_WIDTH / FOOT_WALK_SPEED).toBeLessThanOrEqual(3);
-    expect(VIEW_WIDTH / SEA_MAX_SPEED).toBeGreaterThanOrEqual(3);
-    expect(VIEW_WIDTH / SEA_MAX_SPEED).toBeLessThanOrEqual(4);
+    // Dec 31 2026: the owner asked for slower movement on bigger maps.
+    expect(VIEW_WIDTH / FOOT_WALK_SPEED).toBeGreaterThanOrEqual(4);
+    expect(VIEW_WIDTH / FOOT_WALK_SPEED).toBeLessThanOrEqual(4.5);
+    expect(VIEW_WIDTH / SEA_MAX_SPEED).toBeGreaterThanOrEqual(4.2);
+    expect(VIEW_WIDTH / SEA_MAX_SPEED).toBeLessThanOrEqual(5);
+  });
+
+  it("eases foot speed in over about 90 ms instead of starting at full speed", () => {
+    let v = { vx: 0, vy: 0 };
+    v = stepFootVelocity(v.vx, v.vy, FOOT_WALK_SPEED, 0, 16);
+    expect(v.vx).toBeGreaterThan(0);
+    expect(v.vx).toBeLessThan(FOOT_WALK_SPEED * 0.5);
+    for (let t = 16; t < 96; t += 16) v = stepFootVelocity(v.vx, v.vy, FOOT_WALK_SPEED, 0, 16);
+    expect(v.vx).toBeGreaterThan(FOOT_WALK_SPEED * 0.88);
+  });
+
+  it("keeps sea patrols slower than the base ship so a chase can be escaped", () => {
+    expect(SEA_PATROL_CHASE_SPEED).toBeLessThan(SEA_MAX_SPEED);
   });
 
   it("counts frames down to 10 fps in full and only caps longer hitches", () => {

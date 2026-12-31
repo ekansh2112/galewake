@@ -1,4 +1,5 @@
 import {
+  FOOT_ACCEL,
   FOOT_WALK_SPEED,
   SEA_ACCEL,
   SEA_DRAG,
@@ -12,7 +13,7 @@ import {
 export const MAX_FRAME_DT_MS = 100;
 export const VIEW_WIDTH = 1280;
 
-export const MARINE_PATROL_SPEED = 109;
+export const MARINE_PATROL_SPEED = 80;
 export {
   MARINE_CHASE_RATIO,
   MARINE_WINDUP_MS,
@@ -22,15 +23,16 @@ export {
   marineNoticeRange,
   marineShouldNotice,
 } from "./marineAi";
-export const MINION_SPEED = 238;
-export const SEA_PATROL_CHASE_SPEED = 300;
-export const SEA_PATROL_CRUISE_SPEED = 131;
+export const MINION_SPEED = 150;
+/** Below the base ship speed, so a full-sail ship can outrun a chase. */
+export const SEA_PATROL_CHASE_SPEED = 230;
+export const SEA_PATROL_CRUISE_SPEED = 100;
 export const SEA_PATROL_TURN_RATE = 0.625;
 export const WAKE_FADE_PER_SEC = 1.25;
 export const PLAYER_SHOT_SPEED = 562.5;
 export const ENEMY_SHOT_SPEED = 437.5;
-export const SEA_DASH_IMPULSE = 270;
-export const SEA_TEMPEST_IMPULSE = 330;
+export const SEA_DASH_IMPULSE = 210;
+export const SEA_TEMPEST_IMPULSE = 260;
 export const BOSS_SPEED_PER_LEGACY_UNIT = (1000 / 16) * (FOOT_WALK_SPEED / 148);
 
 export interface ShipKinematics {
@@ -53,10 +55,11 @@ export function applyShipSteer(
   dtMs: number,
   dashMul = 1,
   stealthMul = 1,
+  baseMaxSpeed = SEA_MAX_SPEED,
 ): Pick<ShipKinematics, "heading" | "vx" | "vy"> {
   const dtSec = frameDeltaMs(dtMs) / 1000;
   const mag = Math.hypot(axisX, axisY);
-  const maxSpeed = SEA_MAX_SPEED * dashMul * stealthMul;
+  const maxSpeed = baseMaxSpeed * dashMul * stealthMul;
   let heading = state.heading;
   let vx = state.vx;
   let vy = state.vy;
@@ -105,6 +108,21 @@ export function stepWalker(
   return {
     x: x + axisX * speed * dtSec,
     y: y + axisY * speed * dtSec,
+  };
+}
+
+/** Ease foot velocity toward the stick target (px/s) so starts and stops are not instant. */
+export function stepFootVelocity(
+  vx: number,
+  vy: number,
+  targetX: number,
+  targetY: number,
+  dtMs: number,
+): { vx: number; vy: number } {
+  const dtSec = frameDeltaMs(dtMs) / 1000;
+  return {
+    vx: expApproach(vx, targetX, FOOT_ACCEL, dtSec),
+    vy: expApproach(vy, targetY, FOOT_ACCEL, dtSec),
   };
 }
 

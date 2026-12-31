@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { BASE_IFRAMES_MS } from "../core/combatMath";
 import { ISLANDS, allRumors, distance, dockableIslandAt, getIsland } from "../core/worldData";
 import type { EchoArtId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
@@ -62,6 +63,8 @@ interface Pickup {
   rumorId?: string;
   gold?: number;
 }
+
+const HULL_IFRAMES_PER_LEVEL_MS = 150;
 
 export class SeaScene extends Phaser.Scene {
   private controls!: GameControls;
@@ -282,6 +285,7 @@ export class SeaScene extends Phaser.Scene {
       dt,
       dashMul,
       stealthMul,
+      runtime.requireSession().derivedStats().sailSpeed,
     );
     this.heading = next.heading;
     this.vx = next.vx;
@@ -448,8 +452,8 @@ export class SeaScene extends Phaser.Scene {
       patrol.cone.slice(patrol.x, patrol.y, 220, patrol.heading - 0.55, patrol.heading + 0.55, false);
       patrol.cone.fillPath();
 
-      if (dist < 36 && this.dashMs <= 0) {
-        session.damagePlayer(1);
+      if (dist < 36 && this.dashMs <= 0 && session.damagePlayer(1)) {
+        this.hullIFrames();
       }
     }
     this.patrols = this.patrols.filter((patrol) => {
@@ -460,6 +464,12 @@ export class SeaScene extends Phaser.Scene {
       session.raiseHeat(1);
       return false;
     });
+  }
+
+  /** Each Hull level lengthens the safe window after a hit at sea. */
+  private hullIFrames(): void {
+    const session = runtime.requireSession();
+    session.extendInvulnerability(BASE_IFRAMES_MS + session.snapshot.upgrades.hull * HULL_IFRAMES_PER_LEVEL_MS);
   }
 
   private updateShots(dt: number): void {
@@ -480,6 +490,7 @@ export class SeaScene extends Phaser.Scene {
         }
       } else if (distance({ x: shot.sprite.x, y: shot.sprite.y }, { x: this.ship.x, y: this.ship.y }) < 26) {
         if (session.damagePlayer(1)) {
+          this.hullIFrames();
           soundEngine.sfx("hit");
           this.cameras.main.shake(80, 0.004);
         }

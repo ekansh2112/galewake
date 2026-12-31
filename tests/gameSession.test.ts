@@ -87,7 +87,7 @@ describe("gameSession", () => {
   it("claims Lantern Quay and records victory after Harbor Reeve falls", () => {
     const session = createSession();
     session.startNewVoyage(3600);
-    session.setBossHp("harbor-reeve", 90);
+    session.setBossHp("harbor-reeve", 60);
     expect(session.snapshot.bosses["harbor-reeve"].phaseIndex).toBe(1);
     session.setBossHp("harbor-reeve", 0);
     expect(session.snapshot.bosses["harbor-reeve"].defeated).toBe(true);
@@ -117,5 +117,15 @@ describe("gameSession", () => {
     }
     expect(session.snapshot.admiralDefeated).toBe(true);
     expect(session.resolveEndingIfReady()).toBe("liberator");
+  });
+  it("advances the clock once per frame at sea, not twice", () => {
+    const session = createSession();
+    session.startNewVoyage(3700);
+    session.grantInvulnerability(700);
+    session.moveShip({ x: 1200, y: 5000 }, 0, 500);
+    session.tick(300);
+    expect(session.damagePlayer(1)).toBe(false);
+    session.tick(500);
+    expect(session.damagePlayer(1)).toBe(true);
   });
 });

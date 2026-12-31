@@ -176,6 +176,11 @@ export class GameSession {
     this.state.player.invulnerableUntil = applyIFrames(this.nowMs, durationMs);
   }
 
+  /** Like grantInvulnerability, but never shortens a longer window already running. */
+  extendInvulnerability(durationMs: number): void {
+    this.state.player.invulnerableUntil = Math.max(this.state.player.invulnerableUntil, applyIFrames(this.nowMs, durationMs));
+  }
+
   clearInvulnerability(): void {
     this.state.player.invulnerableUntil = 0;
   }
@@ -306,15 +311,14 @@ export class GameSession {
     this.state.player.mode = mode;
   }
 
-  moveShip(position: Vec2, heading: number, dtMs: number): void {
-    this.nowMs += dtMs;
-    this.state.playtimeMs += dtMs;
+  moveShip(position: Vec2, heading: number, _dtMs: number): void {
+    // The scene calls tick(dt) each frame; advancing the clock here too ran
+    // i-frames and Echo cooldowns at double speed at sea.
     this.state.player.position = {
       x: clamp(position.x, 0, 6400),
       y: clamp(position.y, 0, 6400),
     };
     this.state.player.heading = heading;
-    this.state.echo = tickCooldowns(this.state.echo, dtMs);
     this.revealAroundShip();
     this.tryDiscoverIslands();
     const dock = dockableIslandAt(position.x, position.y);

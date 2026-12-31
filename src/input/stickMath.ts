@@ -1,11 +1,16 @@
 export const STICK_DEADZONE = 0.18;
 export const STICK_CURVE = 1.6;
 export const SEA_TURN_RATE = 2.35;
-export const SEA_MAX_SPEED = 360;
+/** Base ship speed (px/s). Each Sail Speed upgrade adds SAIL_SPEED_PER_LEVEL. */
+export const SEA_MAX_SPEED = 280;
+export const SAIL_SPEED_PER_LEVEL = 12;
 export const SEA_ACCEL = 7.2;
 export const SEA_DRAG = 3.6;
-export const FOOT_WALK_SPEED = 470;
-export const FOOT_DASH_SPEED = 850;
+/** About 3 captain heights per second: crossing one screen takes ~4.3 s. */
+export const FOOT_WALK_SPEED = 300;
+export const FOOT_DASH_SPEED = 560;
+/** Foot velocity reaches ~90% of the stick target in ~90 ms, so the captain has some weight. */
+export const FOOT_ACCEL = 25;
 
 export interface StickVector {
   x: number;

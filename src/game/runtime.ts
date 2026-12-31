@@ -29,6 +29,8 @@ export interface DialogueState {
   portraitKey: string;
   optionA: { id: string; title: string; meta: string };
   optionB: { id: string; title: string; meta: string };
+  /** Third stance (usually Broker) on choices that offer one. */
+  optionC?: { id: string; title: string; meta: string };
   loreOnly?: boolean;
 }
 

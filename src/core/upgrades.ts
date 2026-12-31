@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { MAX_UPGRADE_LEVEL, STARTING_HEARTS } from "./types";
 import { adjustedPrice } from "./heatAndChoices";
+import { SAIL_SPEED_PER_LEVEL, SEA_MAX_SPEED } from "../input/stickMath";
 
 export interface UpgradeDef {
   id: UpgradeId;
@@ -28,7 +29,7 @@ export const UPGRADE_DEFS: Record<UpgradeId, UpgradeDef> = {
     name: "Sail Speed",
     baseCost: 35,
     costGrowth: 1.4,
-    perLevel: 8,
+    perLevel: SAIL_SPEED_PER_LEVEL,
   },
   "cutlass-edge": {
     id: "cutlass-edge",
@@ -117,7 +118,7 @@ export function purchaseUpgrade(options: {
 export function deriveStats(upgrades: UpgradeLevels): DerivedStats {
   return {
     maxHull: 100 + upgrades.hull * UPGRADE_DEFS.hull.perLevel,
-    sailSpeed: 42 + upgrades["sail-speed"] * UPGRADE_DEFS["sail-speed"].perLevel,
+    sailSpeed: SEA_MAX_SPEED + upgrades["sail-speed"] * SAIL_SPEED_PER_LEVEL,
     cutlassDamage: 10 + upgrades["cutlass-edge"] * UPGRADE_DEFS["cutlass-edge"].perLevel,
     cannonDamage: 16 + (upgrades.cannon ?? 0) * UPGRADE_DEFS.cannon.perLevel,
     maxHearts: STARTING_HEARTS + upgrades["max-hearts"] * UPGRADE_DEFS["max-hearts"].perLevel,

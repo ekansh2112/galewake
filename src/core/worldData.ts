@@ -48,7 +48,7 @@ export const ISLANDS: IslandDef[] = [
           },
           {
             id: "broker",
-            label: "Sell both sides a quiet ledger",
+            label: "Sell a quiet ledger",
             stance: "broker",
             heatDelta: 0,
             goldDelta: 25,
@@ -455,7 +455,7 @@ export const ISLANDS: IslandDef[] = [
           },
           {
             id: "broker",
-            label: "Sell the garrison to the highest bidder",
+            label: "Sell out the garrison",
             stance: "broker",
             heatDelta: 0,
             goldDelta: 100,
@@ -519,7 +519,7 @@ export const BOSSES: BossDef[] = [
     id: "harbor-reeve",
     name: "Harbor Reeve",
     islandId: "lantern-quay",
-    maxHp: 180,
+    maxHp: 120,
     position: { x: 1260, y: 4980 },
     phases: [
       { index: 0, name: "Levy Stance", hpThreshold: 1, attackPatternIds: ["cutlass-arc", "chain-sweep"] },
@@ -537,7 +537,7 @@ export const BOSSES: BossDef[] = [
     id: "kiln-colossus",
     name: "Kiln Colossus",
     islandId: "cinder-shoals",
-    maxHp: 240,
+    maxHp: 160,
     position: { x: 2540, y: 3740 },
     phases: phases(
       ["Slag Walk", "Kiln Vent", "Meltdown"],
@@ -554,7 +554,7 @@ export const BOSSES: BossDef[] = [
     id: "bellwarden",
     name: "The Bellwarden",
     islandId: "bellmarket",
-    maxHp: 280,
+    maxHp: 180,
     position: { x: 3820, y: 4360 },
     phases: phases(
       ["Toll Guard", "Resonance", "Deafening Peal"],
@@ -571,7 +571,7 @@ export const BOSSES: BossDef[] = [
     id: "glass-tide-maw",
     name: "Glass Tide Maw",
     islandId: "glassreef",
-    maxHp: 320,
+    maxHp: 210,
     position: { x: 2080, y: 1960 },
     phases: phases(
       ["Refract", "Undertow", "Shatter Tide"],
@@ -588,7 +588,7 @@ export const BOSSES: BossDef[] = [
     id: "mire-cantor",
     name: "The Mire Cantor",
     islandId: "mirelight-mangrove",
-    maxHp: 360,
+    maxHp: 240,
     position: { x: 4580, y: 2820 },
     phases: phases(
       ["Hymn", "Root Choir", "Drowning Verse"],
@@ -605,7 +605,7 @@ export const BOSSES: BossDef[] = [
     id: "admiral-veyra",
     name: "Admiral Veyra",
     islandId: "iron-spire",
-    maxHp: 480,
+    maxHp: 310,
     position: { x: 5380, y: 1400 },
     phases: phases(
       ["Fleet Drill", "Iron Broadside", "Last Pennant"],

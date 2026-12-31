@@ -4,7 +4,7 @@ import type { BossId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
 import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
-import { MINION_SPEED, bossMoveSpeed, frameDeltaMs } from "../input/movement";
+import { MINION_SPEED, bossMoveSpeed, frameDeltaMs, stepFootVelocity } from "../input/movement";
 import { LiveHud, echoChargeRatio, echoCooldownRatio, socketsShowSwap } from "../ui/liveHud";
 import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
@@ -78,6 +78,8 @@ export class BossScene extends Phaser.Scene {
   private hitStop = 0;
   private facing: "down" | "up" | "left" | "right" = "down";
   private walkStep = 0;
+  private footVx = 0;
+  private footVy = 0;
   private queuedAttack = false;
   private defeated = false;
   private queuedDash = false;
@@ -127,6 +129,8 @@ export class BossScene extends Phaser.Scene {
 
     this.player = this.add.image(360, 380, "px_captain_down_0").setScale(4.4).setDepth(40);
     this.defeated = false;
+    this.footVx = 0;
+    this.footVy = 0;
     this.boss = this.add.image(820, 340, BOSS_SPRITE[this.bossId]).setScale(3.8).setDepth(36);
     this.telegraphGfx = this.add.graphics().setDepth(25);
     this.controls = new GameControls(this);
@@ -195,9 +199,12 @@ export class BossScene extends Phaser.Scene {
   }
 
   private walk(axisX: number, axisY: number, dt: number): void {
-    const speed = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * (dt / 1000);
-    const nx = Phaser.Math.Clamp(this.player.x + axisX * speed, 170, 1110);
-    const ny = Phaser.Math.Clamp(this.player.y + axisY * speed, 140, 600);
+    const top = this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED;
+    const vel = stepFootVelocity(this.footVx, this.footVy, axisX * top, axisY * top, dt);
+    this.footVx = vel.vx;
+    this.footVy = vel.vy;
+    const nx = Phaser.Math.Clamp(this.player.x + vel.vx * (dt / 1000), 170, 1110);
+    const ny = Phaser.Math.Clamp(this.player.y + vel.vy * (dt / 1000), 140, 600);
     this.player.setPosition(nx, ny);
     const moving = axisX !== 0 || axisY !== 0;
     if (moving) {
@@ -329,7 +336,8 @@ export class BossScene extends Phaser.Scene {
       radius: pattern.range + 40,
       width: 70,
       until: now + pattern.telegraphMs,
-      damage: 1,
+      // Heavy attacks in the boss data (20+ damage) cost two hearts; the rest cost one.
+      damage: pattern.damage >= 20 ? 2 : 1,
       knockback: pattern.knockback,
     };
 

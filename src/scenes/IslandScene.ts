@@ -7,7 +7,7 @@ import { islandMarineCount, marineHitPoints } from "../core/heatAndChoices";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
 import { FOOT_DASH_SPEED, FOOT_WALK_SPEED } from "../input/stickMath";
-import { MARINE_PATROL_SPEED, frameDeltaMs } from "../input/movement";
+import { MARINE_PATROL_SPEED, frameDeltaMs, stepFootVelocity } from "../input/movement";
 import {
   MARINE_HIT_RANGE,
   MARINE_NOTICE_MS,
@@ -75,6 +75,8 @@ export class IslandScene extends Phaser.Scene {
   private swingMs = 0;
   private lastDamage = 0;
   private walkBob = 0;
+  private footVx = 0;
+  private footVy = 0;
   private walkStep = 0;
   private ripples: Phaser.GameObjects.Image[] = [];
   private npcs: IslandNpc[] = [];
@@ -111,6 +113,8 @@ export class IslandScene extends Phaser.Scene {
     this.prompt = null;
     this.facing = "down";
     this.walkBob = 0;
+    this.footVx = 0;
+    this.footVy = 0;
     this.walkStep = 0;
     this.swingMs = 0;
     this.lastDamage = 0;
@@ -391,13 +395,21 @@ export class IslandScene extends Phaser.Scene {
 
   private walk(axisX: number, axisY: number, dt: number): void {
     const layout = getIslandLayout(this.islandId);
-    const speed = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * (dt / 1000);
+    const top = this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED;
+    const vel = stepFootVelocity(this.footVx, this.footVy, axisX * top, axisY * top, dt);
+    this.footVx = vel.vx;
+    this.footVy = vel.vy;
+    const stepX = vel.vx * (dt / 1000);
+    const stepY = vel.vy * (dt / 1000);
     // Split long low-fps steps so a dash cannot skip through a tree collider.
-    const steps = Math.max(1, Math.ceil(speed / 24));
+    const steps = Math.max(1, Math.ceil(Math.hypot(stepX, stepY) / 24));
     let next = { x: this.player.x, y: this.player.y };
     for (let i = 0; i < steps; i += 1) {
-      next = slideMove(layout, next.x, next.y, next.x + (axisX * speed) / steps, next.y + (axisY * speed) / steps, 16);
+      next = slideMove(layout, next.x, next.y, next.x + stepX / steps, next.y + stepY / steps, 16);
     }
+    // A wall stops the captain; don't keep pushing into it.
+    if (Math.abs(next.x - this.player.x) < Math.abs(stepX) * 0.5) this.footVx = 0;
+    if (Math.abs(next.y - this.player.y) < Math.abs(stepY) * 0.5) this.footVy = 0;
     this.player.setPosition(next.x, next.y);
     const moving = axisX !== 0 || axisY !== 0;
     if (moving) {
@@ -761,23 +773,19 @@ export class IslandScene extends Phaser.Scene {
     ) {
       const a = choice.options[0];
       const b = choice.options[1] ?? choice.options[0];
+      const c = choice.options[2];
       if (!a || !b) return;
+      const meta = (o: { heatDelta: number; goldDelta: number }) =>
+        `${o.heatDelta >= 0 ? "+" : ""}${o.heatDelta} Heat · ${o.goldDelta >= 0 ? "+" : ""}${o.goldDelta}g`;
       runtime.dialogue = {
         choiceId: choice.id,
         speaker: choice.npcName.toUpperCase(),
         role: island.name.toUpperCase(),
         text: choice.prompt,
         portraitKey: "px_portrait_barkeep",
-        optionA: {
-          id: a.id,
-          title: a.label.toUpperCase(),
-          meta: `${a.heatDelta >= 0 ? "+" : ""}${a.heatDelta} Heat · ${a.goldDelta >= 0 ? "+" : ""}${a.goldDelta}g`,
-        },
-        optionB: {
-          id: b.id,
-          title: b.label.toUpperCase(),
-          meta: `${b.heatDelta >= 0 ? "+" : ""}${b.heatDelta} Heat · ${b.goldDelta >= 0 ? "+" : ""}${b.goldDelta}g`,
-        },
+        optionA: { id: a.id, title: a.label.toUpperCase(), meta: meta(a) },
+        optionB: { id: b.id, title: b.label.toUpperCase(), meta: meta(b) },
+        ...(c ? { optionC: { id: c.id, title: c.label.toUpperCase(), meta: meta(c) } } : {}),
       };
       runtime.overlay = "dialogue";
       if (island.rumors[0]) {

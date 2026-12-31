@@ -68,10 +68,9 @@ export class OverlayLayer {
     onClick: () => void,
     variant: "gold" | "teal" | "slate" | "crimson" = "slate",
     sublabel?: string,
+    fontSize: string = FONT.button,
   ): void {
-    const opts = sublabel
-      ? { variant, sublabel, fontSize: FONT.button }
-      : { variant, fontSize: FONT.button };
+    const opts = sublabel ? { variant, sublabel, fontSize } : { variant, fontSize };
     drawPixelButton(this.scene, x, y, w, h, label, 1220, opts);
     const zone = this.scene.add
       .zone(x + w / 2, y + h / 2, w, h)
@@ -228,6 +227,19 @@ export class OverlayLayer {
         runtime.overlay = "none";
         runtime.dialogue = null;
       }, "gold");
+      return;
+    }
+    if (dialogue.optionC) {
+      const options = [
+        { option: dialogue.optionA, variant: "teal" as const },
+        { option: dialogue.optionB, variant: "crimson" as const },
+        { option: dialogue.optionC, variant: "gold" as const },
+      ];
+      options.forEach(({ option, variant }, i) => {
+        this.button(180 + i * 312, 575, 296, 80, option.title, () => {
+          runtime.debugActions.choose?.(option.id);
+        }, variant, option.meta, "16px");
+      });
       return;
     }
     this.button(190, 575, 430, 80, dialogue.optionA.title, () => {
