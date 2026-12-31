@@ -57,6 +57,8 @@ function seaSightRange(heat: number): number {
   return 220 + heat * 50;
 }
 const SEA_SIGHT_HALF_ANGLE = 0.7;
+/** A ship this close is noticed whichever way the lookout faces. */
+const SEA_CLOSE_NOTICE = 130;
 const SEA_LOSE_MARGIN = 220;
 const SEA_SEARCH_MS = 4000;
 const PATROL_RESYNC_MS = 1500;
@@ -486,7 +488,7 @@ export class SeaScene extends Phaser.Scene {
       // An honest ship at Heat 0 is left alone unless it fired on this patrol.
       const hunts = heat > 0 || patrol.provoked;
       const visible = this.stealthMs <= 0;
-      const spots = hunts && visible && dist < range && facing < SEA_SIGHT_HALF_ANGLE;
+      const spots = hunts && visible && (dist < SEA_CLOSE_NOTICE || (dist < range && facing < SEA_SIGHT_HALF_ANGLE));
       const keeps = hunts && visible && dist < range + SEA_LOSE_MARGIN;
       if (spots || (patrol.state === "chase" && keeps)) {
         patrol.state = "chase";
