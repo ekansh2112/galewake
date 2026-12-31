@@ -1,17 +1,17 @@
 # Galewake: handoff
 
-Owner: Ekansh Gupta (GitHub `ekansh2112`). Updated 31 Dec 2026, after the party UI style, the gameplay pass and the new island look.
+Owner: Ekansh Gupta (GitHub `ekansh2112`). Updated 31 Dec 2026, after the party UI style, the gameplay pass, the new island look and the owner's feedback pass (section 5.4).
 
 This file stands on its own. It is written for a new agent (Claude Code or any other) or a person picking the project up with no access to earlier chats. Read section 3 (the owner's rules) in full before the first job.
 
 ## 1. Start here
 
-**The latest work is not on `main`.** Start from the branch `claude/map-sea-redesign`:
+**The latest work is not on `main`.** Start from the branch `claude/peaceful-goodall-jtal0c`:
 
 ```bash
 git clone https://github.com/ekansh2112/galewake.git
 cd galewake
-git checkout claude/map-sea-redesign
+git checkout claude/peaceful-goodall-jtal0c
 npm ci
 npm run dev        # http://localhost:5173
 ```
@@ -24,7 +24,8 @@ Each branch is built on the one below it, so the top branch has everything.
 
 | Branch | Head | What it adds |
 |---|---|---|
-| `claude/map-sea-redesign` | latest | New island look on all six islands with five "immersive" layers (section 5.3). **Start here.** |
+| `claude/peaceful-goodall-jtal0c` | latest | Owner's feedback pass: boss retry at full health, bounty, bigger and different islands with trials and monsters, new sea art, new music (section 5.4). **Start here.** |
+| `claude/map-sea-redesign` | `3e36152` | New island look on all six islands with five "immersive" layers (section 5.3). |
 | `claude/gameplay-maps-heat-boss` | `a7a3df0` | Gameplay pass: slower movement, big islands with zones, Wake Sigil boss gate, sight-based Heat, six bug fixes, stuck-walking fix (section 5.2). |
 | `claude/party-ui-main-menu` | `22b7311` | Party UI style kit and the new main menu (section 5.1). |
 | `main` | | Dec 30 state, PRs #8 to #13 and #15 merged, plus this file. |
@@ -40,7 +41,7 @@ Other branches:
 - Playable web demo: https://galewake.projectbase.tech (serves `claude/map-sea-redesign` at `9892c69`).
 - All checks pass on `claude/map-sea-redesign` at `9892c69`: 78 unit tests, 99 Playwright browser tests, the debug APK build, the web review, and the Android emulator checks for Screens 1, 2 and 3.
 - No APK has been handed to the owner (rule 1).
-- The owner has feedback on the current state that they want an agent to implement next. Ask them for it before starting anything else.
+- The owner's feedback on that demo (seven points) is implemented on `claude/peaceful-goodall-jtal0c` (section 5.4). The demo URL has **not** been redeployed with it yet; ask the owner before pushing `web-demo`.
 
 ## 2. What the game is
 
@@ -132,12 +133,31 @@ Art and ambience only. No collider, speed or rule changed.
 - **Two emulator checks changed** because the new art's dark outlines fooled pixel counts: Screen 2's "dialogue closed" now also reads the game's overlay state, and Screen 3's "still on the island" reads the game's scene. Prefer game state over pixel counts in any new check.
 - A Phaser gotcha met here: a container's `setScrollFactor(0)` did not carry to its children, so the zone banner drifted over the HEAT flags. Screen-fixed UI is now made of plain objects, each with its own scroll factor.
 
+### 5.4 Owner's feedback pass (`claude/peaceful-goodall-jtal0c`)
+
+The owner tried the demo and asked for seven things. The designs-first rule was skipped for this pass because the owner asked for the fixes directly; show them the result and take their notes.
+
+1. *Map designs look fine:* kept.
+2. *Voyage still old* → the open sea is redrawn (`scripts/build-sea-atlas.mjs` → `public/assets/sea/sea.{png,json}`, 1024x512, drawn at 3x): two screen-sized tiled ocean layers that scroll with the camera, one hand-shaped island per biome (lagoon, foam, beach, landmarks, south pier), new player, Armada and bounty-hunter ships, bobbing crates and bottles, rocks and stern foam. Fog is unchanged. Ships now dock at the pier tip (`dockPoint()` in `worldData.ts`, also used for undocking and salvage) and are pushed out of each island's land ellipse.
+3. *Every island felt the same* → each blueprint in `src/core/islandLayout.ts` has its own shape (creek, lava river, canals, ponds, mangrove pools, moat), compound side, roads and **trial** for the hidden sigil: Lantern Quay lights beacons, Cinder Shoals wakes an altar and survives a 22 s eruption, Bellmarket rings bells in the order a bell-ringer gives, Glassreef crosses tidal flats between high tides, Mirelight catches fleeing wisps, Iron Spire spikes cannons with a held channel (being seen raises Heat). Logic in `src/scenes/islandEncounters.ts`.
+4. *Not engaging, sigils too easy* → monsters per island (crabs, slimes, rats, shard crabs, boglings, hounds) and monster dens that respawn them; the favour item is in the first den. The garrison sigil is locked in a strongbox; its key is on the garrison lieutenant (pickpocket from behind, or beat him). **Bounty** (`src/core/bounty.ts`): crimes, downed marines and sunk ships add gold to it; it never drops by itself, only by lying low (-25 %) or paying at the notice board of a claimed island. Tiers at 100/250/450 make Heat cool slower, raise Heat on arrival at unclaimed islands, send bounty hunters ashore and add hunter ships at sea that steer at the captain.
+5. *Islands too small* → 4480x2640 (tier 1) to 5760x3360 (tier 3), with more trees, chests and dens.
+6. *Music not engaging* → `src/audio/music.ts` holds real songs (melody phrases over chord progressions, bass, pads, arpeggios, synth drums), one per island plus title, sea and boss. A look-ahead scheduler on the audio clock replaces the old `setInterval`, tracks crossfade, the lead has a soft echo, and intensity rises with Heat (arpeggio and hats) and in a chase (full drums).
+7. *Boss came back at the same health after a retry* → `GameSession.resetBossFight()` restores the boss on retry.
+
+Also fixed: `autosave()` used to replace the live state with the copy it had started writing, so changes made during the write (gold, arrival Heat) were lost; a missing favicon caused console 404s.
+
+Locally on this branch: 89 unit tests pass and 113 of 115 Playwright tests pass across both phone viewports (2 skipped by design); the one local failure was the 20:9 screen 1 video copy, from the sandbox's mismatched ffmpeg build, not the game.
+
+New checks: `tests/bounty.test.ts`, `tests/bossRetry.test.ts`, `tests/music.test.ts`, island variety tests in `tests/islandLayout.test.ts`, and `tests/e2e/island-depth.spec.ts` (each trial, bounty on arrival, island songs, boss retry). `tests/e2e/gameplay-review.spec.ts` now plays Lantern Quay's sigils the new way.
+
 ## 6. Known issues and things not done
 
 - **Untested on a real phone.** All Android evidence is from the CI emulator (software GPU, 7 to 15 fps), so 60 FPS on a low-end phone is unconfirmed.
 - **Debug hooks ship in every build.** `window.__galewake` (teleport, heal, set Heat and more) is published with no dev-only check, and `MainActivity` calls `WebView.setWebContentsDebuggingEnabled(true)` unconditionally. Gate both behind a debug build flag before any store build; the CI checks depend on them, so don't just remove them.
 - **Heat 3 near Lantern Quay:** patrols can sink an idle ship about 2.5 s after it respawns at the dock. The player can dock at once, so it's a balance question.
-- **Boss arena** is still a plain square in the old art; the sword hit and damage number are faint.
+- **Boss arena and HUD** still use the old art; the sword hit and damage number are faint.
+- **Not yet measured:** frame time of the bigger islands and the new music on a real phone.
 - **No release signing or app bundle;** only debug APKs are built. The owner has a Google Play developer account.
 - Workflows run on both `push` and `pull_request`, and the emulator job takes 30 to 45 minutes. Maven Central sometimes answers the APK build with HTTP 429; rerun the job.
 
@@ -160,8 +180,9 @@ Locally:
 
 ```bash
 npm run typecheck
-npm test                                   # 78 unit tests (Vitest)
-npx playwright install chromium && npm run test:e2e   # 99 browser tests
+npm test                                   # 89 unit tests (Vitest)
+npx playwright install chromium && npm run test:e2e   # 115 browser tests
+node scripts/build-sea-atlas.mjs           # after changing sea art
 node scripts/build-world-atlas.mjs         # after changing island art
 npm run atlas                              # after changing UI art
 npm run cap:sync && (cd android && ./gradlew assembleDebug)
@@ -181,7 +202,7 @@ Debug hooks the tests use: `window.__galewake.placeAt(x, y)`, `teleportNear(isla
 ## 9. Next steps
 
 1. **Ask the owner for their feedback** on the current demo and implement it. That is what this handoff is for.
-2. Then the **open sea** redesign in the new style, **designs first** for approval, then build, test with Playwright, deploy, and send the link.
+2. Ask the owner to try section 5.4 (redeploy the demo first, with their go-ahead) and take their notes.
 3. Then the remaining screens one at a time, each with approval: **HUD, boss intro card, pause, victory, defeat.**
 4. Later, with the owner's say-so: gate the debug hooks and WebView debugging, run a full playthrough on Android, merge the branches into `main`, then an APK.
 

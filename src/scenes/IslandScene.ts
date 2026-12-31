@@ -1542,7 +1542,7 @@ export class IslandScene extends Phaser.Scene {
   private setSail(): void {
     const session = runtime.requireSession();
     const island = getIsland(this.islandId);
-    session.undockToSea({ x: dockPoint(island).x, y: dockPoint(island).y + 70 }, 1.4);
+    session.undockToSea({ x: dockPoint(island).x, y: dockPoint(island).y + island.dockingRadius + 30 }, 1.4);
     void session.autosave();
     this.scene.start("sea");
   }
@@ -1678,7 +1678,7 @@ export class IslandScene extends Phaser.Scene {
         noticeBoard: layout.noticeBoard,
         lieutenant: (() => {
           const lt = this.guards.find((g) => g.role === "lieutenant");
-          return lt ? { x: lt.x, y: lt.y, state: lt.state, sees: lt.sees } : null;
+          return lt ? { x: lt.x, y: lt.y, facing: lt.facing, state: lt.state, sees: lt.sees } : null;
         })(),
         hunters: this.guards.filter((g) => g.role === "hunter").length,
         favourItem: layout.favourItem,

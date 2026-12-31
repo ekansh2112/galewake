@@ -667,7 +667,7 @@ export class BossScene extends Phaser.Scene {
         runtime.overlay = "none";
         const island = getIsland(this.islandId);
         runtime.requireSession().undockToSea(
-          { x: dockPoint(island).x, y: dockPoint(island).y + 70 },
+          { x: dockPoint(island).x, y: dockPoint(island).y + island.dockingRadius + 30 },
           1.4,
         );
         this.scene.start("sea");
