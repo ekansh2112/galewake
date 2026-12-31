@@ -100,11 +100,17 @@ test.describe("screen 3 island combat", () => {
     expect(boss.bossHp).toBeGreaterThan(0);
     await auditScreen(page, errors, "boss-fight");
 
-    await page.evaluate(() => window.__galewake?.placeNearBoss());
+    // The boss keeps moving through its patterns, so step beside it before each swing.
     const hpBefore = (await debug(page)).bossHp;
-    await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
-    await page.waitForTimeout(120);
-    expect((await debug(page)).bossHp).toBeLessThan(hpBefore);
+    let bossHpNow = hpBefore;
+    for (let attempt = 0; attempt < 4 && bossHpNow >= hpBefore; attempt += 1) {
+      await page.evaluate(() => window.__galewake?.placeNearBoss());
+      await tapGame(page, TOUCH.attack.x, TOUCH.attack.y);
+      await page.waitForTimeout(120);
+      bossHpNow = (await debug(page)).bossHp;
+      if (bossHpNow >= hpBefore) await page.waitForTimeout(450);
+    }
+    expect(bossHpNow).toBeLessThan(hpBefore);
 
     const maxHp = await page.evaluate(() => window.__galewake?.snapshot().bosses["harbor-reeve"]?.maxHp ?? 180);
     await page.evaluate((hp) => window.__galewake?.setBossHp(Math.floor(hp * 0.5)), maxHp);
