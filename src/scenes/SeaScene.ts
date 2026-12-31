@@ -952,6 +952,8 @@ export class SeaScene extends Phaser.Scene {
       bossDefeated: false,
       dashReady: this.dashCd <= 0,
       patrolCount: this.patrols.length,
+      marinesChasing: this.patrols.filter((p) => p.state === "chase").length,
+      heatPhase: runtime.requireSession().heatPhase(),
       patrolHp: this.patrols[0]?.hp ?? 0,
       ui: [...HUD_UI],
       swingActive: false,

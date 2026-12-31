@@ -139,6 +139,7 @@ export class IslandScene extends Phaser.Scene {
     this.drops = [];
     this.ripples = [];
     this.sigilSprites = new Map();
+    this.glows = new Map();
     this.itemSprite = null;
     this.gateArt = [];
     this.gateLabel = null;
@@ -261,16 +262,10 @@ export class IslandScene extends Phaser.Scene {
     for (const bush of layout.bushes) {
       this.add.image(bush.x, bush.y, "tiny_town", 5).setScale(2.4).setDepth(20);
     }
-    const ringTrees = 11;
-    const own = island.biome === "mire-mangrove" ? "px_mangrove" : island.biome === "glass-reef" ? "px_coral" : "px_palm_tree";
-    layout.trees.forEach((tree, i) => {
-      // The hidden sigil's ring uses the island's own tree; the wilds mix in pines.
-      if (i < ringTrees || i % 3 !== 0) {
-        this.add.image(tree.x, tree.y, own).setScale(2.4).setDepth(24);
-      } else {
-        this.add.image(tree.x, tree.y - 12, "tiny_town", island.biome === "cinder-volcanic" ? 3 : 4).setScale(3.4).setDepth(24);
-      }
-    });
+    const tree = island.biome === "mire-mangrove" ? "px_mangrove" : island.biome === "glass-reef" ? "px_coral" : "px_palm_tree";
+    for (const t of layout.trees) {
+      this.add.image(t.x, t.y, tree).setScale(2.4).setDepth(24);
+    }
 
     this.spawnNpcs(island);
 
@@ -282,19 +277,36 @@ export class IslandScene extends Phaser.Scene {
     const progress = islandProgress(this.snap, this.islandId);
     for (const sigil of layout.sigils) {
       if (progress.sigils.includes(sigil.source)) continue;
-      const sprite = this.add.image(sigil.x, sigil.y, "tiny_dungeon", 102).setScale(3).setDepth(27);
+      this.glow(sigil.x, sigil.y, 0xffd34d, sigil.source);
+      const sprite = this.add.image(sigil.x, sigil.y, "tiny_dungeon", 102).setScale(3.6).setTint(0xffe08a).setDepth(27);
       this.tweens.add({ targets: sprite, y: sigil.y - 8, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
       this.sigilSprites.set(sigil.source, sprite);
     }
     if (!progress.itemFound) {
+      this.glow(layout.favourItem.x, layout.favourItem.y, 0x8ef7ff, "item");
       this.itemSprite = this.add
         .image(layout.favourItem.x, layout.favourItem.y, "tiny_town", layout.favour.itemFrame)
-        .setScale(2.6)
+        .setScale(2.8)
         .setDepth(27);
     }
 
     this.drawBossApproach();
     this.syncHeatSpawns(true);
+  }
+
+  private glows = new Map<string, Phaser.GameObjects.Image>();
+
+  /** A soft pulsing light under a pickup so it reads from a distance. */
+  private glow(x: number, y: number, color: number, key: string): void {
+    const light = this.add.image(x, y + 6, "soft_particle").setScale(2.2).setTint(color).setAlpha(0.55).setDepth(26);
+    light.setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: light, alpha: 0.2, scale: 2.8, duration: 900, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    this.glows.set(key, light);
+  }
+
+  private dropGlow(key: string): void {
+    this.glows.get(key)?.destroy();
+    this.glows.delete(key);
   }
 
   /** Ground is one tilemap: only the visible tiles are drawn, so big maps stay cheap. */
@@ -388,7 +400,7 @@ export class IslandScene extends Phaser.Scene {
         if (hz.kind === "lava") {
           this.add.image(cx, cy, "px_lava_pool").setDisplaySize(56, 44).setDepth(18);
         } else if (hz.kind === "shards") {
-          this.add.image(cx, cy, "tiny_dungeon", 42).setScale(3).setDepth(18);
+          this.add.image(cx, cy, "tiny_dungeon", 41).setScale(3).setDepth(18);
         } else {
           this.add.image(cx, cy, "tiny_dungeon", 12).setScale(3).setDepth(18).setAlpha(0.9);
         }
@@ -437,7 +449,7 @@ export class IslandScene extends Phaser.Scene {
     for (let x = gate.x + 24; x < gate.x + gate.w; x += 48) {
       this.gateArt.push(this.add.image(x, gate.y + gate.h / 2, "tiny_town", 112).setScale(3).setDepth(25));
     }
-    this.gateLabel = this.label(layout.bossGate.x, gate.y + gate.h + 26, "", "#fde047");
+    this.gateLabel = this.label(layout.bossGate.x, gate.y - 16, "", "#fde047");
     this.refreshGateArt();
 
     this.add.image(layout.bossDoor.x - 24, layout.bossDoor.y, "tiny_dungeon", 46).setScale(3).setDepth(25);
@@ -915,12 +927,14 @@ export class IslandScene extends Phaser.Scene {
       session.collectSigil(this.islandId, sigil.source);
       sprite.destroy();
       this.sigilSprites.delete(sigil.source);
+      this.dropGlow(sigil.source);
       this.announceSigil();
     }
     if (this.itemSprite && near(this.layout.favourItem.x, this.layout.favourItem.y)) {
       session.markFavourItemFound(this.islandId);
       this.itemSprite.destroy();
       this.itemSprite = null;
+      this.dropGlow("item");
       soundEngine.sfx("bottle");
       this.showPopup(`FOUND: ${this.layout.favour.itemName.toUpperCase()}`, 1600);
     }
@@ -1414,7 +1428,10 @@ export class IslandScene extends Phaser.Scene {
       grantSigils: () => {
         const session = runtime.requireSession();
         for (const source of ["favour", "garrison", "hidden"] as const) session.collectSigil(this.islandId, source);
-        for (const sprite of this.sigilSprites.values()) sprite.destroy();
+        for (const [key, sprite] of this.sigilSprites) {
+          sprite.destroy();
+          this.dropGlow(key);
+        }
         this.sigilSprites.clear();
       },
       retryDefeat: () => this.retryDefeat(),

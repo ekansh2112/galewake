@@ -93,6 +93,23 @@ test.describe("gameplay pass", () => {
     await shot(page, "review-heat-chase.png");
   });
 
+  test("At sea: patrols leave an honest ship alone, chase a wanted one, and the fleet grows with Heat", async ({ page }) => {
+    await startVoyage(page);
+    await page.evaluate(() => window.__galewake?.grantInvulnerability(600_000));
+    await page.evaluate(() => window.__galewake?.placeNearPatrol());
+    await page.waitForTimeout(1500);
+    let state = await debug(page);
+    expect(state.marinesChasing).toBe(0);
+    const calmFleet = state.patrolCount;
+    await page.evaluate(() => window.__galewake?.setHeat(3));
+    await page.evaluate(() => window.__galewake?.placeNearPatrol());
+    await page.waitForFunction(() => (window.__GALEWAKE_DEBUG__?.marinesChasing ?? 0) > 0, undefined, { timeout: 8000 });
+    await page.waitForFunction((n) => (window.__GALEWAKE_DEBUG__?.patrolCount ?? 0) > n, calmFleet, { timeout: 20000 });
+    state = await debug(page);
+    expect(state.heatPhase).toBe("pursuit");
+    await shot(page, "review-sea-heat3.png");
+  });
+
   for (const island of ISLANDS) {
     test(`${island.name}: landing and wilds`, async ({ page }) => {
       const errors = collectErrors(page);

@@ -215,6 +215,8 @@ function buildLayout(islandId: IslandId): IslandLayout {
     { x: roadX, y: northY - 24, w: gateX + gateW / 2 - roadX + 24, h: 48 },
     { x: gateX + gateW / 2 - 24, y: compound.y + compound.h, w: 48, h: northY - compound.y - compound.h },
     { x: roadX, y: garrisonGapY + 46, w: garrison.x - roadX + 40, h: 48 },
+    // Inside the compound: from the gate up to the boss's door.
+    { x: gateX + gateW / 2 - 24, y: compound.y + WALL + 100, w: 48, h: compound.h - WALL * 2 - 100 },
   ];
 
   const walls = wallRing(compound, gateX, gateW);
