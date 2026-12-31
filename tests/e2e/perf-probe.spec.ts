@@ -8,29 +8,42 @@ type G = { loop: { actualFps: number; delta: number }; scene: { getScene: (k: st
 
 async function measure(page: import("@playwright/test").Page, label: string, ms = 2500): Promise<void> {
   const r = await page.evaluate(async (span) => {
-    const game = (window as unknown as { __galewakeGame: G }).__galewakeGame;
-    const scene = game.scene.getScene("island") ?? game.scene.getScene("sea");
-    const orig = scene.update.bind(scene);
+    type Ev = { on: (n: string, f: () => void) => void; off: (n: string, f: () => void) => void };
+    const game = (window as unknown as { __galewakeGame: G & { events: Ev } }).__galewakeGame;
+    const active = (window as unknown as { __galewake?: { scene?: string } }).__galewake?.scene ?? "island";
+    const scene = game.scene.getScene(active);
     let upd = 0;
+    let ren = 0;
     let frames = 0;
-    scene.update = (t: number, d: number) => {
-      const a = performance.now();
-      orig(t, d);
-      upd += performance.now() - a;
+    let a = 0;
+    let b = 0;
+    const onStep = () => (a = performance.now());
+    const onPost = () => (upd += performance.now() - a);
+    const onPre = () => (b = performance.now());
+    const onRen = () => {
+      ren += performance.now() - b;
       frames += 1;
     };
+    game.events.on("step", onStep);
+    game.events.on("poststep", onPost);
+    game.events.on("prerender", onPre);
+    game.events.on("postrender", onRen);
     const t0 = performance.now();
     await new Promise((res) => setTimeout(res, span));
     const wall = performance.now() - t0;
-    scene.update = orig;
+    game.events.off("step", onStep);
+    game.events.off("poststep", onPost);
+    game.events.off("prerender", onPre);
+    game.events.off("postrender", onRen);
     const kinds: Record<string, number> = {};
     for (const c of scene.children.list as Array<{ type: string; visible: boolean }>) {
       const k = c.type + (c.visible ? "" : "(hidden)");
       kinds[k] = (kinds[k] ?? 0) + 1;
     }
-    return { frameMs: wall / Math.max(1, frames), updateMs: upd / Math.max(1, frames), frames, kinds };
+    const n = Math.max(1, frames);
+    return { frameMs: wall / n, updateMs: upd / n, renderMs: ren / n, frames, kinds };
   }, ms);
-  console.log(`PERF ${label}: frame ${r.frameMs.toFixed(1)} ms, update ${r.updateMs.toFixed(1)} ms, frames ${r.frames}, objects ${JSON.stringify(r.kinds)}`);
+  console.log(`PERF ${label}: frame ${r.frameMs.toFixed(1)} ms, update ${r.updateMs.toFixed(1)} ms, render ${r.renderMs.toFixed(1)} ms, frames ${r.frames}, objects ${JSON.stringify(r.kinds)}`);
 }
 
 async function hide(page: import("@playwright/test").Page, what: string): Promise<void> {
