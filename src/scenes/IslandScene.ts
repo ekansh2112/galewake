@@ -1432,9 +1432,17 @@ export class IslandScene extends Phaser.Scene {
       },
       placeAt: (x, y) => this.player.setPosition(x, y),
       placeNearGuard: () => {
+        // Bring a marine to the captain instead of the captain to a post, which on the big
+        // islands can sit behind a fence. The marine holds still there for a few seconds.
         const guard = this.guards[0];
         if (!guard) return;
-        this.player.setPosition(guard.x - 36, guard.y);
+        const spot = { x: this.player.x + 36, y: this.player.y };
+        guard.x = spot.x;
+        guard.y = spot.y;
+        guard.route = { a: { ...spot }, b: { ...spot } };
+        guard.state = "patrol";
+        guard.pauseMs = 4000;
+        guard.facing = Math.PI;
         this.facing = "right";
       },
       grantSigils: () => {
