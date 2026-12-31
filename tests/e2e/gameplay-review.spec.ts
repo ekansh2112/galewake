@@ -1,0 +1,109 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ISLANDS, TOUCH, collectErrors, debug, dockIsland, shot, startVoyage, tapGame } from "./helpers";
+import { getIslandLayout } from "../../src/core/islandLayout";
+
+// Dec 31 2026 gameplay pass: bigger islands, the Wake Sigil boss gate, and Heat that
+// depends on being seen. Saves review screenshots to the artifacts folder.
+
+async function placeAt(page: Page, x: number, y: number): Promise<void> {
+  await page.evaluate(([px, py]) => window.__galewake?.placeAt(px!, py!), [x, y]);
+  await page.waitForTimeout(250);
+}
+
+test.describe("gameplay pass", () => {
+  test("Lantern Quay: big map, sealed gate, three sigils open the way to the boss", async ({ page }) => {
+    const errors = collectErrors(page);
+    await startVoyage(page);
+    await dockIsland(page, "lantern-quay");
+    await page.evaluate(() => window.__galewake?.grantInvulnerability(600_000));
+    const layout = getIslandLayout("lantern-quay");
+    let state = await debug(page);
+    expect(state.map?.width).toBeGreaterThanOrEqual(3200);
+    expect(state.sigils).toBe(0);
+    expect(state.gateOpen).toBe(false);
+    await shot(page, "review-lq-1-landing.png");
+
+    await placeAt(page, layout.npc.x + 300, layout.npc.y - 140);
+    await shot(page, "review-lq-2-town.png");
+
+    // The gate is solid: walking into it from the front does not get the captain through.
+    await placeAt(page, layout.bossGate.x, layout.bossGate.y + 80);
+    state = await debug(page);
+    expect(state.interactTarget).toBe("READ THE GATE");
+    await shot(page, "review-lq-3-gate-shut.png");
+    await page.keyboard.down("KeyW");
+    await page.waitForTimeout(1200);
+    await page.keyboard.up("KeyW");
+    state = await debug(page);
+    expect(state.player.y).toBeGreaterThan(layout.gateCollider.y + layout.gateCollider.h);
+
+    // Hidden sigil inside the ring of trees.
+    const hidden = layout.sigils.find((s) => s.source === "hidden")!;
+    await placeAt(page, hidden.x, hidden.y);
+    expect((await debug(page)).sigils).toBe(1);
+    await placeAt(page, hidden.x + 60, hidden.y + 160);
+    await shot(page, "review-lq-4-wilds.png");
+
+    // Garrison sigil: at Heat 0, taking it in a marine's sight raises Heat.
+    const garrison = layout.sigils.find((s) => s.source === "garrison")!;
+    await placeAt(page, garrison.x - 120, garrison.y - 60);
+    await shot(page, "review-lq-5-garrison.png");
+    await placeAt(page, garrison.x, garrison.y);
+    expect((await debug(page)).sigils).toBe(2);
+
+    // Favour: find the item, bring it back.
+    await placeAt(page, layout.favourItem.x, layout.favourItem.y);
+    await placeAt(page, layout.favourNpc.x, layout.favourNpc.y + 30);
+    expect((await debug(page)).interactTarget).toMatch(/^TALK:/);
+    await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__galewake?.closeOverlay());
+    state = await debug(page);
+    expect(state.sigils).toBe(3);
+    expect(state.gateOpen).toBe(true);
+
+    // Through the gate: the boss's guard steps out, and the arena door is inside.
+    await placeAt(page, layout.bossGate.x, layout.bossGate.y + 80);
+    await page.keyboard.down("KeyW");
+    await page.waitForTimeout(1500);
+    await page.keyboard.up("KeyW");
+    state = await debug(page);
+    expect(state.player.y).toBeLessThan(layout.gateCollider.y);
+    await page.waitForTimeout(400);
+    await shot(page, "review-lq-6-compound.png");
+    await placeAt(page, layout.bossDoor.x, layout.bossDoor.y + 50);
+    expect((await debug(page)).interactTarget).toBe("ENTER BOSS");
+    expect(errors).toEqual([]);
+  });
+
+  test("Heat 0 marines only watch; at Heat 2 a marine who sees the captain gives chase", async ({ page }) => {
+    await startVoyage(page);
+    await dockIsland(page, "lantern-quay");
+    await page.evaluate(() => window.__galewake?.grantInvulnerability(600_000));
+    await page.evaluate(() => window.__galewake?.placeNearGuard());
+    await page.waitForTimeout(1200);
+    let state = await debug(page);
+    expect(state.marinesChasing).toBe(0);
+    expect(state.heat).toBe(0);
+    await page.evaluate(() => window.__galewake?.setHeat(2));
+    await page.evaluate(() => window.__galewake?.placeNearGuard());
+    await page.waitForTimeout(1200);
+    state = await debug(page);
+    expect(state.marinesChasing).toBeGreaterThan(0);
+    await shot(page, "review-heat-chase.png");
+  });
+
+  for (const island of ISLANDS) {
+    test(`${island.name}: landing and wilds`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await startVoyage(page);
+      await dockIsland(page, island.id);
+      await page.evaluate(() => window.__galewake?.grantInvulnerability(600_000));
+      const layout = getIslandLayout(island.id);
+      await shot(page, `review-${island.id}-landing.png`);
+      await placeAt(page, layout.favourItem.x + 200, layout.favourItem.y + 60);
+      await shot(page, `review-${island.id}-wilds.png`);
+      expect(errors).toEqual([]);
+    });
+  }
+});
