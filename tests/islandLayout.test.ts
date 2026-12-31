@@ -4,10 +4,13 @@ import {
   getIslandLayout,
   isInWater,
   isWalkable,
+  lineOfSight,
+  reachableFrom,
   rectsOverlap,
   shipRect,
 } from "../src/core/islandLayout";
 import { ISLANDS } from "../src/core/worldData";
+import { FOOT_WALK_SPEED } from "../src/input/stickMath";
 
 describe("island layouts", () => {
   it("covers all six islands with a water-docked ship and a walkable spawn", () => {
@@ -19,46 +22,61 @@ describe("island layouts", () => {
       expect(rectsOverlap(shipRect(layout), layout.land)).toBe(false);
       expect(rectsOverlap(shipRect(layout), layout.pier)).toBe(false);
       expect(shipRect(layout).x + shipRect(layout).w).toBeLessThan(layout.pier.x);
-      expect(layout.ship.x).toBeLessThan(layout.water.w);
-      expect(layout.mapWidth).toBeGreaterThanOrEqual(1280);
-      expect(layout.mapHeight).toBeGreaterThanOrEqual(720);
-      expect(isWalkable(layout, layout.npc.x, layout.npc.y)).toBe(true);
-      for (const npc of layout.extraNpcs) {
-        expect(isWalkable(layout, npc.x, npc.y)).toBe(true);
-      }
-      expect(isWalkable(layout, layout.bossGate.x, layout.bossGate.y + 70)).toBe(true);
-      for (const chest of layout.chests) {
-        expect(isWalkable(layout, chest.x, chest.y)).toBe(true);
-      }
-      for (const collider of layout.colliders) {
-        expect(isWalkable(layout, layout.spawn.x, layout.spawn.y)).toBe(true);
-        expect(
-          layout.spawn.x >= collider.x &&
-            layout.spawn.x <= collider.x + collider.w &&
-            layout.spawn.y >= collider.y &&
-            layout.spawn.y <= collider.y + collider.h,
-        ).toBe(false);
-      }
     }
   });
 
-  it("keeps the Lantern Quay ship moored in water beside the pier", () => {
+  it("makes every island at least 2.5 screens wide and tall, bigger at higher tiers", () => {
+    for (const island of ISLANDS) {
+      const layout = getIslandLayout(island.id);
+      expect(layout.mapWidth).toBeGreaterThanOrEqual(1280 * 2.5);
+      expect(layout.mapHeight).toBeGreaterThanOrEqual(720 * 2.5);
+    }
+    expect(getIslandLayout("iron-spire").mapWidth).toBeGreaterThan(getIslandLayout("lantern-quay").mapWidth);
+  });
+
+  it("lets the captain reach every NPC, chest, sigil and the favour item, but not the boss until the gate opens", () => {
+    for (const island of ISLANDS) {
+      const layout = getIslandLayout(island.id);
+      const closed = reachableFrom(layout, false);
+      const open = reachableFrom(layout, true);
+      const name = island.id;
+      expect([name, closed(layout.npc.x, layout.npc.y)]).toEqual([name, true]);
+      expect([name, closed(layout.favourNpc.x, layout.favourNpc.y)]).toEqual([name, true]);
+      expect([name, closed(layout.favourItem.x, layout.favourItem.y)]).toEqual([name, true]);
+      for (const npc of layout.extraNpcs) expect([name, closed(npc.x, npc.y)]).toEqual([name, true]);
+      for (const chest of layout.chests) expect([name, "chest", closed(chest.x, chest.y)]).toEqual([name, "chest", true]);
+      for (const sigil of layout.sigils) expect([name, sigil.source, closed(sigil.x, sigil.y)]).toEqual([name, sigil.source, true]);
+      expect([name, "gate front", closed(layout.bossGate.x, layout.bossGate.y + 60)]).toEqual([name, "gate front", true]);
+      expect([name, "door shut", closed(layout.bossDoor.x, layout.bossDoor.y)]).toEqual([name, "door shut", false]);
+      expect([name, "door open", open(layout.bossDoor.x, layout.bossDoor.y)]).toEqual([name, "door open", true]);
+      expect([name, "ferry", open(layout.ferry.x, layout.ferry.y)]).toEqual([name, "ferry", true]);
+    }
+  });
+
+  it("puts the boss door well over six seconds' walk from the pier", () => {
+    for (const island of ISLANDS) {
+      const layout = getIslandLayout(island.id);
+      const straight = Math.hypot(layout.bossDoor.x - layout.spawn.x, layout.bossDoor.y - layout.spawn.y);
+      expect(straight / FOOT_WALK_SPEED).toBeGreaterThan(6);
+    }
+  });
+
+  it("blocks marine sight with walls and houses but not open ground", () => {
     const layout = getIslandLayout("lantern-quay");
-    const hull = shipRect(layout);
-    expect(layout.mapWidth).toBe(1600);
-    expect(layout.mapHeight).toBe(720);
-    expect(hull.x).toBeGreaterThanOrEqual(0);
-    expect(hull.x + hull.w).toBeLessThan(layout.water.w);
-    expect(hull.x + hull.w).toBeLessThanOrEqual(layout.pier.x);
-    expect(hull.y).toBeGreaterThan(layout.pier.y - 40);
-    expect(hull.y + hull.h).toBeLessThan(layout.pier.y + layout.pier.h + 40);
-    expect(isWalkable(layout, layout.spawn.x, layout.spawn.y)).toBe(true);
-    expect(isOnPierSafe(layout)).toBe(true);
+    const c = layout.compound;
+    const inside = { x: c.x + c.w / 2, y: c.y + c.h / 2 };
+    const outside = { x: c.x + c.w / 2, y: c.y + c.h + 200 };
+    const leftOfGate = layout.gateCollider.x - 200;
+    expect(lineOfSight(layout, leftOfGate, inside.y, leftOfGate, outside.y)).toBe(false);
+    expect(lineOfSight(layout, layout.spawn.x, layout.spawn.y, layout.spawn.x + 100, layout.spawn.y)).toBe(true);
+  });
+
+  it("gives every island its own favour and hazards to match its biome", () => {
+    const names = new Set(ISLANDS.map((island) => getIslandLayout(island.id).favour.npcName));
+    expect(names.size).toBe(6);
+    expect(getIslandLayout("cinder-shoals").hazards.every((h) => h.kind === "lava")).toBe(true);
+    expect(getIslandLayout("cinder-shoals").hazards.length).toBeGreaterThan(3);
+    expect(getIslandLayout("mirelight-mangrove").hazards.every((h) => h.kind === "mud")).toBe(true);
+    expect(getIslandLayout("lantern-quay").hazards).toHaveLength(0);
   });
 });
-
-function isOnPierSafe(layout: ReturnType<typeof getIslandLayout>): boolean {
-  const pierMidX = layout.pier.x + layout.pier.w / 2;
-  const pierMidY = layout.pier.y + layout.pier.h / 2;
-  return pierMidX > layout.water.w - 60 && pierMidX < layout.land.x + 80 && pierMidY > 300;
-}

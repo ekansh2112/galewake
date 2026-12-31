@@ -260,6 +260,15 @@ export interface SaveState {
   fog: FogSnapshot;
   ending: EndingId | null;
   admiralDefeated: boolean;
+  /** Per-island progress toward the boss gate. Missing in saves from before Dec 31 2026. */
+  islands?: Partial<Record<IslandId, IslandProgress>>;
+}
+
+export interface IslandProgress {
+  /** Wake Sigils found here: from the favour NPC, the garrison and a hidden spot. */
+  sigils: Array<"favour" | "garrison" | "hidden">;
+  itemFound: boolean;
+  favourDone: boolean;
 }
 
 export interface DerivedStats {

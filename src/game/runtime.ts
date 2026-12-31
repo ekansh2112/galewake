@@ -76,6 +76,8 @@ export interface GalewakeDebug {
   placeForBroadside: () => void;
   placeAt: (x: number, y: number) => void;
   placeNearGuard: () => void;
+  /** Test hook: hand over this island's three Wake Sigils. */
+  grantSigils: () => void;
   placeNearBoss: () => void;
   setBossHp: (hp: number) => void;
   unlockEcho: (artId: EchoArtId) => void;
@@ -128,6 +130,10 @@ export interface GalewakeInspection {
   patrolHp: number;
   invulnerable: boolean;
   nowMs: number;
+  map?: { width: number; height: number };
+  sigils?: number;
+  gateOpen?: boolean;
+  heatPhase?: string;
   invulnerableUntil: number;
   ui: Array<{ id: string; x: number; y: number; w: number; h: number }>;
   swingActive: boolean;
@@ -351,6 +357,7 @@ class GameRuntime {
       placeForBroadside: () => runtime.debugActions.placeForBroadside?.(),
       placeAt: (x, y) => runtime.debugActions.placeAt?.(x, y),
       placeNearGuard: () => runtime.debugActions.placeNearGuard?.(),
+      grantSigils: () => runtime.debugActions.grantSigils?.(),
       placeNearBoss: () => runtime.debugActions.placeNearBoss?.(),
       setBossHp: (hp) => runtime.debugActions.setBossHp?.(hp),
       unlockEcho: (artId) => runtime.debugActions.unlockEcho?.(artId),

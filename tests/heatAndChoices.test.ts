@@ -46,8 +46,8 @@ describe("heatAndChoices", () => {
   });
 
   it("escalates marine patrols with Heat and decays Heat after a quiet stretch", () => {
-    expect(islandMarineCount(1, 0)).toBe(2);
-    expect(islandMarineCount(1, 3)).toBe(5);
+    expect(islandMarineCount(1, 0)).toBe(3);
+    expect(islandMarineCount(1, 3)).toBe(6);
     expect(marineHitPoints(1, 3)).toBeGreaterThan(marineHitPoints(1, 0));
 
     const seen = decayHeatOverTime(2, 4000, 2000, true);

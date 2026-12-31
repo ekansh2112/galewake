@@ -6,6 +6,7 @@ import type {
   GameEventPayloads,
   HeatLevel,
   IslandId,
+  IslandProgress,
   SaveState,
   UpgradeId,
   Vec2,
@@ -143,6 +144,34 @@ export class GameSession {
     const before = this.state.heat;
     this.raiseHeat(1);
     return this.state.heat !== before;
+  }
+
+  /** Found a Wake Sigil on this island. Returns false if it was already found. */
+  collectSigil(islandId: IslandId, source: IslandProgress["sigils"][number]): boolean {
+    const progress = this.mutableProgress(islandId);
+    if (progress.sigils.includes(source)) return false;
+    progress.sigils.push(source);
+    return true;
+  }
+
+  markFavourItemFound(islandId: IslandId): void {
+    this.mutableProgress(islandId).itemFound = true;
+  }
+
+  /** Hand the favour item back: the NPC gives their Wake Sigil and a little gold. */
+  completeFavour(islandId: IslandId): boolean {
+    const progress = this.mutableProgress(islandId);
+    if (!progress.itemFound || progress.favourDone) return false;
+    progress.favourDone = true;
+    this.addGold(20 + getIsland(islandId).tier * 10);
+    this.collectSigil(islandId, "favour");
+    return true;
+  }
+
+  private mutableProgress(islandId: IslandId): IslandProgress {
+    this.state.islands ??= {};
+    const progress = (this.state.islands[islandId] ??= { sigils: [], itemFound: false, favourDone: false });
+    return progress;
   }
 
   /** Pay a dock clerk to lose one level of Heat. */

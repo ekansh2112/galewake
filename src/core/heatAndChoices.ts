@@ -74,8 +74,9 @@ export function clampHeat(value: number): HeatLevel {
   return clamped as HeatLevel;
 }
 
+/** Marines on an island: the garrison (2 + tier) plus one more per level of Heat. */
 export function islandMarineCount(tier: number, heat: number): number {
-  return Math.min(6, 1 + Math.max(1, tier) + clampHeat(heat));
+  return Math.min(8, 2 + Math.max(1, tier) + clampHeat(heat));
 }
 
 export function marineHitPoints(tier: number, heat: number): number {
