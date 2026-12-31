@@ -561,10 +561,12 @@ adb shell input tap "$CLOSE_X" "$CLOSE_Y"
 sleep 0.7
 adb exec-out screencap -p > "$OUT_DIR/screen2-android-dialogue-closed.png"
 NAVY_AFTER="$(dialogue_navy_pixels "$OUT_DIR/screen2-android-dialogue-closed.png")"
-echo "navy after close: ${NAVY_AFTER} (open was ${NAVY})"
-# Open dialogue fills this region with dark navy. Closed quay still has a few
-# thousand dark pixels from water shadows and HUD, so require a large drop.
-if [ "$NAVY_AFTER" -ge 20000 ] || [ "$NAVY_AFTER" -ge $((NAVY / 8)) ]; then
+OVERLAY_AFTER="$(cdp_eval 'String(window.__galewake?.overlay ?? "")' 2>/dev/null || echo "")"
+echo "navy after close: ${NAVY_AFTER} (open was ${NAVY}), overlay=${OVERLAY_AFTER}"
+# Open dialogue fills this region with dark navy. The closed quay keeps some dark
+# pixels from outlines, water and the HUD (more since the island art redraw), so
+# require the game to report no dialogue and a large drop in navy pixels.
+if [ "$OVERLAY_AFTER" = "dialogue" ] || [ "$NAVY_AFTER" -ge $((NAVY / 8)) ]; then
   echo "Dialogue panel stayed open after CLOSE." >&2
   save_failure_evidence
   exit 1
