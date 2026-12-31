@@ -21,8 +21,9 @@ x, y = pose.get("x"), pose.get("y")
 if x is None or y is None:
     print(scene, overlay, target, 0, 0)
     raise SystemExit(0)
-# Lantern Quay sits at (1180, 4920) on the sea map.
-ddx, ddy = 1180 - x, 4920 - y
+# Lantern Quay's pier tip (dockPoint in worldData.ts): the island sits at (1180, 4920)
+# with radius 220, and ships tie up 0.62 of a radius south of it.
+ddx, ddy = 1180 - x, 5056 - y
 dist = math.hypot(ddx, ddy) or 1.0
 # Docking range is 96 px, so slow down near it rather than overshoot.
 reach = 46 if dist > 500 else 30 if dist > 250 else 22
