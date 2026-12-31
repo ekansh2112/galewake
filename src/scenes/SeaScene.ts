@@ -196,6 +196,8 @@ export class SeaScene extends Phaser.Scene {
     if (runtime.overlay !== "defeat") {
       this.integrate(dt);
       this.updatePatrols(dt);
+      const hunted = this.patrols.some((p) => p.state === "chase");
+      soundEngine.setIntensity(hunted ? 2 : session.snapshot.heat > 0 || session.bountyTier() > 0 ? 1 : 0);
       this.syncPatrolCount(dt);
       this.updateShots(dt);
       this.updatePickups();

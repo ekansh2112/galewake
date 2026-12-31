@@ -98,6 +98,7 @@ export class BossScene extends Phaser.Scene {
     runtime.overlay = "none";
     runtime.requireSession().setMode("foot");
     soundEngine.playMusic("boss");
+    soundEngine.setIntensity(2);
 
     const palette = ARENA[this.islandId];
     this.cameras.main.setBackgroundColor(palette.bg);

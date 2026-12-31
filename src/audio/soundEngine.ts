@@ -1,3 +1,6 @@
+import { SONGS, compose, songKey, type Composition, type DrumKind, type NoteEvent } from "./music";
+
+export type { NoteEvent } from "./music";
 export type MusicTrack = "title" | "sea" | "island" | "boss" | "none";
 export type SfxId =
   | "cannon"
@@ -35,14 +38,6 @@ export const SYNTH_DEFAULTS = {
 const MUSIC_KEY = "galewake.musicMuted";
 const SFX_KEY = "galewake.sfxMuted";
 
-export interface NoteEvent {
-  t: number;
-  n: number;
-  d: number;
-  ch: "sine" | "tri";
-  vol?: number;
-}
-
 function midi(n: number): number {
   return 440 * 2 ** ((n - 69) / 12);
 }
@@ -71,7 +66,15 @@ export class SoundEngine {
   private sfxFilter: BiquadFilterNode | null = null;
   private musicTimer: number | null = null;
   private track: MusicTrack = "none";
+  private songId = "";
+  private song: Composition | null = null;
   private step = 0;
+  private nextStepAt = 0;
+  private songBus: GainNode | null = null;
+  private echoIn: GainNode | null = null;
+  private echoDelay: DelayNode | null = null;
+  private intensity = 0;
+  private readonly compositions = new Map<string, Composition>();
   musicMuted = readFlag(MUSIC_KEY);
   sfxMuted = readFlag(SFX_KEY);
 
@@ -95,8 +98,19 @@ export class SoundEngine {
     this.sfxFilter.frequency.value = SYNTH_DEFAULTS.filterHz + 200;
     this.musicGain.gain.value = this.musicMuted ? 0 : SYNTH_DEFAULTS.musicGain;
     this.sfxGain.gain.value = this.sfxMuted ? 0 : SYNTH_DEFAULTS.sfxGain;
-    this.musicGain.connect(this.musicFilter);
-    this.musicFilter.connect(this.ctx.destination);
+    // Pitched music voices go through the warm low-pass; drums skip it so they stay crisp.
+    this.musicFilter.connect(this.musicGain);
+    this.musicGain.connect(this.ctx.destination);
+    // A soft echo on the lead gives the tunes some room.
+    this.echoIn = this.ctx.createGain();
+    this.echoIn.gain.value = 0.22;
+    this.echoDelay = this.ctx.createDelay(1.5);
+    const feedback = this.ctx.createGain();
+    feedback.gain.value = 0.3;
+    this.echoIn.connect(this.echoDelay);
+    this.echoDelay.connect(feedback);
+    feedback.connect(this.echoDelay);
+    this.echoDelay.connect(this.musicFilter);
     this.sfxGain.connect(this.sfxFilter);
     this.sfxFilter.connect(this.ctx.destination);
   }
@@ -123,18 +137,124 @@ export class SoundEngine {
     return this.sfxMuted;
   }
 
-  playMusic(track: MusicTrack): void {
-    if (this.track === track) return;
+  /**
+   * Play a track; islands pass their id to get their own song. Switching crossfades, and the
+   * scheduler queues notes slightly ahead on the audio clock so timing stays tight.
+   */
+  playMusic(track: MusicTrack, variant?: string): void {
+    const id = track === "none" ? "" : songKey(track, variant);
+    if (this.track === track && this.songId === id) return;
     this.track = track;
-    this.step = 0;
-    if (this.musicTimer !== null) {
-      window.clearInterval(this.musicTimer);
+    this.songId = id;
+    this.fadeOutSong();
+    if (!id) {
+      if (this.musicTimer !== null) window.clearInterval(this.musicTimer);
       this.musicTimer = null;
+      this.song = null;
+      return;
     }
-    if (track === "none") return;
-    const bpm = track === "boss" ? 92 : track === "title" ? 72 : track === "island" ? 76 : 68;
-    const interval = (60_000 / bpm) / 2;
-    this.musicTimer = window.setInterval(() => this.tickMusic(), interval);
+    this.song = this.composition(id);
+    this.step = 0;
+    this.nextStepAt = 0;
+    if (this.musicTimer === null) this.musicTimer = window.setInterval(() => this.scheduleMusic(), 25);
+  }
+
+  /** 0 calm, 1 wanted (arpeggio and hats join), 2 chased (the full drum kit). */
+  setIntensity(level: number): void {
+    this.intensity = Math.max(0, Math.min(2, Math.round(level)));
+  }
+
+  get musicIntensity(): number {
+    return this.intensity;
+  }
+
+  get currentSong(): string {
+    return this.songId;
+  }
+
+  private composition(id: string): Composition {
+    let c = this.compositions.get(id);
+    if (!c) {
+      c = compose(SONGS[id]!);
+      this.compositions.set(id, c);
+    }
+    return c;
+  }
+
+  private fadeOutSong(): void {
+    if (!this.ctx || !this.songBus) return;
+    const bus = this.songBus;
+    const now = this.ctx.currentTime;
+    bus.gain.cancelScheduledValues(now);
+    bus.gain.setValueAtTime(bus.gain.value, now);
+    bus.gain.linearRampToValueAtTime(0, now + 0.7);
+    window.setTimeout(() => bus.disconnect(), 900);
+    this.songBus = null;
+  }
+
+  private scheduleMusic(): void {
+    const song = this.song;
+    if (!this.ctx || !this.musicFilter || !this.musicGain || !song || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    if (!this.songBus) {
+      this.songBus = this.ctx.createGain();
+      this.songBus.gain.setValueAtTime(0, now);
+      this.songBus.gain.linearRampToValueAtTime(1, now + 0.9);
+      this.songBus.connect(this.musicFilter);
+      if (this.echoDelay) this.echoDelay.delayTime.value = song.stepSec * 3;
+      this.nextStepAt = now + 0.05;
+    }
+    // After a stall (a hidden tab), pick up from now instead of rushing to catch up.
+    if (this.nextStepAt < now - 0.2) this.nextStepAt = now + 0.05;
+    while (this.nextStepAt < now + 0.15) {
+      const index = this.step % song.steps.length;
+      const when = this.nextStepAt + (index % 2 === 1 ? song.swing * song.stepSec : 0);
+      for (const event of song.steps[index] ?? []) {
+        if ((event.layer ?? 0) > this.intensity) continue;
+        this.tone(when, midi(event.n), event.d, event.ch, event.vol ?? 0.12, this.songBus, event.echo ? this.echoIn : null);
+      }
+      for (const hit of song.drums[index] ?? []) {
+        if (hit.layer > this.intensity) continue;
+        this.drum(when, hit.kind, hit.vol);
+      }
+      this.step += 1;
+      this.nextStepAt += song.stepSec;
+    }
+  }
+
+  /** Synth drums: a pitch-dropping sine kick, a noise snare and a ticking hat. */
+  private drum(when: number, kind: DrumKind, vol: number): void {
+    if (!this.ctx || !this.musicGain) return;
+    if (kind === "kick") {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(130, when);
+      osc.frequency.exponentialRampToValueAtTime(42, when + 0.14);
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.exponentialRampToValueAtTime(0.42 * vol, when + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.22);
+      osc.connect(gain);
+      gain.connect(this.musicGain);
+      osc.start(when);
+      osc.stop(when + 0.25);
+      return;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseSource();
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = kind === "hat" ? "highpass" : "bandpass";
+    filter.frequency.value = kind === "hat" ? 6500 : 1700;
+    const gain = this.ctx.createGain();
+    const len = kind === "hat" ? 0.035 : 0.13;
+    gain.gain.setValueAtTime((kind === "hat" ? 0.05 : 0.2) * vol, when);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + len);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicGain);
+    src.start(when, Math.random());
+    src.stop(when + len + 0.02);
+    if (kind === "snare") this.tone(when, 190, 0.05, "tri", 0.06 * vol, this.musicGain);
   }
 
   stopMusic(): void {
@@ -251,17 +371,22 @@ export class SoundEngine {
 
   private noiseBuffer: AudioBuffer | null = null;
 
-  /** Filtered noise that swells in and out, used for surf, wind and crackle. */
-  private noise(when: number, dur: number, vol: number, lowpassHz: number): void {
-    if (!this.ctx || !this.sfxGain) return;
+  private noiseSource(): AudioBuffer {
     if (!this.noiseBuffer) {
-      const len = this.ctx.sampleRate * 2;
-      this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const ctx = this.ctx!;
+      const len = ctx.sampleRate * 2;
+      this.noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = this.noiseBuffer.getChannelData(0);
       for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
     }
+    return this.noiseBuffer;
+  }
+
+  /** Filtered noise that swells in and out, used for surf, wind and crackle. */
+  private noise(when: number, dur: number, vol: number, lowpassHz: number): void {
+    if (!this.ctx || !this.sfxGain) return;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
+    src.buffer = this.noiseSource();
     const filter = this.ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = lowpassHz;
@@ -276,25 +401,14 @@ export class SoundEngine {
     src.stop(when + dur + 0.05);
   }
 
-  private tickMusic(): void {
-    if (!this.ctx || !this.musicGain || this.track === "none") return;
-    const pattern = PATTERNS[this.track];
-    const beat = this.step % pattern.length;
-    const events = pattern[beat] ?? [];
-    const now = this.ctx.currentTime;
-    for (const event of events) {
-      this.tone(now, midi(event.n), event.d, event.ch, event.vol ?? 0.12, this.musicGain);
-    }
-    this.step += 1;
-  }
-
   private tone(
     when: number,
     freq: number,
     dur: number,
     type: "sine" | "tri",
     vol: number,
-    dest?: GainNode,
+    dest?: AudioNode | null,
+    echo?: AudioNode | null,
   ): void {
     if (!this.ctx) return;
     const osc = this.ctx.createOscillator();
@@ -307,70 +421,18 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, when + dur + SYNTH_DEFAULTS.releaseMs / 1000);
     osc.connect(gain);
     gain.connect(dest ?? this.sfxGain ?? this.ctx.destination);
+    if (echo) gain.connect(echo);
     osc.start(when);
     osc.stop(when + dur + SYNTH_DEFAULTS.releaseMs / 1000 + 0.02);
   }
 }
 
-function bar(notes: Array<[number, number, NoteEvent["ch"], number?]>): NoteEvent[] {
-  return notes.map(([n, d, ch, vol], i) => ({
-    t: i,
-    n,
-    d,
-    ch,
-    ...(vol !== undefined ? { vol } : {}),
-  }));
-}
-
-export const TITLE: NoteEvent[][] = [
-  bar([[57, 0.42, "sine", 0.12], [45, 0.5, "sine", 0.1]]),
-  bar([[60, 0.38, "tri", 0.1]]),
-  bar([[64, 0.42, "sine", 0.12], [48, 0.5, "sine", 0.1]]),
-  bar([[62, 0.38, "tri", 0.1]]),
-  bar([[60, 0.42, "sine", 0.12], [45, 0.5, "sine", 0.1]]),
-  bar([[57, 0.38, "tri", 0.1]]),
-  bar([[55, 0.42, "sine", 0.12], [43, 0.5, "sine", 0.1]]),
-  bar([[52, 0.46, "tri", 0.1]]),
-];
-
-export const SEA: NoteEvent[][] = [
-  bar([[52, 0.48, "sine", 0.11], [40, 0.56, "sine", 0.1]]),
-  bar([[55, 0.42, "tri", 0.09]]),
-  bar([[59, 0.48, "sine", 0.11], [43, 0.56, "sine", 0.1]]),
-  bar([[62, 0.42, "tri", 0.09]]),
-  bar([[64, 0.48, "sine", 0.11], [40, 0.56, "sine", 0.1]]),
-  bar([[62, 0.42, "tri", 0.09]]),
-  bar([[59, 0.48, "sine", 0.11], [47, 0.56, "sine", 0.1]]),
-  bar([[55, 0.5, "tri", 0.09]]),
-];
-
-export const ISLAND: NoteEvent[][] = [
-  bar([[48, 0.46, "sine", 0.11], [36, 0.54, "sine", 0.1]]),
-  bar([[52, 0.4, "tri", 0.09]]),
-  bar([[55, 0.46, "sine", 0.11], [43, 0.54, "sine", 0.1]]),
-  bar([[52, 0.4, "tri", 0.09]]),
-  bar([[53, 0.46, "sine", 0.11], [41, 0.54, "sine", 0.1]]),
-  bar([[57, 0.4, "tri", 0.09]]),
-  bar([[55, 0.46, "sine", 0.11], [43, 0.54, "sine", 0.1]]),
-  bar([[50, 0.5, "tri", 0.09]]),
-];
-
-export const BOSS: NoteEvent[][] = [
-  bar([[45, 0.28, "sine", 0.14], [33, 0.36, "sine", 0.13]]),
-  bar([[48, 0.24, "tri", 0.11]]),
-  bar([[52, 0.28, "sine", 0.14], [33, 0.36, "sine", 0.13]]),
-  bar([[51, 0.24, "tri", 0.11]]),
-  bar([[48, 0.28, "sine", 0.14], [36, 0.36, "sine", 0.13]]),
-  bar([[45, 0.24, "tri", 0.11]]),
-  bar([[43, 0.28, "sine", 0.14], [31, 0.36, "sine", 0.13]]),
-  bar([[40, 0.3, "tri", 0.11]]),
-];
-
+/** Every song's pitched steps, by track (islands use Lantern Quay's here). */
 export const PATTERNS: Record<Exclude<MusicTrack, "none">, NoteEvent[][]> = {
-  title: TITLE,
-  sea: SEA,
-  island: ISLAND,
-  boss: BOSS,
+  title: compose(SONGS.title!).steps,
+  sea: compose(SONGS.sea!).steps,
+  island: compose(SONGS["island:lantern-quay"]!).steps,
+  boss: compose(SONGS.boss!).steps,
 };
 
 export function patternUsesOnlyWarmWaves(): boolean {

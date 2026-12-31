@@ -109,6 +109,8 @@ export interface GalewakeInspection {
   hudTop: number;
   howToPlayText: string;
   musicMuted: boolean;
+  /** The song playing and how intense the music is (0 calm, 1 wanted, 2 chase). */
+  music: { song: string; intensity: number };
   sfxMuted: boolean;
   hapticsMuted: boolean;
   hapticPulses: number;
@@ -185,6 +187,7 @@ class GameRuntime {
     | "texts"
     | "howToPlayText"
     | "musicMuted"
+    | "music"
     | "sfxMuted"
     | "hapticsMuted"
     | "hapticPulses"
@@ -401,6 +404,7 @@ class GameRuntime {
       | "texts"
       | "howToPlayText"
       | "musicMuted"
+    | "music"
       | "sfxMuted"
       | "hapticsMuted"
       | "hapticPulses"
@@ -441,6 +445,7 @@ class GameRuntime {
       missingTextures,
       howToPlayText: MOBILE_HOW_TO_PLAY,
       musicMuted: soundEngine.musicMuted,
+      music: { song: soundEngine.currentSong, intensity: soundEngine.musicIntensity },
       sfxMuted: soundEngine.sfxMuted,
       hapticsMuted: haptics.muted,
       hapticPulses: haptics.pulses,

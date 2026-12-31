@@ -210,7 +210,7 @@ export class IslandScene extends Phaser.Scene {
     this.strongboxSprite = null;
     this.snap = session.snapshot;
     this.gateOpen = bossGateState(this.snap, this.islandId).open;
-    soundEngine.playMusic("island");
+    soundEngine.playMusic("island", this.islandId);
     this.cameras.main.setBackgroundColor("#1d89ab");
     this.buildMap();
     const layout = this.layout;
@@ -271,6 +271,8 @@ export class IslandScene extends Phaser.Scene {
 
     this.updateGuards(dt);
     this.encounters.update(dt);
+    const hunted = this.guards.some((g) => g.state === "chase" || g.state === "windup" || g.state === "recover");
+    soundEngine.setIntensity(hunted ? 2 : session.snapshot.heat > 0 || session.bountyTier() > 0 ? 1 : 0);
     this.updateHunters(dt);
     this.updateDrops();
     this.updatePickups();

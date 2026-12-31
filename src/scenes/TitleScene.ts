@@ -34,6 +34,7 @@ export class TitleScene extends Phaser.Scene {
     runtime.sceneKey = "title";
     runtime.overlay = "none";
     soundEngine.playMusic("title");
+    soundEngine.setIntensity(0);
     this.data.reset();
     this.clouds = [];
     this.cameras.main.setBackgroundColor("#105875");
