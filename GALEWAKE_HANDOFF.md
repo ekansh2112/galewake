@@ -151,6 +151,11 @@ Locally on this branch: 89 unit tests pass and 113 of 115 Playwright tests pass 
 
 New checks: `tests/bounty.test.ts`, `tests/bossRetry.test.ts`, `tests/music.test.ts`, island variety tests in `tests/islandLayout.test.ts`, and `tests/e2e/island-depth.spec.ts` (each trial, bounty on arrival, island songs, boss retry). `tests/e2e/gameplay-review.spec.ts` now plays Lantern Quay's sigils the new way.
 
+
+### 5.5 Look prototypes for 2.5D vs 3D (waiting on the owner)
+
+The owner asked whether 2.5D or three.js could make the game more engaging. Two prototypes are in `prototypes/` (see its README) and were sent as claude.ai artifacts: Option 1 is a 3D sea in three.js with 2D islands kept; Option 2 adds depth to the current Phaser game with its own art. A full 3D rebuild (Option 3) was advised against. In the headless test browser (software rendering) the current game ran at about 20 FPS on the sea and 32 on an island, the 2D prototype at 27 to 31, and the 3D sea at about 60 because it renders at 220 rows. The game renders 3x-scaled art at 1280x720, so drawing at native resolution and scaling up could speed up the real game whichever option is picked. Neither prototype has been checked on a real phone. Also waiting: the sea-screen layout (A, B or C), island rebuild order, features and music references from the research page.
+
 ## 6. Known issues and things not done
 
 - **Untested on a real phone.** All Android evidence is from the CI emulator (software GPU, 7 to 15 fps), so 60 FPS on a low-end phone is unconfirmed.
