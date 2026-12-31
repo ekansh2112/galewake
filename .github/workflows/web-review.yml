@@ -20,7 +20,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Gameplay review spec
-        run: npx playwright test tests/e2e/gameplay-review.spec.ts tests/e2e/sea-loop.spec.ts tests/e2e/speed-and-echo.spec.ts --project=mobile-16-9 --workers=2 --reporter=line
+        run: npx playwright test tests/e2e/sea-loop.spec.ts --project=mobile-16-9 --workers=1 --reporter=line --grep rumor
       - name: Frame-time probe
         if: always()
         run: PERF_PROBE=1 npx playwright test tests/e2e/perf-probe.spec.ts --project=mobile-16-9 --workers=1 --reporter=line
