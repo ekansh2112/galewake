@@ -170,6 +170,18 @@ export class GameSession {
     return true;
   }
 
+  markDenCleared(islandId: IslandId): void {
+    this.mutableProgress(islandId).denCleared = true;
+  }
+
+  /** The garrison lieutenant's strongbox key: pickpocketed or taken in a fight. */
+  takeStrongboxKey(islandId: IslandId): boolean {
+    const progress = this.mutableProgress(islandId);
+    if (progress.keyTaken) return false;
+    progress.keyTaken = true;
+    return true;
+  }
+
   markFavourItemFound(islandId: IslandId): void {
     this.mutableProgress(islandId).itemFound = true;
   }

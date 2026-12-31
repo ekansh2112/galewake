@@ -271,6 +271,10 @@ export interface IslandProgress {
   sigils: Array<"favour" | "garrison" | "hidden">;
   itemFound: boolean;
   favourDone: boolean;
+  /** The monster den holding the favour item was destroyed. */
+  denCleared?: boolean;
+  /** The garrison lieutenant's strongbox key is in the captain's pocket. */
+  keyTaken?: boolean;
 }
 
 export interface DerivedStats {

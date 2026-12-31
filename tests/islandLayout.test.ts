@@ -82,6 +82,41 @@ describe("island layouts", () => {
   });
 });
 
+describe("island variety", () => {
+  it("keeps every road clear of walls, fences, water and trees", () => {
+    for (const island of ISLANDS) {
+      const layout = getIslandLayout(island.id);
+      for (const path of layout.paths) {
+        const hit = layout.colliders.find((c) => rectsOverlap(path, c));
+        expect([island.id, hit ?? null]).toEqual([island.id, null]);
+      }
+    }
+  });
+
+  it("gives each island its own trial, monster and shape", () => {
+    const trials = new Set(ISLANDS.map((i) => getIslandLayout(i.id).trial.kind));
+    const monsters = new Set(ISLANDS.map((i) => getIslandLayout(i.id).monster));
+    expect(trials.size).toBe(6);
+    expect(monsters.size).toBe(6);
+    const shapes = new Set(ISLANDS.map((i) => {
+      const l = getIslandLayout(i.id);
+      return `${Math.round(l.compound.x / 100)}:${Math.round(l.garrison.x / 100)}:${Math.round(l.pier.y / 100)}`;
+    }));
+    expect(shapes.size).toBe(6);
+    for (const island of ISLANDS) {
+      const layout = getIslandLayout(island.id);
+      expect(layout.dens.length).toBeGreaterThanOrEqual(4);
+      expect(layout.trial.points.length).toBeGreaterThanOrEqual(3);
+      const reach = reachableFrom(layout, false);
+      for (const p of [...layout.dens, ...layout.trial.points, layout.strongbox, layout.noticeBoard, ...layout.lieutenant.a ? [layout.lieutenant.a] : []]) {
+        expect([island.id, p, reach(p.x, p.y)]).toEqual([island.id, p, true]);
+      }
+    }
+    expect(getIslandLayout("cinder-shoals").lakes.some((l) => l.kind === "lava")).toBe(true);
+    expect(getIslandLayout("iron-spire").lakes.length).toBeGreaterThan(0);
+  });
+});
+
 describe("never stuck", () => {
   it("a captain pushed slightly into a wall can walk back out", () => {
     const layout = getIslandLayout("lantern-quay");

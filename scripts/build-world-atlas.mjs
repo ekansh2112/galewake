@@ -3,6 +3,7 @@
 // Every pixel is drawn here, so the art is original. Run with: npm run atlas
 import path from "node:path";
 import { OUTLINE, Sprite, hex, mix, noise, writeAtlas } from "./pixel-art.mjs";
+import { ENCOUNTER_OUTFITS, encounterFrames } from "./encounter-art.mjs";
 
 const OUT_DIR = path.resolve("public/assets/world");
 const T = 16;
@@ -956,7 +957,8 @@ Object.assign(frames, {
 for (let f = 0; f < 6; f += 1) frames[`butterfly${f}`] = critter("butterfly", f);
 for (let f = 0; f < 2; f += 1) frames[`gull${f}`] = critter("gull", f);
 for (let f = 0; f < 2; f += 1) frames[`crab${f}`] = critter("crab", f);
-for (const [who, outfit] of Object.entries(PEOPLE)) {
+Object.assign(frames, encounterFrames());
+for (const [who, outfit] of Object.entries({ ...PEOPLE, ...ENCOUNTER_OUTFITS })) {
   for (const facing of ["down", "up", "side"]) {
     for (const step of [0, 1]) frames[`${who}_${facing}_${step}`] = person(outfit, facing, step);
   }

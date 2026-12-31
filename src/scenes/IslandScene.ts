@@ -37,6 +37,8 @@ import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
 import { PX_FONT } from "../v7/pixelUi";
 import { IslandAmbience, WORLD, depthAt, treeFrame } from "./islandAmbience";
+import { IslandEncounters } from "./islandEncounters";
+import { islandHunterCount } from "../core/bounty";
 
 type MarineState = "patrol" | "notice" | "chase" | "windup" | "recover" | "search" | "return";
 
@@ -60,6 +62,8 @@ interface Walker {
   posted: boolean;
   lastSeen: { x: number; y: number };
   sees: boolean;
+  /** The garrison lieutenant carries the strongbox key; bounty hunters track the captain. */
+  role?: "lieutenant" | "hunter";
 }
 
 interface IslandNpc {
@@ -83,12 +87,15 @@ const MUD_SLOW = 0.5;
 const PICKUP_RANGE = 44;
 // Ground tileset order: water, shore (water to sand), sand into grass, three grass, then the
 // 16 road tiles by neighbour mask (N=1, E=2, S=4, W=8).
-const GROUND_TILES = ["water0", "shore0", "sand_grass", "grass0", "grass1", "grass2", ...Array.from({ length: 16 }, (_, m) => `path${m}`)];
+const GROUND_TILES = ["water0", "shore0", "sand_grass", "grass0", "grass1", "grass2", ...Array.from({ length: 16 }, (_, m) => `path${m}`), "sand", "lake"];
 const T_WATER = 0;
 const T_SHORE = 1;
 const T_SAND = 2;
 const T_GRASS = 3;
 const T_PATH = 6;
+const T_FLAT = 22;
+/** Inland water or lava: water tiles, or the lava frames on Cinder Shoals. */
+const T_LAKE = 23;
 const SHORE_COL = 3;
 /** Which islander outfit each island's favour NPC wears. */
 const FAVOUR_LOOK: Partial<Record<IslandId, string>> = {
@@ -150,6 +157,9 @@ export class IslandScene extends Phaser.Scene {
   private slashFx: Phaser.GameObjects.Image | null = null;
   private defeated = false;
   private snap!: SaveState;
+  private encounters!: IslandEncounters;
+  private strongboxSprite: Phaser.GameObjects.Image | null = null;
+  private hunterMs = 0;
 
   constructor() {
     super("island");
@@ -191,6 +201,13 @@ export class IslandScene extends Phaser.Scene {
     this.defeated = false;
     const session = runtime.requireSession();
     session.setMode("foot");
+    // Wanted posters: a big bounty puts an unclaimed island's garrison on alert at once.
+    if (session.arriveAtIsland(this.islandId) && !this.lootPopup) {
+      this.lootPopup = `WANTED POSTERS UP · HEAT ${session.snapshot.heat}`;
+      this.lootPopupMs = 2600;
+    }
+    this.hunterMs = 18000;
+    this.strongboxSprite = null;
     this.snap = session.snapshot;
     this.gateOpen = bossGateState(this.snap, this.islandId).open;
     soundEngine.playMusic("island");
@@ -202,6 +219,7 @@ export class IslandScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
     this.cameras.main.setDeadzone(72, 48);
     this.ambience = new IslandAmbience(this, layout, getIsland(this.islandId).biome, this.tall);
+    this.encounters = new IslandEncounters(this, this.encounterHost());
     this.controls = new GameControls(this);
     this.hud = new LiveHud(this);
     this.overlays = new OverlayLayer(this);
@@ -252,6 +270,8 @@ export class IslandScene extends Phaser.Scene {
     this.queuedTalk = false;
 
     this.updateGuards(dt);
+    this.encounters.update(dt);
+    this.updateHunters(dt);
     this.updateDrops();
     this.updatePickups();
     this.updateGate();
@@ -302,20 +322,14 @@ export class IslandScene extends Phaser.Scene {
     }
 
     const progress = islandProgress(this.snap, this.islandId);
-    for (const sigil of layout.sigils) {
-      if (progress.sigils.includes(sigil.source)) continue;
-      this.glow(sigil.x, sigil.y, 0xffd34d, sigil.source);
-      const sprite = this.add.image(sigil.x, sigil.y, WORLD, "sigil_lit").setScale(3).setDepth(depthAt(sigil.y + 33));
-      this.tweens.add({ targets: sprite, y: sigil.y - 8, duration: 900, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
-      this.sigilSprites.set(sigil.source, sprite);
-    }
-    if (!progress.itemFound) {
-      this.glow(layout.favourItem.x, layout.favourItem.y, 0x8ef7ff, "item");
-      this.itemSprite = this.add
-        .image(layout.favourItem.x, layout.favourItem.y, "tiny_town", layout.favour.itemFrame)
-        .setScale(2.8)
-        .setDepth(27);
-    }
+    // The garrison's sigil is locked in the lieutenant's strongbox; the trial's sigil shows up
+    // when the trial is done. The favour item lies in its den until the den is broken.
+    const opened = progress.sigils.includes("garrison");
+    this.strongboxSprite = this.prop(opened ? "strongbox_open" : "strongbox", layout.strongbox.x, layout.strongbox.y + 24, "shadow_m");
+    if (!opened) this.glow(layout.strongbox.x, layout.strongbox.y, 0xffd34d, "garrison");
+    if (!progress.itemFound && progress.denCleared) this.revealFavourItem();
+    this.prop("notice_board", layout.noticeBoard.x, layout.noticeBoard.y + 45, "shadow_m");
+    this.drawLakes();
 
     this.drawBossApproach();
     this.syncHeatSpawns(true);
@@ -336,6 +350,88 @@ export class IslandScene extends Phaser.Scene {
     this.glows.delete(key);
   }
 
+  private showSigilAt(source: "garrison" | "hidden", x: number, y: number): void {
+    if (this.sigilSprites.has(source)) return;
+    this.glow(x, y, 0xffd34d, source);
+    const sprite = this.add.image(x, y, WORLD, "sigil_lit").setScale(3).setDepth(depthAt(y + 33));
+    this.tweens.add({ targets: sprite, y: y - 8, duration: 900, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    this.sigilSprites.set(source, sprite);
+  }
+
+  private revealFavourItem(): void {
+    const layout = this.layout;
+    runtime.requireSession().markDenCleared(this.islandId);
+    if (this.itemSprite || islandProgress(runtime.requireSession().snapshot, this.islandId).itemFound) return;
+    this.glow(layout.favourItem.x, layout.favourItem.y, 0x8ef7ff, "item");
+    this.itemSprite = this.add
+      .image(layout.favourItem.x, layout.favourItem.y, "tiny_town", layout.favour.itemFrame)
+      .setScale(2.8)
+      .setDepth(27);
+  }
+
+  /** The trial is done. The tide trial's sigil waits on the sandbar; the others hand it over. */
+  private revealTrialSigil(): void {
+    const layout = this.layout;
+    const session = runtime.requireSession();
+    if (islandProgress(session.snapshot, this.islandId).sigils.includes("hidden")) return;
+    if (layout.trial.kind === "tides") {
+      this.showSigilAt("hidden", layout.trial.target.x, layout.trial.target.y);
+      return;
+    }
+    session.collectSigil(this.islandId, "hidden");
+    // A sigil rises where the trial ended and flies to the captain.
+    const sprite = this.add.image(layout.trial.target.x, layout.trial.target.y, WORLD, "sigil_lit").setScale(3).setDepth(60);
+    this.tweens.add({ targets: sprite, x: this.player.x, y: this.player.y - 40, duration: 900, ease: "Sine.easeIn", onComplete: () => sprite.destroy() });
+    this.time.delayedCall(950, () => this.announceSigil());
+  }
+
+  private encounterHost() {
+    const scene = this;
+    return {
+      layout: this.layout,
+      tier: getIsland(this.islandId).tier,
+      get gateOpen() {
+        return scene.gateOpen;
+      },
+      playerPos: () => ({ x: this.player.x, y: this.player.y }),
+      dashing: () => this.dashMs > 0,
+      hurtPlayer: (n: number) => this.hurtPlayer(n),
+      spawnDrop: (x: number, y: number, gold: number) => this.spawnDrop(x, y, gold),
+      showPopup: (text: string, ms: number) => this.showPopup(text, ms),
+      floatDamage: (x: number, y: number, d: number) => this.floatDamage(x, y, d),
+      anyGuardSees: (x: number, y: number) => this.anyGuardSees(x, y),
+      reportSeenCrime: () => {
+        runtime.requireSession().reportCrime("major", true);
+        for (const g of this.guards) if (Phaser.Math.Distance.Between(g.x, g.y, this.player.x, this.player.y) < 700) this.provokeGuard(g, false);
+      },
+      healHeart: () => runtime.requireSession().healHearts(1),
+      chargeArts: () => runtime.requireSession().chargeEquippedArts(),
+      prop: (frame: string, x: number, footY: number, shadow?: string) => this.prop(frame, x, footY, shadow),
+      glow: (x: number, y: number, color: number, key: string) => this.glow(x, y, color, key),
+      dropGlow: (key: string) => this.dropGlow(key),
+      revealTrialSigil: () => this.revealTrialSigil(),
+      revealFavourItem: () => this.revealFavourItem(),
+      trialAlreadyDone: () => islandProgress(runtime.requireSession().snapshot, this.islandId).sigils.includes("hidden"),
+      favourDenCleared: () => Boolean(islandProgress(runtime.requireSession().snapshot, this.islandId).denCleared),
+    };
+  }
+
+  /** Creeks, canals, lagoons and moats (drawn into the ground tilemap) get plank bridges on top. */
+  private drawLakes(): void {
+    for (const b of this.layout.bridges) {
+      const across = b.h >= b.w; // a north-south river is crossed east-west
+      for (let y = b.y + 24; y < b.y + b.h; y += 48) {
+        for (let x = b.x + 24; x < b.x + b.w; x += 48) {
+          this.add.image(x, y, WORLD, across ? "bridge_h" : "bridge_v").setScale(3).setDepth(2);
+        }
+      }
+      const posts = across
+        ? [[b.x - 4, b.y + 8], [b.x + b.w + 4, b.y + 8], [b.x - 4, b.y + b.h], [b.x + b.w + 4, b.y + b.h]]
+        : [[b.x + 8, b.y - 4], [b.x + 8, b.y + b.h + 4], [b.x + b.w - 8, b.y - 4], [b.x + b.w - 8, b.y + b.h + 4]];
+      for (const [x, y] of posts) this.prop("rail_post", x!, y!);
+    }
+  }
+
   /**
    * Ground is one tilemap of 48 px tiles (the 32 px art drawn at the same 3x pixel scale as
    * the rest of the island). About 400 tiles fill a screen; 16 px tiles needed 3,600 and
@@ -349,7 +445,7 @@ export class IslandScene extends Phaser.Scene {
       const ctx = tex?.getContext();
       if (tex && ctx) {
         ctx.imageSmoothingEnabled = false;
-        GROUND_TILES.forEach((name, i) => this.drawTile(ctx, `${biome}/${name}`, i * tile));
+        GROUND_TILES.forEach((name, i) => this.drawTile(ctx, this.groundFrame(biome, name, 0), i * tile));
         tex.refresh();
       }
     }
@@ -362,10 +458,33 @@ export class IslandScene extends Phaser.Scene {
     const town: Rect = { x: 260, y: layout.npc.y - 420, w: layout.favourNpc.x + 520 - 260, h: 760 };
     const onPath = (x: number, y: number) =>
       layout.paths.some((p) => rectContains(p, x, y)) || (biome === "bell-market" && rectContains(town, x, y));
+    const inLake = (x: number, y: number) => layout.lakes.some((l) => rectContains(l, x, y));
+    const onFlat = (x: number, y: number) => layout.trial.flats.some((f) => rectContains(f, x, y));
+    const lava = layout.lakes.some((l) => l.kind === "lava");
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
         const x = col * tile + tile / 2;
         const y = row * tile + tile / 2;
+        if (col > SHORE_COL + 1 && inLake(x, y)) {
+          // Edge cells get the foam shore tile turned to face the land; lava has no foam.
+          const landE = !inLake(x + tile, y);
+          const landW = !inLake(x - tile, y);
+          const landN = !inLake(x, y - tile);
+          const landS = !inLake(x, y + tile);
+          const edge = !lava && (landE || landW || landN || landS);
+          const t = ground?.putTileAt(edge ? T_SHORE : T_LAKE, col, row);
+          if (t && edge) {
+            if (landE) t.rotation = 0;
+            else if (landW) t.flipX = true;
+            else if (landN) t.rotation = -Math.PI / 2;
+            else t.rotation = Math.PI / 2;
+          }
+          continue;
+        }
+        if (onFlat(x, y)) {
+          ground?.putTileAt(T_FLAT, col, row);
+          continue;
+        }
         let index = T_GRASS;
         // The drawn shore stays left of the water's edge that blocks walking (x 200).
         if (col < SHORE_COL) index = T_WATER;
@@ -396,9 +515,18 @@ export class IslandScene extends Phaser.Scene {
         if (!ctx) return;
         this.drawTile(ctx, `${biome}/water${frame}`, T_WATER * tile);
         this.drawTile(ctx, `${biome}/shore${frame}`, T_SHORE * tile);
+        this.drawTile(ctx, this.groundFrame(biome, frame ? "lake1" : "lake", frame), T_LAKE * tile);
         tex.refresh();
       },
     });
+  }
+
+  /** World-atlas frame for a ground tileset slot. */
+  private groundFrame(biome: string, name: string, frame: number): string {
+    if (name.startsWith("lake")) {
+      return this.layout.lakes.some((l) => l.kind === "lava") ? `lava${frame}` : `${biome}/water${frame}`;
+    }
+    return `${biome}/${name}`;
   }
 
   /** Draw one 16 px world-atlas frame into a 48 px tileset slot. */
@@ -630,7 +758,7 @@ export class IslandScene extends Phaser.Scene {
     // every frame and could drift the captain a few pixels into a wall, stuck.
     this.player.y -= this.bobOffset;
     this.bobOffset = 0;
-    const mud = this.inMud(this.player.x, this.player.y) ? MUD_SLOW : 1;
+    const mud = (this.inMud(this.player.x, this.player.y) ? MUD_SLOW : 1) * this.encounters.slowAt(this.player.x, this.player.y);
     const top = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * mud;
     const vel = stepFootVelocity(this.footVx, this.footVy, axisX * top, axisY * top, dt);
     this.footVx = vel.vx;
@@ -719,18 +847,24 @@ export class IslandScene extends Phaser.Scene {
       hit = true;
       this.provokeGuard(guard);
     }
+    if (this.encounters.strike(this.player.x, this.player.y, face, 70, dmg) > 0) {
+      this.lastDamage = dmg;
+      soundEngine.sfx("hit");
+      hit = true;
+    }
     if (hit) this.cameras.main.shake(60, 0.003);
     this.removeDeadGuards();
   }
 
   /** A marine that was hit hunts the captain and reports the fight. */
-  private provokeGuard(guard: Walker): void {
+  private provokeGuard(guard: Walker, report = true): void {
     guard.provoked = true;
     guard.lastSeen = { x: this.player.x, y: this.player.y };
     if (guard.state === "patrol" || guard.state === "return" || guard.state === "search") {
       guard.state = "chase";
     }
-    runtime.requireSession().reportCrime("assault", true);
+    // Bounty hunters are hired blades, not the Armada: fighting them is no crime.
+    if (report && guard.role !== "hunter") runtime.requireSession().reportCrime("assault", true);
   }
 
   private removeDeadGuards(): void {
@@ -739,7 +873,18 @@ export class IslandScene extends Phaser.Scene {
       guard.sprite.destroy();
       guard.alert.destroy();
       guard.cone.destroy();
-      this.spawnDrop(guard.x, guard.y, 12);
+      const session = runtime.requireSession();
+      if (guard.role === "hunter") {
+        this.spawnDrop(guard.x, guard.y, 30);
+        this.showPopup("BOUNTY HUNTER DOWN", 1400);
+      } else {
+        this.spawnDrop(guard.x, guard.y, 12);
+        session.noteArmadaLoss("marineDown");
+      }
+      if (guard.role === "lieutenant" && session.takeStrongboxKey(this.islandId)) {
+        this.showPopup("STRONGBOX KEY TAKEN", 1800);
+        soundEngine.sfx("coin");
+      }
       return false;
     });
   }
@@ -773,6 +918,7 @@ export class IslandScene extends Phaser.Scene {
         this.provokeGuard(guard);
       }
     }
+    if (this.encounters.strike(this.player.x, this.player.y, null, effect.radius + 20, effect.damage) > 0) this.lastDamage = effect.damage;
     this.removeDeadGuards();
   }
 
@@ -811,7 +957,7 @@ export class IslandScene extends Phaser.Scene {
         chasing,
       });
       // At Heat 0 marines only watch; they hunt once Heat is up or someone hit them.
-      const hunts = guard.sees && (heat >= 1 || guard.provoked);
+      const hunts = guard.sees && (heat >= 1 || guard.provoked || guard.role === "hunter");
       if (hunts) guard.lastSeen = { x: this.player.x, y: this.player.y };
 
       if (guard.state === "patrol" || guard.state === "return") {
@@ -819,6 +965,9 @@ export class IslandScene extends Phaser.Scene {
           guard.state = "notice";
           guard.stateMs = MARINE_NOTICE_MS;
           guard.facing = toPlayer;
+        } else if (guard.role === "hunter") {
+          // Bounty hunters know roughly where the captain is and close in until they see them.
+          this.moveGuard(guard, this.player.x, this.player.y, MARINE_PATROL_SPEED * 1.35, dt);
         } else if (guard.state === "return") {
           if (this.moveGuard(guard, guard.route.a.x, guard.route.a.y, MARINE_PATROL_SPEED, dt)) {
             guard.state = "patrol";
@@ -890,7 +1039,8 @@ export class IslandScene extends Phaser.Scene {
     const onScreen = guard.x > view.x - 260 && guard.x < view.right + 260 && guard.y > view.y - 260 && guard.y < view.bottom + 260;
     guard.sprite.setPosition(guard.x, guard.y);
     const hunting = guard.state === "chase" || guard.state === "windup";
-    guard.sprite.setFrame(hunting ? `marine_side_${Math.floor(this.time.now / 160) % 2}` : `marine_down_${guard.state === "patrol" || guard.state === "return" ? Math.floor(this.time.now / 260) % 2 : 0}`);
+    const who = guard.role ?? "marine";
+    guard.sprite.setFrame(hunting ? `${who}_side_${Math.floor(this.time.now / 160) % 2}` : `${who}_down_${guard.state === "patrol" || guard.state === "return" ? Math.floor(this.time.now / 260) % 2 : 0}`);
     guard.sprite.setDepth(depthAt(guard.y + FOOT));
     guard.sprite.setFlipX(Math.cos(guard.facing) < 0);
     if (guard.flashMs > 0) guard.sprite.setTint(0xffffff);
@@ -1068,6 +1218,12 @@ export class IslandScene extends Phaser.Scene {
         .filter((p) => p.garrison)
         .slice(0, postedCount)
         .forEach((p) => this.addGuard(p.a, p, hp, true));
+      // The lieutenant walks the middle of the camp with the strongbox key on his belt.
+      if (!islandProgress(this.snap, this.islandId).keyTaken) {
+        const lt = this.addGuard(this.layout.lieutenant.a, this.layout.lieutenant, hp * 2, true);
+        lt.role = "lieutenant";
+        lt.sprite.setFrame("lieutenant_down_0");
+      }
     }
     const patrolPosts = posts.filter((p) => !p.garrison);
     const roaming = this.guards.filter((g) => !g.posted);
@@ -1091,6 +1247,30 @@ export class IslandScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Bounty hunters: with a price on the captain's head, hired blades come ashore from the
+   * beach and track the captain across the island, at any Heat.
+   */
+  private updateHunters(dt: number): void {
+    const session = runtime.requireSession();
+    const want = islandHunterCount(session.bountyTier());
+    const have = this.guards.filter((g) => g.role === "hunter").length;
+    if (have >= want) return;
+    this.hunterMs -= dt;
+    if (this.hunterMs > 0) return;
+    this.hunterMs = 30000;
+    const layout = this.layout;
+    // They land on the south beach, away from the captain if possible.
+    const from = { x: Phaser.Math.Clamp(this.player.x > layout.mapWidth / 2 ? 500 : layout.mapWidth - 500, 300, layout.mapWidth - 300), y: layout.mapHeight - 90 };
+    const at = slideMove(layout, from.x, from.y, from.x, from.y - 1, 14, this.gateOpen);
+    const hp = marineHitPoints(getIsland(this.islandId).tier, 2) + 20;
+    const hunter = this.addGuard(at, { a: at, b: at }, hp, true);
+    hunter.role = "hunter";
+    hunter.sprite.setFrame("hunter_down_0");
+    this.showPopup("BOUNTY HUNTER ASHORE!", 2000);
+    soundEngine.sfx("telegraph");
+  }
+
   private updateHazards(): void {
     for (const hz of this.layout.hazards) {
       if (hz.kind === "mud") continue;
@@ -1112,6 +1292,28 @@ export class IslandScene extends Phaser.Scene {
     const pierMidY = layout.pier.y + layout.pier.h / 2;
     if (isOnPier(layout, this.player.x, this.player.y) || (this.player.x < 360 && Math.abs(this.player.y - pierMidY) < 60)) {
       this.prompt = "SET SAIL";
+      return;
+    }
+    const trialPrompt = this.encounters.prompt();
+    if (trialPrompt) {
+      this.prompt = trialPrompt;
+      return;
+    }
+    const progress = islandProgress(this.snap, this.islandId);
+    if (!progress.sigils.includes("garrison") && this.near(layout.strongbox, 70)) {
+      this.prompt = progress.keyTaken ? "OPEN STRONGBOX" : "LOCKED STRONGBOX";
+      return;
+    }
+    if (!progress.keyTaken) {
+      const lt = this.guards.find((g) => g.role === "lieutenant");
+      const behind = lt && Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(this.player.y - lt.y, this.player.x - lt.x) - lt.facing)) > MARINE_VIEW_HALF_ANGLE;
+      if (lt && behind && this.near(lt, 72) && (lt.state === "patrol" || lt.state === "return")) {
+        this.prompt = "PICKPOCKET KEY";
+        return;
+      }
+    }
+    if (this.near(layout.noticeBoard, 70) && this.snap.bounty) {
+      this.prompt = this.snap.claimedIslandIds.includes(this.islandId) ? "PAY BOUNTY" : "WANTED POSTER";
       return;
     }
     const bossDefeated = this.snap.bosses[getIsland(this.islandId).bossId]?.defeated ?? false;
@@ -1152,6 +1354,41 @@ export class IslandScene extends Phaser.Scene {
     }
     if (this.prompt === "READ THE GATE") {
       this.readGate();
+      return;
+    }
+    if (this.prompt && this.encounters.interact(this.prompt)) return;
+    if (this.prompt === "PICKPOCKET KEY") {
+      runtime.requireSession().takeStrongboxKey(this.islandId);
+      soundEngine.sfx("coin");
+      this.showPopup("KEY LIFTED · NOBODY SAW", 1800);
+      return;
+    }
+    if (this.prompt === "LOCKED STRONGBOX") {
+      this.loreDialogue("Strongbox", "Iron bands and an Armada lock. The garrison lieutenant keeps the key on his belt: lift it from behind while he isn't looking, or take it the hard way.", "lore-strongbox");
+      return;
+    }
+    if (this.prompt === "OPEN STRONGBOX") {
+      const session = runtime.requireSession();
+      session.reportCrime("major", this.anyGuardSees(this.player.x, this.player.y));
+      session.collectSigil(this.islandId, "garrison");
+      this.strongboxSprite?.setFrame("strongbox_open");
+      this.dropGlow("garrison");
+      this.spawnDrop(this.layout.strongbox.x, this.layout.strongbox.y + 30, 25);
+      this.announceSigil();
+      return;
+    }
+    if (this.prompt === "PAY BOUNTY") {
+      const paid = runtime.requireSession().payBounty();
+      soundEngine.sfx("coin");
+      this.showPopup(paid > 0 ? `PAID ${paid}g · BOUNTY ${runtime.requireSession().bounty}g` : "NOT ENOUGH GOLD", 1800);
+      return;
+    }
+    if (this.prompt === "WANTED POSTER") {
+      this.loreDialogue(
+        "Wanted Poster",
+        `WANTED by the Armada: the captain, ${this.snap.bounty}g. Pay it off at a dock you've claimed, or lie low there. The bigger the bounty, the longer Heat lingers and the more hunters come.`,
+        "lore-poster",
+      );
       return;
     }
     if (this.prompt === "FERRY TO PIER") {
@@ -1432,6 +1669,21 @@ export class IslandScene extends Phaser.Scene {
       },
       sigils: gate.sigils,
       gateOpen: gate.open,
+      island: {
+        ...this.encounters.inspect(),
+        keyTaken: Boolean(islandProgress(snap, this.islandId).keyTaken),
+        strongbox: layout.strongbox,
+        noticeBoard: layout.noticeBoard,
+        lieutenant: (() => {
+          const lt = this.guards.find((g) => g.role === "lieutenant");
+          return lt ? { x: lt.x, y: lt.y, state: lt.state, sees: lt.sees } : null;
+        })(),
+        hunters: this.guards.filter((g) => g.role === "hunter").length,
+        favourItem: layout.favourItem,
+        itemShown: this.itemSprite !== null,
+        lakes: layout.lakes.length,
+        bridges: layout.bridges.length,
+      },
       heatPhase: session.heatPhase(),
       ...runtime.sessionFields(),
     };
@@ -1504,6 +1756,15 @@ export class IslandScene extends Phaser.Scene {
         this.sigilSprites.clear();
       },
       retryDefeat: () => this.retryDefeat(),
+      trialAction: (action) => {
+        if (action === "interact") {
+          this.updatePrompt();
+          this.interact();
+        } else if (action === "spawnHunter") {
+          this.hunterMs = 0;
+          this.updateHunters(0);
+        } else this.encounters.debugStep(action);
+      },
       downPlayer: () => {
         const session = runtime.requireSession();
         session.clearInvulnerability();

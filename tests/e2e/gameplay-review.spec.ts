@@ -37,19 +37,54 @@ test.describe("gameplay pass", () => {
     state = await debug(page);
     expect(state.player.y).toBeGreaterThan(layout.gateCollider.y + layout.gateCollider.h);
 
-    // Hidden sigil inside the ring of trees.
-    const hidden = layout.sigils.find((s) => s.source === "hidden")!;
-    await placeAt(page, hidden.x, hidden.y);
-    expect((await debug(page)).sigils).toBe(1);
-    await placeAt(page, hidden.x + 60, hidden.y + 160);
-    await shot(page, "review-lq-4-wilds.png");
+    // Trial sigil: light every beacon on the headland.
+    const trial = layout.trial;
+    expect(trial.kind).toBe("beacons");
+    for (const point of trial.points) {
+      await placeAt(page, point.x, point.y + 40);
+      expect((await debug(page)).interactTarget).toBe("LIGHT BEACON");
+      await page.evaluate(() => window.__galewake?.trialAction("interact"));
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(1200);
+    state = await debug(page);
+    expect(state.island?.trialDone).toBe(true);
+    expect(state.sigils).toBe(1);
+    await shot(page, "review-lq-4-beacons.png");
 
-    // Garrison sigil: at Heat 0, taking it in a marine's sight raises Heat.
-    const garrison = layout.sigils.find((s) => s.source === "garrison")!;
-    await placeAt(page, garrison.x - 120, garrison.y - 60);
-    await shot(page, "review-lq-5-garrison.png");
-    await placeAt(page, garrison.x, garrison.y);
+    // Garrison sigil: locked in the strongbox; lift the key off the lieutenant first.
+    await placeAt(page, layout.strongbox.x, layout.strongbox.y + 50);
+    expect((await debug(page)).interactTarget).toBe("LOCKED STRONGBOX");
+    await page.evaluate(() => window.__galewake?.setHeat(0));
+    let lifted = false;
+    for (let attempt = 0; attempt < 40 && !lifted; attempt++) {
+      const lt = (await debug(page)).island?.lieutenant as { x: number; y: number } | null;
+      expect(lt).toBeTruthy();
+      for (const [dx, dy] of [[0, -40], [0, 40], [-40, 0], [40, 0]]) {
+        await page.evaluate(([px, py]) => window.__galewake?.placeAt(px!, py!), [lt!.x + dx!, lt!.y + dy!]);
+        await page.waitForTimeout(60);
+        if ((await debug(page)).interactTarget === "PICKPOCKET KEY") {
+          await page.evaluate(() => window.__galewake?.trialAction("interact"));
+          lifted = true;
+          break;
+        }
+      }
+    }
+    expect(lifted).toBe(true);
+    expect((await debug(page)).island?.keyTaken).toBe(true);
+    await placeAt(page, layout.strongbox.x, layout.strongbox.y + 50);
+    expect((await debug(page)).interactTarget).toBe("OPEN STRONGBOX");
+    await page.evaluate(() => window.__galewake?.trialAction("interact"));
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__galewake?.closeOverlay());
     expect((await debug(page)).sigils).toBe(2);
+    await shot(page, "review-lq-5-garrison.png");
+
+    // The favour item sits in the first monster den: break the dens to find it.
+    expect((await debug(page)).island?.itemShown).toBe(false);
+    await page.evaluate(() => window.__galewake?.trialAction("breakDens"));
+    await page.waitForTimeout(300);
+    expect((await debug(page)).island?.itemShown).toBe(true);
 
     // Favour: find the item, bring it back.
     await placeAt(page, layout.favourItem.x, layout.favourItem.y);

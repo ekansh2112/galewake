@@ -28,6 +28,27 @@ export interface Favour {
   thanks: string;
 }
 
+export type TrialKind = "beacons" | "altar" | "bells" | "tides" | "wisps" | "sabotage";
+export type MonsterKind = "crab" | "slime" | "rat" | "shardcrab" | "bogling" | "hound";
+
+/** One island's trial for its third Wake Sigil (saved as the "hidden" sigil). */
+export interface Trial {
+  kind: TrialKind;
+  /** Beacons to light, bells to ring (in this order), vents, wisp homes or cannons to spike. */
+  points: Array<{ x: number; y: number }>;
+  /** Where the sigil appears once the trial is done (the altar, for the eruption). */
+  target: { x: number; y: number };
+  /** Glassreef: the tide flats, dry at low tide and deep at high tide. */
+  flats: Rect[];
+  title: string;
+  hint: string;
+}
+
+/** Water (or lava) inside the island: creeks, canals, lagoons, a moat. Blocks walking, not sight. */
+export interface Lake extends Rect {
+  kind: "water" | "lava";
+}
+
 export interface IslandLayout {
   islandId: IslandId;
   mapWidth: number;
@@ -47,18 +68,34 @@ export interface IslandLayout {
   fences: Rect[];
   walls: Rect[];
   paths: Rect[];
+  /** Creeks, canals, lagoons and moats, with plank bridges where roads cross them. */
+  lakes: Lake[];
+  bridges: Rect[];
   campProps: Rect[];
   npc: { x: number; y: number };
   favourNpc: { x: number; y: number };
   favour: Favour;
+  /** The favour item lies in the first monster den; it drops when the den is destroyed. */
   favourItem: { x: number; y: number };
   extraNpcs: Array<{ x: number; y: number; name: string; sprite: string; rumor: string }>;
   chests: Array<{ x: number; y: number }>;
+  /** The garrison sigil sits in a strongbox (needs the lieutenant's key); the hidden one is the trial's prize. */
   sigils: Array<{ x: number; y: number; source: Exclude<SigilSource, "favour"> }>;
   guardPosts: GuardPost[];
+  /** The garrison lieutenant walks this route and carries the strongbox key. */
+  lieutenant: GuardPost;
+  strongbox: { x: number; y: number };
   reinforceFrom: { x: number; y: number };
   garrison: Rect;
   hazards: Array<Rect & { kind: HazardKind }>;
+  /** Monster dens in the wilds; the first one holds the favour item. */
+  dens: Array<{ x: number; y: number }>;
+  monster: MonsterKind;
+  /** Wild ground where monsters roam. */
+  wilds: Rect[];
+  trial: Trial;
+  /** Wanted posters by the pier: pay off the bounty here once the island is claimed. */
+  noticeBoard: { x: number; y: number };
   /** Centre of the gap in the boss compound's south wall; solid until the gate opens. */
   bossGate: { x: number; y: number };
   gateCollider: Rect;
@@ -75,17 +112,103 @@ const WALL = 48;
 const HOUSE_W = 192;
 const HOUSE_H = 192;
 
-/** Map size grows with tier: tier 1 is 2.5 x 2.5 screens, tier 3 about 3.5 x 3.5. */
+/** Map size grows with tier: tier 1 is 3.5 x 3.7 screens, tier 3 about 4.5 x 4.7. */
 const SIZE_BY_TIER: Record<number, { w: number; h: number }> = {
-  1: { w: 3200, h: 1800 },
-  2: { w: 3840, h: 2160 },
-  3: { w: 4480, h: 2520 },
+  1: { w: 4480, h: 2640 },
+  2: { w: 5120, h: 3000 },
+  3: { w: 5760, h: 3360 },
 };
 
 const HAZARD_BY_BIOME: Partial<Record<BiomeId, HazardKind>> = {
   "cinder-volcanic": "lava",
   "glass-reef": "shards",
   "mire-mangrove": "mud",
+};
+
+/**
+ * What makes each island its own place: where the pier, the garrison and the boss compound
+ * sit, what water cuts through it, which monsters live in the wilds and which trial guards
+ * the third sigil. Fractions are of the map's width and height.
+ */
+interface Blueprint {
+  pierY: number;
+  compound: "ne" | "n" | "e";
+  garrison: { x: number; y: number; w: number; h: number };
+  roadX: number;
+  /** A creek or lava river running north to south at this x (fraction), with bridges on the roads. */
+  riverX?: number;
+  riverKind?: "water" | "lava";
+  /** Canals running west to east at these y fractions (Bellmarket). */
+  canals?: number[];
+  /** Ponds and lagoons scattered in the wilds. */
+  ponds: number;
+  moat?: boolean;
+  monster: MonsterKind;
+  trial: TrialKind;
+  houses: number;
+}
+
+const BLUEPRINTS: Record<IslandId, Blueprint> = {
+  "lantern-quay": {
+    pierY: 0.72, compound: "ne", garrison: { x: 0.66, y: 0.58, w: 0.22, h: 0.3 }, roadX: 0.58,
+    riverX: 0.4, riverKind: "water", ponds: 2, monster: "crab", trial: "beacons", houses: 5,
+  },
+  "cinder-shoals": {
+    pierY: 0.58, compound: "n", garrison: { x: 0.7, y: 0.6, w: 0.22, h: 0.3 }, roadX: 0.36,
+    riverX: 0.56, riverKind: "lava", ponds: 0, monster: "slime", trial: "altar", houses: 4,
+  },
+  bellmarket: {
+    pierY: 0.66, compound: "e", garrison: { x: 0.42, y: 0.08, w: 0.2, h: 0.26 }, roadX: 0.66,
+    canals: [0.4], ponds: 1, monster: "rat", trial: "bells", houses: 8,
+  },
+  glassreef: {
+    pierY: 0.4, compound: "ne", garrison: { x: 0.36, y: 0.66, w: 0.2, h: 0.26 }, roadX: 0.62,
+    ponds: 4, monster: "shardcrab", trial: "tides", houses: 4,
+  },
+  "mirelight-mangrove": {
+    pierY: 0.78, compound: "n", garrison: { x: 0.72, y: 0.5, w: 0.2, h: 0.3 }, roadX: 0.3,
+    riverX: 0.62, riverKind: "water", ponds: 6, monster: "bogling", trial: "wisps", houses: 4,
+  },
+  "iron-spire": {
+    pierY: 0.7, compound: "ne", garrison: { x: 0.62, y: 0.6, w: 0.24, h: 0.3 }, roadX: 0.5,
+    moat: true, ponds: 0, monster: "hound", trial: "sabotage", houses: 3,
+  },
+};
+
+const TRIAL_TEXT: Record<TrialKind, { title: string; hint: string }> = {
+  beacons: { title: "LIGHT THE BEACONS", hint: "Three storm beacons stand dark around the quay. Light them all and the lighthouse will show where the woods hid the sigil. Tide crabs hate the light." },
+  altar: { title: "WAKE THE CALDERA", hint: "Make an offering at the cinder altar, then live through the eruption. The vents crack red just before they blow." },
+  bells: { title: "RING THE OLD BELLS", hint: "The market bells must ring as the sun travels: east bell, south bell, west bell, then north. Ring one wrong and the rats come running." },
+  tides: { title: "BEAT THE TIDE", hint: "The sigil sits on the far sandbar. Cross the flats at low tide; when the water rises, the reef takes its toll." },
+  wisps: { title: "CATCH THE WISPS", hint: "Three lantern-wisps stole the Cantor's seal. They flee from footsteps; corner them against the water to catch them." },
+  sabotage: { title: "SPIKE THE GUNS", hint: "Spike the citadel's three shore cannons without being seen. Stand still at each gun until it's done. With the guns silent, the vault opens." },
+};
+
+const LORE: Record<IslandId, string[]> = {
+  "lantern-quay": [
+    "The Reeve's gate wants three Wake Sigils: one from a friend, one from his garrison strongbox, one the beacons point to.",
+    "The garrison lieutenant keeps the strongbox key on his belt. Quick fingers behind his back, or a fight. Your choice.",
+  ],
+  "cinder-shoals": [
+    "The vents by the altar blow in turns. Watch for the red cracks.",
+    "Magma slimes nest in the ash burrows. Smash a burrow and the slimes stop coming.",
+  ],
+  bellmarket: [
+    "East, south, west, north: that's how the old bells ring the sun across the sky.",
+    "Market rats have grown fat and bold. Their warrens are out past the canal.",
+  ],
+  glassreef: [
+    "Low tide never lasts. When the reef starts to hiss, get off the flats.",
+    "Shard crabs sharpen their claws on the glass. Don't let them pin you on the sandbar.",
+  ],
+  "mirelight-mangrove": [
+    "Wisps run from footsteps but they hate open water. Chase them toward the pools.",
+    "Boglings crawl out of the mud mounds at dusk, and it's always dusk here.",
+  ],
+  "iron-spire": [
+    "Spike a gun in a marine's sight and the whole citadel hears about it.",
+    "Iron hounds guard the scrubland. They never tire, but they never leave their kennels for long.",
+  ],
 };
 
 const FAVOURS: Record<IslandId, Favour> = {
@@ -179,6 +302,18 @@ function fenceRing(r: Rect, gapY: number, gapH: number): Rect[] {
   ];
 }
 
+/** Fences on all sides of a rect, leaving a gap of gapH in the east side at gapY. */
+function fenceRingEast(r: Rect, gapY: number, gapH: number): Rect[] {
+  const t = 24;
+  return [
+    { x: r.x, y: r.y, w: r.w, h: t },
+    { x: r.x, y: r.y + r.h - t, w: r.w, h: t },
+    { x: r.x, y: r.y, w: t, h: r.h },
+    { x: r.x + r.w - t, y: r.y, w: t, h: gapY - r.y },
+    { x: r.x + r.w - t, y: gapY + gapH, w: t, h: r.y + r.h - gapY - gapH },
+  ];
+}
+
 function overlapsAny(rect: Rect, others: Rect[], pad: number): boolean {
   return others.some(
     (o) => rect.x < o.x + o.w + pad && rect.x + rect.w + pad > o.x && rect.y < o.y + o.h + pad && rect.y + rect.h + pad > o.y,
@@ -188,118 +323,312 @@ function overlapsAny(rect: Rect, others: Rect[], pad: number): boolean {
 function buildLayout(islandId: IslandId): IslandLayout {
   const island = ISLANDS.find((entry) => entry.id === islandId);
   if (!island) throw new Error(`Unknown island ${islandId}`);
+  const bp = BLUEPRINTS[islandId];
   const { w: W, h: H } = SIZE_BY_TIER[island.tier] ?? SIZE_BY_TIER[1]!;
   const rand = rng(seedFor(islandId));
   const px = (f: number) => Math.round(W * f);
   const py = (f: number) => Math.round(H * f);
 
-  // Landing in the south-west, town east of it, wilds to the north, the Armada garrison
-  // to the south-east, and the walled boss compound in the north-east.
-  const pierY = py(0.74);
+  // The landing is always on the west shore (where the ship arrives); everything else moves.
+  const pierY = py(bp.pierY);
   const pier: Rect = { x: 148, y: pierY - 39, w: 204, h: 78 };
   const ship = { x: 74, y: pierY };
   const spawn = { x: 392, y: pierY + 120 };
+  const mainY = pierY;
+  const roadX = px(bp.roadX);
 
-  const mainY = pierY; // the road east from the pier
-  const roadX = px(0.6); // the road north toward the boss gate
-  const compound: Rect = { x: px(0.7), y: 64, w: W - px(0.7) - 64, h: py(0.42) - 64 };
+  const compound: Rect =
+    bp.compound === "ne"
+      ? { x: px(0.72), y: 64, w: W - px(0.72) - 64, h: py(0.4) - 64 }
+      : bp.compound === "n"
+        ? { x: px(0.42), y: 64, w: px(0.3), h: py(0.34) - 64 }
+        : { x: px(0.76), y: py(0.3), w: W - px(0.76) - 64, h: py(0.36) };
   const gateW = 144;
   const gateX = Math.round(compound.x + compound.w * 0.35);
-  const garrison: Rect = { x: px(0.68), y: py(0.56), w: px(0.24), h: py(0.34) };
+  const gateMid = gateX + gateW / 2;
+  const compoundBottom = compound.y + compound.h;
+  const garrison: Rect = { x: px(bp.garrison.x), y: py(bp.garrison.y), w: px(bp.garrison.w), h: py(bp.garrison.h) };
   const garrisonGapY = garrison.y + 40;
-  const northY = py(0.5);
+  // The cross road runs east-west below the compound, joining the north road to the gate.
+  const crossY = compoundBottom + Math.max(160, py(0.08));
 
+  const vSeg = (x: number, y1: number, y2: number): Rect => ({ x: x - 24, y: Math.min(y1, y2) - 24, w: 48, h: Math.abs(y2 - y1) + 48 });
+  const hSeg = (y: number, x1: number, x2: number): Rect => ({ x: Math.min(x1, x2) - 24, y: y - 24, w: Math.abs(x2 - x1) + 48, h: 48 });
   const paths: Rect[] = [
-    { x: SHORE_X + 40, y: mainY - 24, w: roadX - SHORE_X - 40 + 48, h: 48 },
-    { x: roadX, y: northY - 24, w: 48, h: mainY - northY + 48 },
-    { x: roadX, y: northY - 24, w: gateX + gateW / 2 - roadX + 24, h: 48 },
-    { x: gateX + gateW / 2 - 24, y: compound.y + compound.h, w: 48, h: northY - compound.y - compound.h },
-    { x: roadX, y: garrisonGapY + 46, w: garrison.x - roadX + 40, h: 48 },
+    hSeg(mainY, SHORE_X + 64, roadX),
+    vSeg(roadX, mainY, crossY),
+    hSeg(crossY, roadX, gateMid),
+    vSeg(gateMid, compoundBottom, crossY),
+    // Road from the north road to the garrison's west gate.
+    hSeg(garrisonGapY + 70, roadX, garrison.x + 40),
     // Inside the compound: from the gate up to the boss's door.
-    { x: gateX + gateW / 2 - 24, y: compound.y + WALL + 100, w: 48, h: compound.h - WALL * 2 - 100 },
+    { x: gateMid - 24, y: compound.y + WALL + 100, w: 48, h: compound.h - WALL * 2 - 100 },
   ];
+  if (garrison.x + 40 < roadX) {
+    // Garrison west of the north road: come at it from its east side instead.
+    paths[4] = hSeg(garrisonGapY + 70, garrison.x + garrison.w - 40, roadX);
+  }
+  // A garrison off to the side of the roads needs a short spur up or down to it.
+  const garrisonRoadY = garrisonGapY + 70;
+  const roadTop = Math.min(mainY, crossY);
+  const roadBottom = Math.max(mainY, crossY);
+  if (garrisonRoadY < roadTop || garrisonRoadY > roadBottom) {
+    paths.push(vSeg(roadX, garrisonRoadY, garrisonRoadY < roadTop ? roadTop : roadBottom));
+  }
 
   const walls = wallRing(compound, gateX, gateW);
   const gateCollider: Rect = { x: gateX, y: compound.y + compound.h - WALL, w: gateW, h: WALL };
-  const fences = fenceRing(garrison, garrisonGapY, 140);
+  // The garrison fence opens toward the road it is joined by.
+  const fences = garrison.x + 40 < roadX ? fenceRingEast(garrison, garrisonGapY, 140) : fenceRing(garrison, garrisonGapY, 140);
 
-  // Town: houses north and south of the main road.
-  const houseCount = island.biome === "bell-market" ? 5 : island.biome === "iron-citadel" ? 3 : 4;
+  // Town: houses north and south of the main road, two rows, close to the pier.
   const houses: IslandLayout["houses"] = [];
-  for (let i = 0; i < houseCount; i += 1) {
+  const townX = 560;
+  for (let i = 0; i < bp.houses; i += 1) {
     const north = i % 2 === 0;
     const col = Math.floor(i / 2);
     houses.push({
-      x: px(0.17) + col * 320 + (north ? 0 : 150),
+      x: townX + col * 330 + (north ? 0 : 150),
       y: north ? mainY - 90 - HOUSE_H : mainY + 90,
       redRoof: island.biome !== "iron-citadel" && i % 3 !== 1,
     });
   }
   const houseRects = houses.map((h) => ({ x: h.x - 8, y: h.y - 8, w: HOUSE_W + 16, h: HOUSE_H + 8 }));
+  const townEnd = townX + Math.ceil(bp.houses / 2) * 330 + 200;
 
-  const npc = { x: px(0.17) + 250, y: mainY + 60 };
-  const favourNpc = { x: px(0.17) + 400, y: mainY - 60 };
-  const reinforceFrom = { x: garrison.x + 70, y: garrisonGapY + 70 };
+  const npc = { x: townX + 250, y: mainY + 60 };
+  const favourNpc = { x: townX + 400, y: mainY - 60 };
+  const noticeBoard = { x: 470, y: mainY - 110 };
+  const reinforceFrom =
+    garrison.x + 40 < roadX ? { x: garrison.x + garrison.w - 70, y: garrisonGapY + 70 } : { x: garrison.x + 70, y: garrisonGapY + 70 };
 
   // Things the scatter must keep clear of.
   const keepClear: Rect[] = [
-    ...paths,
+    ...paths.map((p) => ({ x: p.x - 30, y: p.y - 30, w: p.w + 60, h: p.h + 60 })),
     ...houseRects,
     { x: garrison.x - 60, y: garrison.y - 60, w: garrison.w + 120, h: garrison.h + 120 },
-    { x: compound.x - 60, y: compound.y, w: compound.w + 60, h: compound.h + 60 },
-    { x: 0, y: pierY - 180, w: px(0.17) + 80, h: 360 },
+    { x: compound.x - 60, y: compound.y - 20, w: compound.w + 120, h: compound.h + 80 },
+    { x: 0, y: pierY - 200, w: townEnd, h: 400 },
     { x: npc.x - 60, y: npc.y - 60, w: 120, h: 120 },
     { x: favourNpc.x - 60, y: favourNpc.y - 60, w: 120, h: 120 },
+    { x: noticeBoard.x - 50, y: noticeBoard.y - 50, w: 100, h: 100 },
   ];
 
-  // Wilds: the northern band west of the compound.
-  const wilds: Rect = { x: SHORE_X + 120, y: 100, w: compound.x - SHORE_X - 260, h: northY - 240 };
+  // Water inside the island. Roads cross it on plank bridges.
+  const lakes: Lake[] = [];
+  const bridges: Rect[] = [];
+  const cutByRoads = (r: Rect, vertical: boolean): Rect[] => {
+    // Split a strip wherever a road crosses it, leaving a bridge there.
+    const crossings = paths
+      .filter((p) => rectsOverlap(p, r))
+      .map((p) => (vertical ? { a: p.y - 24, b: p.y + p.h + 24 } : { a: p.x - 24, b: p.x + p.w + 24 }))
+      .sort((m, n) => m.a - n.a);
+    const out: Rect[] = [];
+    let at = vertical ? r.y : r.x;
+    const end = vertical ? r.y + r.h : r.x + r.w;
+    for (const c of crossings) {
+      if (c.a > at) out.push(vertical ? { x: r.x, y: at, w: r.w, h: c.a - at } : { x: at, y: r.y, w: c.a - at, h: r.h });
+      bridges.push(vertical ? { x: r.x, y: Math.max(at, c.a), w: r.w, h: c.b - Math.max(at, c.a) } : { x: Math.max(at, c.a), y: r.y, w: c.b - Math.max(at, c.a), h: r.h });
+      at = Math.max(at, c.b);
+    }
+    if (at < end) out.push(vertical ? { x: r.x, y: at, w: r.w, h: end - at } : { x: at, y: r.y, w: end - at, h: r.h });
+    return out;
+  };
+  const avoid = [
+    { x: garrison.x - 80, y: garrison.y - 80, w: garrison.w + 160, h: garrison.h + 160 },
+    { x: compound.x - 80, y: compound.y - 80, w: compound.w + 160, h: compound.h + 140 },
+    ...houseRects.map((r) => ({ x: r.x - 40, y: r.y - 40, w: r.w + 80, h: r.h + 80 })),
+    { x: 0, y: pierY - 120, w: 520, h: 240 },
+  ];
+  if (bp.riverX !== undefined) {
+    const rx = px(bp.riverX);
+    // The river runs the full height, stopping short of anything built; a ford in the far
+    // north and south lets the wilds connect even away from the roads.
+    const river: Rect = { x: rx - 48, y: 0, w: 96, h: H };
+    for (const piece of cutByRoads(river, true)) {
+      let segs = [piece];
+      for (const a of avoid) {
+        segs = segs.flatMap((seg) => {
+          if (!rectsOverlap(seg, a)) return [seg];
+          const top = { ...seg, h: Math.max(0, a.y - seg.y) };
+          const bottom = { ...seg, y: a.y + a.h, h: Math.max(0, seg.y + seg.h - a.y - a.h) };
+          return [top, bottom].filter((r) => r.h > 60);
+        });
+      }
+      for (const seg of segs) lakes.push({ ...seg, kind: bp.riverKind ?? "water" });
+    }
+    // A plank bridge in the middle of the longest stretch, so the wilds aren't cut in two.
+    const longest = [...lakes].sort((a, b) => b.h - a.h)[0];
+    if (longest && longest.h > 500) {
+      const by = Math.round(longest.y + longest.h / 2 - 72);
+      const idx = lakes.indexOf(longest);
+      lakes.splice(idx, 1, { ...longest, h: by - longest.y }, { ...longest, y: by + 144, h: longest.y + longest.h - by - 144 });
+      bridges.push({ x: longest.x, y: by, w: longest.w, h: 144 });
+    }
+  }
+  for (const cy of bp.canals ?? []) {
+    const canal: Rect = { x: SHORE_X + 300, y: py(cy) - 40, w: px(0.62) - SHORE_X - 300, h: 80 };
+    for (const piece of cutByRoads(canal, false)) {
+      let segs = [piece];
+      for (const a of avoid) {
+        segs = segs.flatMap((seg) => {
+          if (!rectsOverlap(seg, a)) return [seg];
+          const left = { ...seg, w: Math.max(0, a.x - seg.x) };
+          const right = { ...seg, x: a.x + a.w, w: Math.max(0, seg.x + seg.w - a.x - a.w) };
+          return [left, right].filter((r) => r.w > 60);
+        });
+      }
+      // Two footbridges along each long stretch.
+      for (const seg of segs) {
+        if (seg.w > 900) {
+          const third = Math.round(seg.w / 3);
+          lakes.push({ ...seg, w: third - 72, kind: "water" });
+          bridges.push({ x: seg.x + third - 72, y: seg.y, w: 144, h: seg.h });
+          lakes.push({ x: seg.x + third + 72, y: seg.y, w: seg.w - third - 72, h: seg.h, kind: "water" });
+        } else lakes.push({ ...seg, kind: "water" });
+      }
+    }
+  }
+  if (bp.moat) {
+    // A moat along the citadel's west and south walls, crossed at the gate.
+    const m = 72;
+    const west: Rect = { x: compound.x - 60 - m, y: compound.y, w: m, h: compound.h + 60 + m };
+    const south: Rect = { x: compound.x - 60 - m, y: compoundBottom + 60, w: compound.w + 60 + m, h: m };
+    lakes.push({ ...west, kind: "water" });
+    for (const piece of cutByRoads(south, false)) lakes.push({ ...piece, kind: "water" });
+  }
+  keepClear.push(...lakes.map((l) => ({ x: l.x - 40, y: l.y - 40, w: l.w + 80, h: l.h + 80 })), ...bridges);
+
+  // Wilds: north of the roads and west of the compound, and the far south beyond the town.
+  const wilds: Rect[] = [];
+  const northBand: Rect = { x: SHORE_X + 120, y: 100, w: Math.max(400, compound.x - SHORE_X - 260), h: Math.max(300, Math.min(mainY, crossY) - 260) };
+  wilds.push(northBand);
+  if (bp.compound !== "ne") wilds.push({ x: compound.x + compound.w + 80, y: 100, w: Math.max(0, W - compound.x - compound.w - 200), h: Math.max(300, py(0.5)) });
+  if (H - mainY > 700) wilds.push({ x: SHORE_X + 120, y: mainY + 360, w: W - SHORE_X - 260, h: H - mainY - 420 });
+  const usable = wilds.filter((r) => r.w > 300 && r.h > 260);
+  const inWilds = (pad = 40) => {
+    const total = usable.reduce((sum, r) => sum + r.w * r.h, 0);
+    let pick = rand() * total;
+    let area = usable[0]!;
+    for (const r of usable) {
+      pick -= r.w * r.h;
+      if (pick <= 0) {
+        area = r;
+        break;
+      }
+    }
+    return { x: Math.round(area.x + pad + rand() * (area.w - pad * 2)), y: Math.round(area.y + pad + rand() * (area.h - pad * 2)) };
+  };
+
+  // Ponds and lagoons.
+  for (let i = 0, tries = 0; i < bp.ponds && tries < 300; tries += 1) {
+    const at = inWilds(160);
+    const pond: Lake = { x: at.x - 120, y: at.y - 72, w: 240 + Math.round(rand() * 2) * 48, h: 144, kind: "water" };
+    if (overlapsAny(pond, keepClear, 80)) continue;
+    lakes.push(pond);
+    keepClear.push({ x: pond.x - 60, y: pond.y - 60, w: pond.w + 120, h: pond.h + 120 });
+    i += 1;
+  }
+
   const hazardKind = HAZARD_BY_BIOME[island.biome];
   const hazards: IslandLayout["hazards"] = [];
   if (hazardKind) {
-    const count = 5 + island.tier;
-    for (let tries = 0; hazards.length < count && tries < 400; tries += 1) {
+    const count = 7 + island.tier * 2;
+    for (let tries = 0; hazards.length < count && tries < 600; tries += 1) {
       const horizontal = rand() < 0.5;
-      const rect = {
-        x: Math.round(wilds.x + rand() * (wilds.w - 220)),
-        y: Math.round(wilds.y + rand() * (wilds.h - 150)),
-        w: horizontal ? 192 : 48,
-        h: horizontal ? 48 : 144,
-        kind: hazardKind,
-      };
+      const at = inWilds(120);
+      const rect = { x: at.x - 96, y: at.y - 72, w: horizontal ? 192 : 48, h: horizontal ? 48 : 144, kind: hazardKind };
       if (!overlapsAny(rect, [...keepClear, ...hazards], 80)) hazards.push(rect);
     }
   }
-
-  // The hidden sigil sits in a ring of trees with one way in, facing the road.
-  const hiddenSigil = {
-    x: Math.round(wilds.x + wilds.w * (0.55 + rand() * 0.3)),
-    y: Math.round(wilds.y + 150 + rand() * Math.max(1, wilds.h - 300)),
-  };
-  const trees: IslandLayout["trees"] = [];
-  const ringR = 150;
-  for (let i = 0; i < 12; i += 1) {
-    if (i === 2) continue; // the gap, toward the south-east
-    const a = (i / 12) * Math.PI * 2;
-    trees.push({ x: Math.round(hiddenSigil.x + Math.cos(a) * ringR), y: Math.round(hiddenSigil.y + Math.sin(a) * ringR * 0.8) });
-  }
-  keepClear.push({ x: hiddenSigil.x - ringR - 50, y: hiddenSigil.y - ringR, w: ringR * 2 + 100, h: ringR * 2 });
   keepClear.push(...hazards);
 
   const free = (x: number, y: number, size: number) => !overlapsAny({ x: x - size / 2, y: y - size / 2, w: size, h: size }, keepClear, 0);
-  const treeTarget = 40 + island.tier * 12;
-  for (let tries = 0; trees.length < treeTarget && tries < 3000; tries += 1) {
-    // Most trees in the wilds; the rest along the south shore.
-    const inWilds = rand() < 0.75;
-    const x = inWilds ? wilds.x + rand() * wilds.w : SHORE_X + 160 + rand() * (garrison.x - SHORE_X - 260);
-    const y = inWilds ? wilds.y + rand() * wilds.h : py(0.9) + rand() * (H - py(0.9) - 50);
-    if (free(x, y, 70) && !trees.some((t) => Math.hypot(t.x - x, t.y - y) < 96)) trees.push({ x: Math.round(x), y: Math.round(y) });
+  /** A free spot in the wilds at least `apart` from every spot in `others`. */
+  const spot = (size: number, others: Array<{ x: number; y: number }>, apart: number) => {
+    for (let tries = 0; tries < 1500; tries += 1) {
+      const at = inWilds(80);
+      if (free(at.x, at.y, size) && others.every((o) => Math.hypot(o.x - at.x, o.y - at.y) > apart)) return at;
+    }
+    for (let tries = 0; tries < 1500; tries += 1) {
+      const at = inWilds(80);
+      if (free(at.x, at.y, size)) return at;
+    }
+    return inWilds(80);
+  };
+  const claim = (at: { x: number; y: number }, size: number) => keepClear.push({ x: at.x - size / 2, y: at.y - size / 2, w: size, h: size });
+
+  // Monster dens; the first holds the favour item.
+  const dens: IslandLayout["dens"] = [];
+  for (let i = 0; i < 3 + island.tier; i += 1) {
+    const at = spot(170, [...dens, spawn], 700);
+    dens.push(at);
+    claim(at, 170);
+  }
+  const favourItem = { x: dens[0]!.x, y: dens[0]!.y + 60 };
+
+  // The trial: its points spread out across the island.
+  const trialPoints: Array<{ x: number; y: number }> = [];
+  const pointCount = bp.trial === "bells" ? 4 : bp.trial === "altar" ? 6 : 3;
+  let target = { x: 0, y: 0 };
+  const flats: Rect[] = [];
+  if (bp.trial === "bells") {
+    // Four bells around the market square: east, south, west, north (the ringing order).
+    const cx = townX + 330;
+    const cy = mainY;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
+      let at = { x: cx + dx * 520, y: cy + dy * 420 + (dx !== 0 ? 140 : 0) };
+      if (!free(at.x, at.y, 60)) at = spot(80, trialPoints, 300);
+      trialPoints.push(at);
+      claim(at, 90);
+    }
+    target = spot(120, [...trialPoints, ...dens], 300);
+  } else if (bp.trial === "altar") {
+    target = spot(240, [...dens, spawn], 600);
+    claim(target, 120);
+    for (let i = 0; i < pointCount; i += 1) {
+      const a = (i / pointCount) * Math.PI * 2;
+      trialPoints.push({ x: Math.round(target.x + Math.cos(a) * 200), y: Math.round(target.y + Math.sin(a) * 150) });
+    }
+    claim(target, 480);
+  } else if (bp.trial === "tides") {
+    // Flats fan out east of a lagoon in the south; the sandbar sigil is at their far end.
+    const fy = Math.min(H - 420, mainY + 520);
+    const fx = SHORE_X + 900;
+    const fw = Math.min(W - fx - 300, 1500);
+    flats.push({ x: fx, y: fy, w: fw, h: 260 });
+    target = { x: fx + fw - 90, y: fy + 130 };
+    for (let i = 0; i < 3; i += 1) trialPoints.push({ x: fx + 200 + i * Math.round(fw / 3), y: fy + 130 });
+    keepClear.push({ x: fx - 60, y: fy - 60, w: fw + 120, h: 380 });
+  } else {
+    for (let i = 0; i < pointCount; i += 1) {
+      const at = spot(110, [...trialPoints, ...dens, spawn], 800);
+      trialPoints.push(at);
+      claim(at, 110);
+    }
+    target =
+      bp.trial === "beacons"
+        ? { x: 300, y: mainY - 250 }
+        : bp.trial === "sabotage"
+          ? { x: garrison.x + garrison.w / 2, y: garrison.y - 120 }
+          : spot(110, [...trialPoints, ...dens], 400);
+    claim(target, 110);
+  }
+  const trial: Trial = { kind: bp.trial, points: trialPoints, target, flats, ...TRIAL_TEXT[bp.trial] };
+
+  const trees: IslandLayout["trees"] = [];
+  const treeTarget = 70 + island.tier * 20;
+  for (let tries = 0; trees.length < treeTarget && tries < 5000; tries += 1) {
+    // Most trees in the wilds; the rest along the far shore and between roads.
+    const wild = rand() < 0.8;
+    const at = wild ? inWilds(30) : { x: SHORE_X + 160 + rand() * (W - SHORE_X - 300), y: 80 + rand() * (H - 160) };
+    if (free(at.x, at.y, 70) && !trees.some((t) => Math.hypot(t.x - at.x, t.y - at.y) < 96)) trees.push({ x: Math.round(at.x), y: Math.round(at.y) });
   }
   const treeRects = trees.map((t) => ({ x: t.x - 18, y: t.y - 10, w: 36, h: 42 }));
   keepClear.push(...treeRects);
 
   const bushes: IslandLayout["bushes"] = [];
-  for (let tries = 0; bushes.length < 20 + island.tier * 5 && tries < 1500; tries += 1) {
+  for (let tries = 0; bushes.length < 34 + island.tier * 8 && tries < 2500; tries += 1) {
     const x = SHORE_X + 100 + rand() * (W - SHORE_X - 200);
     const y = 80 + rand() * (H - 160);
     if (free(x, y, 50)) bushes.push({ x: Math.round(x), y: Math.round(y) });
@@ -307,43 +636,41 @@ function buildLayout(islandId: IslandId): IslandLayout {
 
   // Loot: one chest in town, the rest out in the wilds.
   const chests: IslandLayout["chests"] = [{ x: npc.x + 190, y: mainY + 150 }];
-  for (let tries = 0; chests.length < 5 + island.tier && tries < 1500; tries += 1) {
-    const x = wilds.x + 40 + rand() * (wilds.w - 80);
-    const y = wilds.y + 40 + rand() * (wilds.h - 60);
-    if (free(x, y, 70) && !chests.some((c) => Math.hypot(c.x - x, c.y - y) < 280)) chests.push({ x: Math.round(x), y: Math.round(y) });
-  }
-  let favourItem = { x: wilds.x + 60, y: wilds.y + 60 };
-  for (let tries = 0; tries < 800; tries += 1) {
-    const x = wilds.x + 40 + rand() * wilds.w * 0.4;
-    const y = wilds.y + 40 + rand() * (wilds.h - 80);
-    if (free(x, y, 70) && !chests.some((c) => Math.hypot(c.x - x, c.y - y) < 160)) {
-      favourItem = { x: Math.round(x), y: Math.round(y) };
-      break;
-    }
+  for (let tries = 0; chests.length < 8 + island.tier * 2 && tries < 2500; tries += 1) {
+    const at = inWilds(60);
+    if (free(at.x, at.y, 70) && !chests.some((c) => Math.hypot(c.x - at.x, c.y - at.y) < 320)) chests.push(at);
   }
 
   const gx = garrison.x;
   const gy = garrison.y;
+  const strongbox = { x: gx + garrison.w - 90, y: gy + garrison.h - 90 };
   const sigils: IslandLayout["sigils"] = [
-    { x: gx + garrison.w - 90, y: gy + garrison.h - 90, source: "garrison" },
-    { ...hiddenSigil, source: "hidden" },
+    { ...strongbox, source: "garrison" },
+    { ...trial.target, source: "hidden" },
   ];
 
   // Marines: garrison posts walk the camp and the gate; patrol posts cover roads and wilds.
-  const gateFront = compound.y + compound.h + 70;
+  const gateFront = compoundBottom + 70;
+  const nb = usable[0]!;
   const guardPosts: GuardPost[] = [
     { a: { x: gx + 100, y: gy + 130 }, b: { x: gx + garrison.w - 100, y: gy + 130 }, garrison: true },
     { a: { x: gx + garrison.w - 170, y: gy + 100 }, b: { x: gx + garrison.w - 170, y: gy + garrison.h - 100 }, garrison: true },
     { a: { x: gateX - 110, y: gateFront }, b: { x: gateX + gateW + 110, y: gateFront }, garrison: true },
     { a: { x: gx + 110, y: gy + garrison.h - 110 }, b: { x: gx + garrison.w * 0.5, y: gy + garrison.h - 110 }, garrison: true },
-    { a: { x: gx - 60, y: garrisonGapY - 20 }, b: { x: gx - 60, y: garrisonGapY + 200 }, garrison: true },
-    { a: { x: roadX + 24, y: northY + 60 }, b: { x: roadX + 24, y: mainY - 70 }, garrison: false },
-    { a: { x: px(0.2), y: mainY + 40 }, b: { x: px(0.48), y: mainY + 40 }, garrison: false },
-    { a: { x: wilds.x + wilds.w * 0.15, y: northY - 60 }, b: { x: wilds.x + wilds.w * 0.85, y: northY - 60 }, garrison: false },
-    { a: { x: px(0.36), y: py(0.86) }, b: { x: px(0.56), y: py(0.86) }, garrison: false },
+    { a: { x: reinforceFrom.x + (reinforceFrom.x < gx + 100 ? -130 : 130), y: garrisonGapY - 20 }, b: { x: reinforceFrom.x + (reinforceFrom.x < gx + 100 ? -130 : 130), y: garrisonGapY + 200 }, garrison: true },
+    { a: { x: roadX + 24, y: roadTop + 60 }, b: { x: roadX + 24, y: roadBottom - 70 }, garrison: false },
+    { a: { x: townX - 40, y: mainY + 40 }, b: { x: Math.min(roadX - 80, townEnd + 300), y: mainY + 40 }, garrison: false },
+    { a: { x: nb.x + nb.w * 0.15, y: nb.y + nb.h - 60 }, b: { x: nb.x + nb.w * 0.85, y: nb.y + nb.h - 60 }, garrison: false },
+    { a: { x: roadX + 80, y: crossY + 40 }, b: { x: gateMid - 140, y: crossY + 40 }, garrison: false },
+    { a: { x: px(0.3), y: py(0.9) }, b: { x: px(0.55), y: py(0.9) }, garrison: false },
   ];
+  const lieutenant: GuardPost = {
+    a: { x: gx + 120, y: gy + garrison.h * 0.5 },
+    b: { x: gx + garrison.w - 120, y: gy + garrison.h * 0.5 },
+    garrison: true,
+  };
 
-  const bossDoor = { x: gateX + gateW / 2, y: compound.y + WALL + 80 };
+  const bossDoor = { x: gateMid, y: compound.y + WALL + 80 };
   const ambush = [
     { x: Math.round(compound.x + compound.w * 0.2), y: Math.round(compound.y + compound.h * 0.6) },
     { x: Math.round(compound.x + compound.w * 0.8), y: Math.round(compound.y + compound.h * 0.6) },
@@ -352,25 +679,23 @@ function buildLayout(islandId: IslandId): IslandLayout {
 
   // Garrison props block movement but not sight (marines see over barrels).
   const campProps: Rect[] = [
-    { x: Math.round(gx + garrison.w * 0.36), y: Math.round(gy + garrison.h * 0.42), w: 56, h: 48 },
-    { x: Math.round(gx + garrison.w * 0.58), y: Math.round(gy + garrison.h * 0.62), w: 56, h: 48 },
+    { x: Math.round(gx + garrison.w * 0.36), y: Math.round(gy + garrison.h * 0.3), w: 56, h: 48 },
+    { x: Math.round(gx + garrison.w * 0.58), y: Math.round(gy + garrison.h * 0.7), w: 56, h: 48 },
   ];
 
-  const colliders: Rect[] = [...houseRects, ...treeRects, ...walls, ...fences, ...campProps];
+  const colliders: Rect[] = [...houseRects, ...treeRects, ...walls, ...fences, ...campProps, ...lakes];
   const sightBlockers: Rect[] = [...houseRects, ...walls];
 
-  const extraNpcs: IslandLayout["extraNpcs"] =
-    islandId === "lantern-quay"
-      ? [
-          {
-            x: px(0.17) + 60,
-            y: mainY + 330,
-            name: "Old Wick",
-            sprite: "px_npc_dockmother",
-            rumor: "The Reeve's gate wants three Wake Sigils: one from a friend, one from his garrison, one the woods keep.",
-          },
-        ]
-      : [];
+  const townsfolkSpots = [
+    { x: townX + 60, y: mainY + 330 },
+    { x: townEnd - 80, y: mainY - 300 },
+  ];
+  const extraNpcs: IslandLayout["extraNpcs"] = LORE[islandId].map((rumor, i) => ({
+    ...townsfolkSpots[i]!,
+    name: i === 0 ? (islandId === "lantern-quay" ? "Old Wick" : "Old Salt") : "Dock Gossip",
+    sprite: "px_npc_dockmother",
+    rumor,
+  }));
 
   return {
     islandId,
@@ -389,6 +714,8 @@ function buildLayout(islandId: IslandId): IslandLayout {
     fences,
     walls,
     paths,
+    lakes,
+    bridges,
     campProps,
     npc,
     favourNpc,
@@ -398,10 +725,17 @@ function buildLayout(islandId: IslandId): IslandLayout {
     chests,
     sigils,
     guardPosts,
+    lieutenant,
+    strongbox,
     reinforceFrom,
     garrison,
     hazards,
-    bossGate: { x: gateX + gateW / 2, y: compound.y + compound.h - WALL / 2 },
+    dens,
+    monster: bp.monster,
+    wilds: usable,
+    trial,
+    noticeBoard,
+    bossGate: { x: gateMid, y: compound.y + compound.h - WALL / 2 },
     gateCollider,
     compound,
     bossDoor,
