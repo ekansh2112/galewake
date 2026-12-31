@@ -417,28 +417,38 @@ export class IslandScene extends Phaser.Scene {
 
   private drawLandmarks(biome: string): void {
     const layout = this.layout;
-    const near = (dx: number, dy: number) => ({ x: layout.npc.x + dx, y: layout.npc.y + dy });
-    if (biome === "bell-market") {
-      for (const dx of [-120, 80, 280]) {
-        const p = near(dx, 150);
-        this.tall.push(this.prop("stall", p.x, p.y + 60, "shadow_l"));
+    // Landmarks are art only, so place each one where it doesn't sit on a house, a wall or the road.
+    const taken: Rect[] = [
+      ...layout.colliders,
+      ...layout.paths,
+      ...layout.houses.map((h) => ({ x: h.x, y: h.y, w: 192, h: 200 })),
+    ];
+    const spot = (w: number, h: number, tries: Array<[number, number]>, anchor = layout.npc) => {
+      for (const [dx, dy] of tries) {
+        const box = { x: anchor.x + dx - w / 2, y: anchor.y + dy - h, w, h };
+        if (taken.some((r) => box.x < r.x + r.w && box.x + box.w > r.x && box.y < r.y + r.h && box.y + box.h > r.y)) continue;
+        taken.push(box);
+        return { x: anchor.x + dx, y: anchor.y + dy };
       }
-    }
-    if (biome === "glass-reef") {
-      const p = near(320, -260);
-      this.prop("shrine", p.x, p.y + 48, "shadow_m");
-    }
-    if (biome === "mire-mangrove") {
-      for (const dx of [-80, 360]) {
-        const p = near(dx, -150);
-        this.prop("swamp_lantern", p.x, p.y + 51, "shadow_s");
+      return null;
+    };
+    const ring: Array<[number, number]> = [];
+    for (const dy of [180, -160, 320, -320, 460]) for (const dx of [-160, 60, 280, 500, -380, 720]) ring.push([dx, dy]);
+    const place = (frame: string, w: number, h: number, shadow?: string, tall = false, count = 1) => {
+      for (let i = 0; i < count; i += 1) {
+        const at = spot(w, h, ring);
+        if (!at) return;
+        const img = this.prop(frame, at.x, at.y, shadow);
+        if (tall) this.tall.push(img);
       }
-    }
+    };
+    if (biome === "bell-market") place("stall", 150, 120, "shadow_l", true, 3);
+    if (biome === "glass-reef") place("shrine", 90, 96, "shadow_m");
+    if (biome === "mire-mangrove") place("swamp_lantern", 44, 102, "shadow_s", false, 2);
+    if (biome === "lantern-harbor") place("lighthouse", 90, 192, "shadow_m", true);
     if (biome === "iron-citadel") {
-      this.tall.push(this.prop("fort", layout.reinforceFrom.x + 120, layout.reinforceFrom.y + 200, "shadow_l"));
-    }
-    if (biome === "lantern-harbor") {
-      this.tall.push(this.prop("lighthouse", layout.npc.x + 420, layout.npc.y + 296, "shadow_m"));
+      const at = spot(160, 120, [[120, 200], [-60, 200], [120, -120], [300, 200]], layout.reinforceFrom);
+      if (at) this.tall.push(this.prop("fort", at.x, at.y, "shadow_l"));
     }
     // Lantern posts along the main road.
     const road = layout.paths[0]!;
@@ -556,10 +566,11 @@ export class IslandScene extends Phaser.Scene {
     this.addNpc(lead, layout.npc, "lead", choice?.npcName ?? "Harbor Voice", null);
     const favour = person(FAVOUR_LOOK[this.islandId] ?? "fisher", layout.favourNpc);
     this.addNpc(favour, layout.favourNpc, "favour", layout.favour.npcName, null);
-    for (const extra of layout.extraNpcs) {
-      const sprite = person(extra.sprite === "px_npc_dockmother" ? "dockmother" : extra.sprite === "px_npc_fisher" ? "fisher" : "elder", extra);
+    const townsfolk = ["elder", "fisher", "dockmother", "lamplighter"];
+    layout.extraNpcs.forEach((extra, i) => {
+      const sprite = person(townsfolk[(i + this.islandId.length) % townsfolk.length]!, extra);
       this.addNpc(sprite, extra, "lore", extra.name, extra.rumor);
-    }
+    });
   }
 
   private addNpc(

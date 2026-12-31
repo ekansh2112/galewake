@@ -19,7 +19,7 @@ export function treeFrame(biome: BiomeId, step: 0 | 1): string {
 }
 
 interface Mood {
-  /** Multiply tint over the world; white leaves colours alone. */
+  /** A see-through wash over the world that sets the time of day and weather. */
   tint: number;
   tintAlpha: number;
   glow: number;
@@ -32,8 +32,8 @@ interface Mood {
 
 const MOODS: Record<BiomeId, Mood> = {
   "lantern-harbor": {
-    tint: 0xffe6c4,
-    tintAlpha: 0.35,
+    tint: 0xff9a3a,
+    tintAlpha: 0.07,
     glow: 0xffd27a,
     glowAlpha: 0.45,
     weather: { frames: ["leaf"], perSec: 3, vx: [40, 90], vy: [10, 40], life: 9000 },
@@ -41,8 +41,8 @@ const MOODS: Record<BiomeId, Mood> = {
     sounds: ["gull", "bell"],
   },
   "cinder-volcanic": {
-    tint: 0xffb08a,
-    tintAlpha: 0.45,
+    tint: 0x7a1a08,
+    tintAlpha: 0.16,
     glow: 0xff8a3a,
     glowAlpha: 0.55,
     weather: { frames: ["ash", "ash", "spray"], perSec: 7, vx: [-20, 20], vy: [-60, -25], life: 8000, tint: 0xffb070 },
@@ -50,8 +50,8 @@ const MOODS: Record<BiomeId, Mood> = {
     sounds: ["crackle", "rumble"],
   },
   "bell-market": {
-    tint: 0xfff0d8,
-    tintAlpha: 0.3,
+    tint: 0xffb060,
+    tintAlpha: 0.06,
     glow: 0xffe08a,
     glowAlpha: 0.4,
     weather: { frames: ["petal"], perSec: 4, vx: [30, 70], vy: [20, 50], life: 9000 },
@@ -59,8 +59,8 @@ const MOODS: Record<BiomeId, Mood> = {
     sounds: ["bell", "gull"],
   },
   "glass-reef": {
-    tint: 0xc8ecff,
-    tintAlpha: 0.4,
+    tint: 0x1a6a9a,
+    tintAlpha: 0.1,
     glow: 0x8ef0ff,
     glowAlpha: 0.5,
     weather: { frames: ["spray"], perSec: 5, vx: [-15, 15], vy: [-45, -20], life: 7000, tint: 0xbff6ff },
@@ -68,8 +68,8 @@ const MOODS: Record<BiomeId, Mood> = {
     sounds: ["chime", "gull"],
   },
   "mire-mangrove": {
-    tint: 0x9cb8a0,
-    tintAlpha: 0.55,
+    tint: 0x08201a,
+    tintAlpha: 0.3,
     glow: 0xd8ff8a,
     glowAlpha: 0.6,
     weather: { frames: ["firefly"], perSec: 3, vx: [-18, 18], vy: [-18, 12], life: 6000, tint: 0xe8ff9a },
@@ -77,8 +77,8 @@ const MOODS: Record<BiomeId, Mood> = {
     sounds: ["frog", "frog"],
   },
   "iron-citadel": {
-    tint: 0xa8b4cc,
-    tintAlpha: 0.5,
+    tint: 0x101830,
+    tintAlpha: 0.24,
     glow: 0xffc070,
     glowAlpha: 0.5,
     weather: { frames: ["rain"], perSec: 26, vx: [-70, -50], vy: [520, 620], life: 1500, tint: 0xcfe0ff },
@@ -95,8 +95,6 @@ const LIGHTS: Record<string, { r: number; dy: number }> = {
   sigil_lit: { r: 70, dy: 0 },
   lava0: { r: 60, dy: 0 },
   shrine: { r: 70, dy: -50 },
-  house_red: { r: 54, dy: -60 },
-  house_blue: { r: 54, dy: -60 },
 };
 
 const MAX_PARTICLES = 40;
@@ -124,7 +122,6 @@ export class IslandAmbience {
   private swayers: Phaser.GameObjects.Image[] = [];
   private critters: Critter[] = [];
   private clouds: Phaser.GameObjects.Image[] = [];
-  private overhangs: Phaser.GameObjects.Image[] = [];
   private chimneys: Array<{ x: number; y: number }> = [];
   private weather?: Phaser.GameObjects.Particles.ParticleEmitter;
   private zone: Zone | null = null;
@@ -254,14 +251,6 @@ export class IslandAmbience {
       const light = LIGHTS[name];
       if (light) this.addGlow(obj.x, obj.y + light.dy, light.r);
     }
-    // Leaf canopy that hangs over the path in the wilds; it fades as the captain walks under.
-    if (this.biome !== "iron-citadel" && this.biome !== "glass-reef") {
-      this.layout.trees.forEach((t, i) => {
-        if (i % 3 !== 0 || t.x < this.layout.favourNpc.x + 400) return;
-        const leaf = this.scene.add.image(t.x + 36, t.y - 120, WORLD, "leaf_clump").setScale(3).setDepth(60).setAlpha(0.95);
-        this.overhangs.push(leaf);
-      });
-    }
   }
 
   private addGlow(x: number, y: number, r: number): void {
@@ -280,7 +269,6 @@ export class IslandAmbience {
     this.scene.add
       .rectangle(640, 360, 1280, 720, this.mood.tint, this.mood.tintAlpha)
       .setScrollFactor(0)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY)
       .setDepth(900);
   }
 
@@ -428,10 +416,6 @@ export class IslandAmbience {
       const target = behind ? 0.5 : 1;
       if (obj.alpha !== target) obj.setAlpha(Phaser.Math.Linear(obj.alpha, target, 0.25));
       if (Math.abs(obj.alpha - target) < 0.02) obj.setAlpha(target);
-    }
-    for (const leaf of this.overhangs) {
-      const under = Math.abs(px - leaf.x) < 110 && Math.abs(footY - 45 - leaf.y) < 90;
-      leaf.setAlpha(Phaser.Math.Linear(leaf.alpha, under ? 0.35 : 0.95, 0.2));
     }
   }
 
