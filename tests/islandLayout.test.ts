@@ -8,6 +8,7 @@ import {
   reachableFrom,
   rectsOverlap,
   shipRect,
+  slideMove,
 } from "../src/core/islandLayout";
 import { ISLANDS } from "../src/core/worldData";
 import { FOOT_WALK_SPEED } from "../src/input/stickMath";
@@ -78,5 +79,30 @@ describe("island layouts", () => {
     expect(getIslandLayout("cinder-shoals").hazards.length).toBeGreaterThan(3);
     expect(getIslandLayout("mirelight-mangrove").hazards.every((h) => h.kind === "mud")).toBe(true);
     expect(getIslandLayout("lantern-quay").hazards).toHaveLength(0);
+  });
+});
+
+describe("never stuck", () => {
+  it("a captain pushed slightly into a wall can walk back out", () => {
+    const layout = getIslandLayout("lantern-quay");
+    const house = layout.colliders[0]!;
+    // 3 px inside the bottom edge of a collider.
+    let x = house.x + house.w / 2;
+    let y = house.y + house.h + 16 - 3;
+    expect(isWalkable(layout, x, y)).toBe(false);
+    for (let i = 0; i < 20; i += 1) {
+      const next = slideMove(layout, x, y, x + 1.5, y + 1.5, 16);
+      x = next.x;
+      y = next.y;
+    }
+    expect(isWalkable(layout, x, y)).toBe(true);
+  });
+
+  it("a step deeper into the wall is still refused", () => {
+    const layout = getIslandLayout("lantern-quay");
+    const house = layout.colliders[0]!;
+    const x = house.x + house.w / 2;
+    const y = house.y + house.h + 16 - 3;
+    expect(slideMove(layout, x, y, x, y - 4, 16)).toEqual({ x, y });
   });
 });

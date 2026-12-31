@@ -455,6 +455,22 @@ export function isWalkable(layout: IslandLayout, x: number, y: number, radius = 
   return !layout.colliders.some((rect) => circleHitsRect(x, y, radius, rect));
 }
 
+/** How far a circle at (x, y) sits inside walls, water and the map edge (0 when free). */
+export function penetration(layout: IslandLayout, x: number, y: number, radius = 16, gateOpen = false): number {
+  let depth = 0;
+  const rects = gateOpen ? layout.colliders : [...layout.colliders, layout.gateCollider];
+  for (const rect of rects) {
+    const nearestX = Math.max(rect.x, Math.min(x, rect.x + rect.w));
+    const nearestY = Math.max(rect.y, Math.min(y, rect.y + rect.h));
+    const d = Math.hypot(x - nearestX, y - nearestY);
+    if (d < radius) depth += radius - d + (d === 0 ? radius : 0);
+  }
+  if (isInWater(layout, x, y)) depth += layout.water.w - x + radius;
+  depth += Math.max(0, 28 - x) + Math.max(0, 36 - y);
+  depth += Math.max(0, x - (layout.mapWidth - 28)) + Math.max(0, y - (layout.mapHeight - 32));
+  return depth;
+}
+
 export function slideMove(
   layout: IslandLayout,
   x: number,
@@ -464,6 +480,14 @@ export function slideMove(
   radius = 16,
   gateOpen = false,
 ): { x: number; y: number } {
+  // Already overlapping something (a teleport, a shove): let any step that goes less deep
+  // through, so the captain can always walk back out instead of freezing in place.
+  if (!isWalkable(layout, x, y, radius, gateOpen)) {
+    if (isWalkable(layout, nx, ny, radius, gateOpen)) return { x: nx, y: ny };
+    return penetration(layout, nx, ny, radius, gateOpen) < penetration(layout, x, y, radius, gateOpen)
+      ? { x: nx, y: ny }
+      : { x, y };
+  }
   if (isWalkable(layout, nx, ny, radius, gateOpen)) {
     return { x: nx, y: ny };
   }

@@ -97,6 +97,8 @@ export class IslandScene extends Phaser.Scene {
   private swingMs = 0;
   private lastDamage = 0;
   private walkBob = 0;
+  /** Visual-only bounce of the captain sprite; kept out of the position used for walls. */
+  private bobOffset = 0;
   private footVx = 0;
   private footVy = 0;
   private walkStep = 0;
@@ -147,6 +149,7 @@ export class IslandScene extends Phaser.Scene {
     this.prompt = null;
     this.facing = "down";
     this.walkBob = 0;
+    this.bobOffset = 0;
     this.footVx = 0;
     this.footVy = 0;
     this.walkStep = 0;
@@ -584,6 +587,10 @@ export class IslandScene extends Phaser.Scene {
 
   private walk(axisX: number, axisY: number, dt: number): void {
     const layout = this.layout;
+    // Take last frame's bounce back out first. It used to be added to the real position
+    // every frame and could drift the captain a few pixels into a wall, stuck.
+    this.player.y -= this.bobOffset;
+    this.bobOffset = 0;
     const mud = this.inMud(this.player.x, this.player.y) ? MUD_SLOW : 1;
     const top = (this.dashMs > 0 ? FOOT_DASH_SPEED : FOOT_WALK_SPEED) * mud;
     const vel = stepFootVelocity(this.footVx, this.footVy, axisX * top, axisY * top, dt);
@@ -623,7 +630,8 @@ export class IslandScene extends Phaser.Scene {
     this.player.setFlipX(this.facing === "left");
     this.player.setAlpha(this.dashMs > 0 ? 0.55 : 1);
     if (moving) {
-      this.player.y += Math.sin(this.walkBob) * 1.2;
+      this.bobOffset = Math.sin(this.walkBob) * 1.2;
+      this.player.y += this.bobOffset;
     }
   }
 
