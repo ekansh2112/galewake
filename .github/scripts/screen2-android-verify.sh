@@ -574,7 +574,7 @@ sailed=0
 for attempt in $(seq 1 48); do
   adb exec-out screencap -p > /tmp/screen2-seek-sail.png
   KIND="$(scene_kind /tmp/screen2-seek-sail.png)"
-  POSE="$(cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", overlay: window.__GALEWAKE_DEBUG__?.overlay ?? "", x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? ""})' 2>/dev/null || echo '{}')"
+  POSE="$(cdp_eval 'JSON.stringify({scene: window.__galewake?.scene ?? "", overlay: window.__GALEWAKE_DEBUG__?.overlay ?? "", x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, pier: window.__GALEWAKE_DEBUG__?.points?.pier ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? ""})' 2>/dev/null || echo '{}')"
   echo "sail seek ${attempt}: kind=${KIND} pose=${POSE}"
   if [ "$KIND" = "sea" ] || python3 - "$POSE" <<'PY'
 import json, sys
@@ -626,9 +626,11 @@ y = pose.get("y")
 if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
     print("-46 -18")
     raise SystemExit(0)
-# Walk to the pier mouth. Short pulses keep the faster captain from overshooting.
-dx = 250 - float(x)
-dy = 367 - float(y)
+# Walk to the pier mouth, wherever the island layout puts it. Short pulses keep the
+# captain from overshooting.
+pier = pose.get("pier") or {"x": 250, "y": 367}
+dx = pier["x"] - float(x)
+dy = pier["y"] - float(y)
 mag = max(1.0, (dx * dx + dy * dy) ** 0.5)
 scale = 52.0 / mag if mag > 52 else 1.0
 print(int(round(dx * scale)), int(round(dy * scale)))
