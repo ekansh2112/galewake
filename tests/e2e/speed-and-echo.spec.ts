@@ -48,7 +48,8 @@ test.describe("faster movement and locked echo", () => {
     const landed = await debug(page);
     expect(landed.texts.join("\n")).toMatch(/ECHO: LOCKED/);
 
-    await page.evaluate((y) => window.__galewake?.placeAt(280, y), LQ.spawn.y);
+    // Walk east along the main road, which runs clear for over a screen and a half.
+    await page.evaluate((y) => window.__galewake?.placeAt(280, y), LQ.paths[0]!.y + LQ.paths[0]!.h / 2);
     await page.waitForTimeout(80);
     // Walking eases in over about 0.2 s, so time it once the captain is at full stride.
     const walkSpan = await startSpan(page, 300, 1400);

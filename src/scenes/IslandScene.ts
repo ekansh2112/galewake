@@ -1374,7 +1374,12 @@ export class IslandScene extends Phaser.Scene {
       marinesChasing: this.guards.filter((g) => g.state === "chase" || g.state === "windup" || g.state === "notice" || g.state === "recover").length,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       map: { width: layout.mapWidth, height: layout.mapHeight },
-      points: { spawn: layout.spawn, npc: layout.npc, bossDoor: layout.bossDoor },
+      points: {
+        spawn: layout.spawn,
+        npc: layout.npc,
+        bossDoor: layout.bossDoor,
+        road: { x: layout.paths[0]!.x + 40, y: layout.paths[0]!.y + layout.paths[0]!.h / 2 },
+      },
       sigils: gate.sigils,
       gateOpen: gate.open,
       heatPhase: session.heatPhase(),

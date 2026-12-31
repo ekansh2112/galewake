@@ -351,11 +351,10 @@ if echo != [None, None] or "ECHO: LOCKED" not in texts or "TEMPEST BLADE" in tex
 PY
 adb exec-out screencap -p > "$OUT_DIR/speed-check-locked-echo.png"
 
-cdp_eval '(() => { const p = window.__GALEWAKE_DEBUG__?.points?.spawn; if (p) window.__galewake?.placeAt(p.x + 40, p.y); return "ok"; })()' >/dev/null
+cdp_eval '(() => { const p = window.__GALEWAKE_DEBUG__?.points?.road; if (p) window.__galewake?.placeAt(p.x, p.y); return "ok"; })()' >/dev/null
 sleep 0.25
-# The quay is only about 2.8 s of walking wide, and each CDP read takes about a second,
-# so host-timed reads let the captain reach the east edge mid-measurement. Arm a timer
-# in the page instead: from the first update at full stick, capture 1.2 game seconds.
+# Walk east along the main road, which is clear for over a screen. Each CDP read takes
+# about a second, so host-timed reads would blur the measurement. Arm a timer in the page: from the first update at full stick, capture 1.2 game seconds.
 cdp_eval '(() => { const g = window.__galewakeGame; const c = window.__clock; const snap = () => ({clock: {...c}, player: {...window.__GALEWAKE_DEBUG__.player}}); window.__walkSpan = new Promise((resolve) => { let from = null; const on = () => { const s = window.__GALEWAKE_DEBUG__.joystick; if (from === null) { if (!(s.active && Math.hypot(s.dx, s.dy) >= 31)) return g.events.once("poststep", on); from = snap(); } if (c.applied - from.clock.applied < 1200) return g.events.once("poststep", on); resolve(JSON.stringify([from, snap()])); }; g.events.once("poststep", on); }); return "armed"; })()' >/dev/null
 adb shell input motionevent DOWN "$JOY_X" "$JOY_Y"
 adb shell input motionevent MOVE "$((JOY_X + 80))" "$JOY_Y"

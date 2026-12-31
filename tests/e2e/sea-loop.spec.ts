@@ -118,6 +118,7 @@ test.describe("open sea navigation and combat", () => {
       });
       await page.waitForTimeout(480);
       const now = await debug(page);
+      console.log(`broadside ${i}: patrolHp ${now.patrolHp} gold ${now.gold} heat ${now.heat} overlay ${now.overlay}`);
       // Heat now rises on the first hit and the fleet can grow with it, so wait for the sinking (gold).
       if (now.gold > patrolBefore.gold) break;
     }
