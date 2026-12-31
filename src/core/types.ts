@@ -264,6 +264,10 @@ export interface SaveState {
   islands?: Partial<Record<IslandId, IslandProgress>>;
   /** Gold on the captain's head; carries across islands and the sea. Missing in older saves. */
   bounty?: number;
+  /** A treasure map from a night bottle: an X waits on this island. Missing in older saves. */
+  treasure?: { islandId: IslandId; seed: number } | null;
+  /** Treasures dug up this voyage. */
+  treasuresDug?: number;
 }
 
 export interface IslandProgress {

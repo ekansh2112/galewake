@@ -1,6 +1,6 @@
 # Galewake: handoff
 
-Owner: Ekansh Gupta (GitHub `ekansh2112`). Updated 31 Dec 2026, after the party UI style, the gameplay pass, the new island look and the owner's feedback pass (section 5.4).
+Owner: Ekansh Gupta (GitHub `ekansh2112`). Updated 31 Dec 2026, after the party UI style, the gameplay pass, the new island look, the owner's feedback pass (section 5.4) and the 2.5D pass (section 5.6).
 
 This file stands on its own. It is written for a new agent (Claude Code or any other) or a person picking the project up with no access to earlier chats. Read section 3 (the owner's rules) in full before the first job.
 
@@ -24,7 +24,7 @@ Each branch is built on the one below it, so the top branch has everything.
 
 | Branch | Head | What it adds |
 |---|---|---|
-| `claude/peaceful-goodall-jtal0c` | latest | Owner's feedback pass: boss retry at full health, bounty, bigger and different islands with trials and monsters, new sea art, new music (section 5.4). **Start here.** |
+| `claude/peaceful-goodall-jtal0c` | latest | Owner's feedback pass: boss retry at full health, bounty, bigger and different islands with trials and monsters, new sea art, new music (section 5.4); 2.5D look, day and night, treasure maps (section 5.6). **Start here.** |
 | `claude/map-sea-redesign` | `3e36152` | New island look on all six islands with five "immersive" layers (section 5.3). |
 | `claude/gameplay-maps-heat-boss` | `a7a3df0` | Gameplay pass: slower movement, big islands with zones, Wake Sigil boss gate, sight-based Heat, six bug fixes, stuck-walking fix (section 5.2). |
 | `claude/party-ui-main-menu` | `22b7311` | Party UI style kit and the new main menu (section 5.1). |
@@ -152,9 +152,22 @@ Locally on this branch: 89 unit tests pass and 113 of 115 Playwright tests pass 
 New checks: `tests/bounty.test.ts`, `tests/bossRetry.test.ts`, `tests/music.test.ts`, island variety tests in `tests/islandLayout.test.ts`, and `tests/e2e/island-depth.spec.ts` (each trial, bounty on arrival, island songs, boss retry). `tests/e2e/gameplay-review.spec.ts` now plays Lantern Quay's sigils the new way.
 
 
-### 5.5 Look prototypes for 2.5D vs 3D (waiting on the owner)
+### 5.5 Look prototypes for 2.5D vs 3D
 
-The owner asked whether 2.5D or three.js could make the game more engaging. Two prototypes are in `prototypes/` (see its README) and were sent as claude.ai artifacts: Option 1 is a 3D sea in three.js with 2D islands kept; Option 2 adds depth to the current Phaser game with its own art. A full 3D rebuild (Option 3) was advised against. In the headless test browser (software rendering) the current game ran at about 20 FPS on the sea and 32 on an island, the 2D prototype at 27 to 31, and the 3D sea at about 60 because it renders at 220 rows. The game renders 3x-scaled art at 1280x720, so drawing at native resolution and scaling up could speed up the real game whichever option is picked. Neither prototype has been checked on a real phone. Also waiting: the sea-screen layout (A, B or C), island rebuild order, features and music references from the research page.
+The owner asked whether 2.5D or three.js could make the game more engaging. Two prototypes are in `prototypes/` (see its README) and were sent as claude.ai artifacts: Option 1 is a 3D sea in three.js with 2D islands kept; Option 2 adds depth to the current Phaser game with its own art. A full 3D rebuild (Option 3) was advised against. **The owner chose Option 2 (2.5D)**; section 5.6 brings it into the game. In the headless test browser (software rendering) the game ran at about 17 to 20 FPS on the sea and 30 to 33 on an island before and after the 2.5D work, so the depth layers cost about nothing there. The game renders 3x-scaled art at 1280x720, so drawing at native resolution and scaling up could speed it up.
+
+### 5.6 2.5D, day and night, treasure maps (`claude/peaceful-goodall-jtal0c`)
+
+The owner approved the 2.5D prototype and asked for immersive design, mechanics and gameplay to go with it.
+
+- **Day and night** (`src/core/dayNight.ts`): one day is 8 minutes of play time (`playtimeMs`), and a voyage starts in the morning. `GameSession.dayNight()` gives the phase, sun height and how dark it is. A sun or moon pill under the hearts panel shows the time and what it means. At night marines and patrols see 35 % less far (`nightSightFactor`, passed to `marineSees` as `rangeScale` and to the sea patrols' sight), so night is the time to sneak.
+- **2.5D sea** (`src/ui/depth25.ts`, `src/scenes/seaDepth.ts`): ships are 20 stacked voxel slices (`StackedShip`) that bob, lean into turns and carry a stern lantern at night; the flat ship sprites stay, hidden, as the position the camera and tests use. Islands are lifted on a cliff above their foam and lagoon, built once per island into one texture (`raisedIslandKey`). The deep ocean layer scrolls at 0.82 of the camera (parallax), clouds float high above their shadows, gulls circle the ship, town windows light up after dark, and a night and dusk wash sits under the HUD (depth 900, lights at 905).
+- **2.5D islands** (`src/scenes/islandAmbience.ts`): the same night wash; windows on every house, a lantern round the captain, fireflies by the trees and a lighthouse beam after dark; lamps glow brighter as it gets dark; prop shadows swing with the sun and stretch at dawn and dusk; gulls cast shadows far below them.
+- **Treasure maps** (`src/core/treasure.ts`): after dark a glowing bottle drifts near the ship (one at a time). It holds a map to a random island: the compass and banner point there (`TREASURE MAP: Sail NE to …`). On that island a red X lies on open ground in the wilds that can be walked to without the boss gate (`treasureSpot`), with a gold arrow at the captain's feet pointing to it. DIG pays 80 + 30 per island tier + 15 per treasure dug before (up to 5), and heals 2 hearts. The map is kept in the save (`treasure`, `treasuresDug`, both optional, so older saves load).
+- **HUD:** the HUD used to create every label anew each frame; it now reuses its Text and Graphics objects (`LiveHud`), which saves a canvas render and a texture upload per label per frame.
+- **Fix:** the sea scene is reused each time the captain sets sail, and its patrol, shot, pickup and wake lists were never emptied, so sunk patrols and taken pickups from the last visit stayed in them. `create()` now starts them empty.
+- New debug hooks: `setDayPhase(phase)` (0.25 noon, 0.5 dusk, 0.75 midnight), `grantTreasureMap(islandId?)`, `placeAtTreasure()`; inspection adds `timeOfDay`, `night`, `mapBottles`, `treasure`, `treasureAt`.
+- Tests: `tests/dayNightTreasure.test.ts` (cycle, sight, every island's X is walkable and reachable, payout, save) and `tests/e2e/day-night.spec.ts` (night at sea and on an island, a map bottle, digging the X).
 
 ## 6. Known issues and things not done
 
@@ -185,8 +198,8 @@ Locally:
 
 ```bash
 npm run typecheck
-npm test                                   # 89 unit tests (Vitest)
-npx playwright install chromium && npm run test:e2e   # 115 browser tests
+npm test                                   # 95 unit tests (Vitest)
+npx playwright install chromium && npm run test:e2e   # 121 browser tests
 node scripts/build-sea-atlas.mjs           # after changing sea art
 node scripts/build-world-atlas.mjs         # after changing island art
 npm run atlas                              # after changing UI art
@@ -202,7 +215,7 @@ CI (GitHub Actions, https://github.com/ekansh2112/galewake/actions):
 - `web-review.yml`: runs on pushes to `claude/gameplay-**` and `claude/map-sea-**`. Runs `tests/e2e/island-look.spec.ts` (screenshots of each island's landing, town, wilds, camp and gate, and a frame-time line per island), the gameplay review specs and a frame-time probe, then **force-pushes the PNGs to the `review-shots` branch**. That branch is the easiest way to look at screenshots when artifact downloads are blocked: `git clone --depth 1 -b review-shots https://github.com/ekansh2112/galewake.git shots`.
 - CI frame rates are low. Write checks against game state and the game clock, never fixed waits or pixel counts.
 
-Debug hooks the tests use: `window.__galewake.placeAt(x, y)`, `teleportNear(islandId)`, `grantInvulnerability(ms)`, `setHeat(n)`, `newVoyage()`, `closeOverlay()`, and the inspection object `window.__GALEWAKE_DEBUG__` (scene, overlay, player, interact target, sigils, gate state, layout points).
+Debug hooks the tests use: `window.__galewake.placeAt(x, y)`, `teleportNear(islandId)`, `grantInvulnerability(ms)`, `setHeat(n)`, `setDayPhase(phase)`, `grantTreasureMap(islandId)`, `newVoyage()`, `closeOverlay()`, and the inspection object `window.__GALEWAKE_DEBUG__` (scene, overlay, player, interact target, sigils, gate state, layout points).
 
 ## 9. Next steps
 

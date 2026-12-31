@@ -3,6 +3,8 @@ import type { BiomeId } from "../core/types";
 import type { IslandLayout, Rect } from "../core/islandLayout";
 import { soundEngine, type AmbientId } from "../audio/soundEngine";
 import { partyRibbon, partyText, PARTY_COLORS } from "../ui/partyKit";
+import type { DayNight } from "../core/dayNight";
+import { BLOB_KEY, GLOW_KEY, LIGHT_DEPTH, NightShade, ensureDepthArt } from "../ui/depth25";
 
 /** The island art atlas (scripts/build-world-atlas.mjs). */
 export const WORLD = "world";
@@ -105,6 +107,8 @@ type Zone = "town" | "wilds" | "camp" | "fort";
 interface Critter {
   kind: "butterfly" | "gull" | "crab";
   sprite: Phaser.GameObjects.Image;
+  /** A gull's shadow on the ground, well below it: it reads as flying high. */
+  shadow?: Phaser.GameObjects.Image | undefined;
   vx: number;
   vy: number;
   t: number;
@@ -130,6 +134,16 @@ export class IslandAmbience {
   private timers = { sway: 0, smoke: 0, wave: 1200, sound: 4000, perf: 0 };
   private slowFrames = 0;
   private reduced = false;
+  private shade!: NightShade;
+  /** Lit windows, the captain's lantern and fireflies: they only show after dark. */
+  private nightLights: Array<{ img: Phaser.GameObjects.Image; base: number; phase: number }> = [];
+  private lantern!: Phaser.GameObjects.Image;
+  private fireflies: Array<{ img: Phaser.GameObjects.Image; x: number; y: number; phase: number }> = [];
+  /** Prop shadows swing round with the sun and stretch at dawn and dusk. */
+  private shadows: Array<{ img: Phaser.GameObjects.Image; x: number; sx: number }> = [];
+  private night: DayNight | null = null;
+  /** The lighthouse's sweeping beam after dark. */
+  private beam: { tri: Phaser.GameObjects.Triangle; x: number; y: number } | null = null;
 
   constructor(
     private scene: Phaser.Scene,
@@ -139,12 +153,14 @@ export class IslandAmbience {
   ) {
     this.mood = MOODS[biome];
     this.makeSoftTextures();
+    ensureDepthArt(scene);
     this.addDecor();
     this.collectArt();
     this.addMood();
     this.addWeather();
     this.addCritters();
     this.addClouds();
+    this.addNight();
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.weather?.destroy();
       for (const part of this.banner) part.destroy();
@@ -166,7 +182,9 @@ export class IslandAmbience {
     });
   }
 
-  update(dt: number, px: number, footY: number): void {
+  update(dt: number, px: number, footY: number, dn: DayNight): void {
+    this.night = dn;
+    this.updateNight(dn, px, footY);
     this.watchFrameRate(dt);
     this.updateSway(dt);
     this.updateSmoke(dt);
@@ -247,7 +265,21 @@ export class IslandAmbience {
       if (!(obj instanceof Phaser.GameObjects.Image) || obj.texture.key !== WORLD) continue;
       const name = obj.frame.name;
       if (obj.getData("sway")) this.swayers.push(obj);
-      if (name === "house_red" || name === "house_blue") this.chimneys.push({ x: obj.x + 54, y: obj.y - 176 });
+      if (name === "house_red" || name === "house_blue") {
+        this.chimneys.push({ x: obj.x + 54, y: obj.y - 176 });
+        // Two windows either side of the door light up at night.
+        for (const dx of [-54, 54]) this.addNightLight(obj.x + dx, obj.y - 84, 1.3, 0xffb84a);
+      }
+      if (name.startsWith("shadow_")) this.shadows.push({ img: obj, x: obj.x, sx: obj.scaleX });
+      if (name === "lighthouse" && !this.beam) {
+        const tri = this.scene.add
+          .triangle(0, 0, 0, 0, 900, -110, 900, 110, 0xfff2b0, 1)
+          .setOrigin(0, 0.5)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setAlpha(0)
+          .setDepth(LIGHT_DEPTH);
+        this.beam = { tri, x: obj.x, y: obj.y - obj.displayHeight + 22 };
+      }
       const light = LIGHTS[name];
       if (light) this.addGlow(obj.x, obj.y + light.dy, light.r);
     }
@@ -261,7 +293,7 @@ export class IslandAmbience {
       .setTint(this.mood.glow)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(base)
-      .setDepth(901);
+      .setDepth(LIGHT_DEPTH);
     this.glows.push({ img, base, phase: (x * 0.013 + y * 0.007) % (Math.PI * 2) });
   }
 
@@ -305,7 +337,8 @@ export class IslandAmbience {
       }
       const frame = kind === "butterfly" ? `butterfly${rand.between(0, 2) * 2}` : `${kind}0`;
       const sprite = scene.add.image(home.x, home.y, WORLD, frame).setScale(3).setDepth(kind === "gull" ? 70 : depthAt(home.y));
-      this.critters.push({ kind, sprite, vx: kind === "gull" ? 90 : 0, vy: 0, t: rand.frac() * 1000, home });
+      const shadow = kind === "gull" ? scene.add.image(home.x, home.y, BLOB_KEY).setScale(0.55, 0.35).setAlpha(0.2).setDepth(5) : undefined;
+      this.critters.push({ kind, sprite, shadow, vx: kind === "gull" ? 90 : 0, vy: 0, t: rand.frac() * 1000, home });
     }
   }
 
@@ -377,7 +410,54 @@ export class IslandAmbience {
 
   private updateGlows(): void {
     const t = this.scene.time.now / 1000;
-    for (const g of this.glows) g.img.setAlpha(g.base * (0.82 + 0.18 * Math.sin(t * 2.2 + g.phase)));
+    // Lamps burn brighter as the light goes.
+    const boost = 1 + (this.night?.night ?? 0) * 1.6;
+    for (const g of this.glows) g.img.setAlpha(Math.min(1, g.base * boost * (0.82 + 0.18 * Math.sin(t * 2.2 + g.phase))));
+  }
+
+  // ------------------------------------------------------------------ night
+
+  private addNight(): void {
+    this.shade = new NightShade(this.scene);
+    this.lantern = this.scene.add.image(0, 0, GLOW_KEY).setBlendMode(Phaser.BlendModes.ADD).setTint(0xffc870).setScale(6).setAlpha(0).setDepth(LIGHT_DEPTH);
+    if (this.biome === "iron-citadel") return;
+    const rand = new Phaser.Math.RandomDataGenerator([`${this.layout.islandId}-flies`]);
+    for (let i = 0; i < 14; i += 1) {
+      const t = this.layout.trees[rand.between(0, Math.max(0, this.layout.trees.length - 1))] ?? this.layout.npc;
+      const img = this.scene.add.image(t.x, t.y, GLOW_KEY).setBlendMode(Phaser.BlendModes.ADD).setTint(0xd8ff7a).setScale(0.35).setAlpha(0).setDepth(LIGHT_DEPTH);
+      this.fireflies.push({ img, x: t.x + rand.between(-60, 60), y: t.y - rand.between(10, 80), phase: rand.frac() * 6.28 });
+    }
+  }
+
+  private addNightLight(x: number, y: number, scale: number, tint: number): void {
+    const img = this.scene.add.image(x, y, GLOW_KEY).setBlendMode(Phaser.BlendModes.ADD).setTint(tint).setScale(scale).setAlpha(0).setDepth(LIGHT_DEPTH);
+    this.nightLights.push({ img, base: 0.85, phase: (x * 0.017) % 6.28 });
+  }
+
+  private updateNight(dn: DayNight, px: number, footY: number): void {
+    this.shade.update(dn);
+    const t = this.scene.time.now / 1000;
+    const dark = dn.night;
+    for (const l of this.nightLights) l.img.setAlpha(dark * l.base * (0.9 + 0.1 * Math.sin(t * 3 + l.phase)));
+    this.lantern.setPosition(px, footY - 40).setAlpha(dark * 0.55);
+    this.beam?.tri.setPosition(this.beam.x, this.beam.y).setRotation(t * 0.9).setAlpha(dark * 0.2);
+    for (const f of this.fireflies) {
+      f.img.setPosition(f.x + Math.sin(t * 0.7 + f.phase) * 50, f.y + Math.cos(t * 0.9 + f.phase * 2) * 30);
+      f.img.setAlpha(dark * (0.5 + 0.5 * Math.sin(t * 4 + f.phase)));
+    }
+    // The sun crosses from east to west: shadows fall west in the morning, east in the evening,
+    // and stretch when it's low.
+    const sunX = -Math.cos(dn.phase * Math.PI * 2);
+    const len = 1 + (1 - Math.max(0, dn.sunHeight)) * 0.8;
+    const fade = 1 - dark * 0.6;
+    for (const sh of this.shadows) {
+      sh.img.setX(sh.x + sunX * 14 * len).setScale(sh.sx * len, sh.img.scaleY);
+      if (sh.img.getData("a") === undefined) sh.img.setData("a", sh.img.alpha);
+      sh.img.setAlpha((sh.img.getData("a") as number) * fade);
+    }
+    for (const c of this.critters) {
+      if (c.kind === "butterfly") c.sprite.setAlpha(1 - dark);
+    }
   }
 
   private updateCritters(dt: number, px: number, footY: number): void {
@@ -396,6 +476,7 @@ export class IslandAmbience {
         sp.y += Math.sin(c.t / 800) * 14 * s;
         sp.setFrame(`gull${Math.floor(c.t / 220) % 2}`).setFlipX(c.vx < 0);
         if (sp.x > Math.min(this.layout.mapWidth, 1400) || sp.x < -260) c.vx = -c.vx;
+        c.shadow?.setPosition(sp.x + 50, sp.y + 150).setAlpha(0.2 * (1 - (this.night?.night ?? 0)));
       } else {
         // Crabs scuttle along the beach and hurry off when the captain comes close.
         const near = Math.abs(px - sp.x) < 140 && Math.abs(footY - sp.y) < 140;

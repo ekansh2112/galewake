@@ -69,6 +69,12 @@ export interface GalewakeDebug {
   healFull: () => void;
   grantInvulnerability: (durationMs: number) => void;
   setHeat: (heat: number) => void;
+  /** Jump the clock to a point in the day: 0.25 noon, 0.5 dusk, 0.75 midnight. */
+  setDayPhase: (phase: number) => void;
+  /** Hand the captain a treasure map to this island. */
+  grantTreasureMap: (islandId?: IslandId) => void;
+  /** Test hook: stand on this island's X. */
+  placeAtTreasure: () => void;
   autosave: () => Promise<void>;
   teleportToBottle: () => void;
   placeNearPatrol: () => void;
@@ -93,6 +99,15 @@ export interface GalewakeDebug {
 
 export interface GalewakeInspection {
   scene: string;
+  /** Time of day: day, dusk, night or dawn; night is 0 to 1. */
+  timeOfDay?: string;
+  night?: number;
+  /** Sea: glowing night bottles that hold treasure maps. */
+  mapBottles?: Array<{ x: number; y: number }>;
+  /** The treasure map the captain holds. */
+  treasure?: { islandId: IslandId; seed: number } | null;
+  /** Island: where this island's X lies, if the map points here. */
+  treasureAt?: { x: number; y: number } | null;
   overlay: OverlayId;
   player: { x: number; y: number };
   ship: { x: number; y: number };
@@ -369,6 +384,9 @@ class GameRuntime {
       healFull: () => runtime.debugActions.healFull?.(),
       grantInvulnerability: (durationMs) => runtime.debugActions.grantInvulnerability?.(durationMs),
       setHeat: (heat) => runtime.debugActions.setHeat?.(heat),
+      setDayPhase: (phase) => runtime.requireSession().setDayPhase(phase),
+      grantTreasureMap: (islandId) => runtime.requireSession().grantTreasureMap(islandId),
+      placeAtTreasure: () => runtime.debugActions.placeAtTreasure?.(),
       autosave: async () => {
         await runtime.debugActions.autosave?.();
       },

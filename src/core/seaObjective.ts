@@ -38,7 +38,9 @@ export function trackedIsland(snapshot: SaveState, ship: Vec2): IslandDef {
 
 export function readSeaObjective(snapshot: SaveState, ship: Vec2): SeaObjective {
   const dock = dockableIslandAt(ship.x, ship.y);
-  const island = dock ?? trackedIsland(snapshot, ship);
+  // A treasure map takes the compass until the X is dug up.
+  const treasure = snapshot.treasure ? getIsland(snapshot.treasure.islandId) : null;
+  const island = dock ?? treasure ?? trackedIsland(snapshot, ship);
   const dist = distance(ship, island.position);
   const bearingRad = bearingTo(ship, island.position);
   const cardinal = cardinalFromBearing(bearingRad);
@@ -47,7 +49,9 @@ export function readSeaObjective(snapshot: SaveState, ship: Vec2): SeaObjective 
   const cue = dockReady || meters <= 40 ? "NEAR" : `${cardinal} · ${meters}m`;
   const banner = dockReady
     ? `${island.name} ahead — tap DOCK to land`
-    : `OBJECTIVE: Sail ${cardinal} to ${island.name}`;
+    : treasure
+      ? `TREASURE MAP: Sail ${cardinal} to ${island.name}`
+      : `OBJECTIVE: Sail ${cardinal} to ${island.name}`;
   return {
     islandId: island.id,
     islandName: island.name,

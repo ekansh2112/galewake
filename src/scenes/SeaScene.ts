@@ -36,9 +36,14 @@ import { PX_FONT } from "../v7/pixelUi";
 import { OverlayLayer } from "../ui/overlays";
 import { runtime } from "../game/runtime";
 import { soundEngine } from "../audio/soundEngine";
+import { nightSightFactor, type DayNight } from "../core/dayNight";
+import { GLOW_KEY, LIGHT_DEPTH, StackedShip } from "../ui/depth25";
+import { SeaDepth, raisedIslandKey, raisedIslandOriginY } from "./seaDepth";
 
 interface Patrol {
+  /** Holds the patrol's position and heading; the stacked ship is what's drawn. */
   sprite: Phaser.GameObjects.Image;
+  stack: StackedShip;
   cone: Phaser.GameObjects.Graphics;
   x: number;
   y: number;
@@ -77,7 +82,9 @@ interface Shot {
 
 interface Pickup {
   sprite: Phaser.GameObjects.Image;
-  kind: "bottle" | "crate" | "heart";
+  kind: "bottle" | "crate" | "heart" | "map";
+  /** A night bottle's glow. */
+  light?: Phaser.GameObjects.Image;
   rumorId?: string;
   gold?: number;
 }
@@ -127,6 +134,12 @@ export class SeaScene extends Phaser.Scene {
   private queuedEcho = false;
   private queuedDash = false;
   private compassNeedleRad = -Math.PI / 2;
+  private playerShip!: StackedShip;
+  private depthLayer!: SeaDepth;
+  private dayNight!: DayNight;
+  private mapBottleMs = 0;
+  private notice: Phaser.GameObjects.Text | null = null;
+  private noticeMs = 0;
 
   constructor() {
     super("sea");
@@ -135,13 +148,24 @@ export class SeaScene extends Phaser.Scene {
   create(): void {
     runtime.sceneKey = "sea";
     runtime.overlay = "none";
+    // The scene object is reused each time the captain sets sail: start from empty lists,
+    // or last voyage's sunk patrols and taken pickups linger in them.
+    this.patrols = [];
+    this.shots = [];
+    this.pickups = [];
+    this.wake = [];
+    this.notice = null;
+    this.noticeMs = 0;
+    this.mapBottleMs = 4000;
     const session = runtime.requireSession();
     session.setMode("sea");
     soundEngine.playMusic("sea");
     this.cameras.main.setBackgroundColor("#105875");
     this.cameras.main.setBounds(0, 0, 6400, 6400);
 
+    this.dayNight = session.dayNight();
     this.drawOcean();
+    this.depthLayer = new SeaDepth(this);
     this.drawIslands();
     this.createSeaMist();
     this.spawnPickups();
@@ -149,7 +173,9 @@ export class SeaScene extends Phaser.Scene {
 
     const snap = session.snapshot;
     this.heading = snap.player.heading;
-    this.ship = this.add.image(snap.player.position.x, snap.player.position.y, SEA, "ship_player").setScale(SEA_ART_SCALE).setDepth(30);
+    // The flat sprite keeps the ship's position for the camera and tests; the stacked ship is drawn.
+    this.ship = this.add.image(snap.player.position.x, snap.player.position.y, SEA, "ship_player").setScale(SEA_ART_SCALE).setDepth(30).setVisible(false);
+    this.playerShip = new StackedShip(this, "player", 30);
     this.cameras.main.startFollow(this.ship, true, 0.12, 0.12);
 
     this.controls = new GameControls(this);
@@ -170,6 +196,7 @@ export class SeaScene extends Phaser.Scene {
     const session = runtime.requireSession();
     const dt = frameDeltaMs(delta);
     session.tick(dt);
+    this.dayNight = session.dayNight();
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.dockTarget !== null && runtime.overlay === "none";
@@ -201,8 +228,12 @@ export class SeaScene extends Phaser.Scene {
       this.syncPatrolCount(dt);
       this.updateShots(dt);
       this.updatePickups();
+      this.updateMapBottle(dt);
     }
     this.scrollOcean(time);
+    this.drawShips(time, dt);
+    this.depthLayer.update(time, dt, this.ship.x, this.ship.y, this.dayNight);
+    this.updateNotice(dt);
     this.bobPickups(time);
     this.updateFog(time);
     this.updateDockPrompt();
@@ -216,6 +247,60 @@ export class SeaScene extends Phaser.Scene {
       void session.autosave();
     }
 
+  }
+
+  /** Pose every stacked ship on its flat stand-in. */
+  private drawShips(time: number, dt: number): void {
+    const night = this.dayNight.night;
+    this.playerShip.pose(this.ship.x, this.ship.y, this.heading + Math.PI / 2, time, dt, night, this.stealthMs > 0 ? 0.45 : 1);
+    for (const patrol of this.patrols) {
+      patrol.stack.pose(patrol.x, patrol.y, patrol.heading + Math.PI / 2, time, dt, night);
+    }
+  }
+
+  /**
+   * After dark, a bottle glowing with a lantern-fish's light drifts near the ship. It holds a
+   * treasure map; the X waits on one of the islands. One map at a time.
+   */
+  private updateMapBottle(dt: number): void {
+    const session = runtime.requireSession();
+    if (this.dayNight.night < 0.6 || session.treasure || this.pickups.some((p) => p.kind === "map")) return;
+    this.mapBottleMs -= dt;
+    if (this.mapBottleMs > 0) return;
+    this.mapBottleMs = 6000;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const ahead = 380 + Math.random() * 160;
+    const spot = this.keepOffLand(
+      Phaser.Math.Clamp(this.ship.x + Math.cos(this.heading) * ahead - Math.sin(this.heading) * side * 160, 200, 6200),
+      Phaser.Math.Clamp(this.ship.y + Math.sin(this.heading) * ahead + Math.cos(this.heading) * side * 160, 200, 6200),
+    );
+    this.addMapBottle(spot.x, spot.y);
+  }
+
+  private addMapBottle(x: number, y: number): void {
+    const sprite = this.add.image(x, y, SEA, "bottle_float0").setScale(SEA_ART_SCALE).setDepth(18).setTint(0xb8ffd8);
+    const light = this.add.image(x, y, GLOW_KEY).setBlendMode(Phaser.BlendModes.ADD).setTint(0x7dffc0).setScale(2.2).setDepth(LIGHT_DEPTH);
+    this.pickups.push({ sprite, kind: "map", light });
+  }
+
+  private showNotice(text: string, ms = 3200): void {
+    this.notice?.destroy();
+    this.notice = this.add
+      .text(640, 150, text, { fontFamily: PX_FONT, fontSize: FONT.body, fontStyle: "bold", color: "#fde68a", stroke: "#1b1035", strokeThickness: 6, align: "center" })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(1030);
+    this.noticeMs = ms;
+  }
+
+  private updateNotice(dt: number): void {
+    if (!this.notice) return;
+    this.noticeMs -= dt;
+    this.notice.setAlpha(Math.min(1, this.noticeMs / 400));
+    if (this.noticeMs <= 0) {
+      this.notice.destroy();
+      this.notice = null;
+    }
   }
 
   private drawOcean(): void {
@@ -267,7 +352,8 @@ export class SeaScene extends Phaser.Scene {
   private scrollOcean(time: number): void {
     const cam = this.cameras.main;
     this.oceanBase.setPosition(-32, -32);
-    this.oceanBase.setTilePosition((cam.scrollX - 32) / SEA_ART_SCALE + time / 900, (cam.scrollY - 32) / SEA_ART_SCALE);
+    // The deep layer drifts slower than the surface glints: the water reads as having depth.
+    this.oceanBase.setTilePosition(((cam.scrollX - 32) * 0.82) / SEA_ART_SCALE + time / 900, ((cam.scrollY - 32) * 0.82) / SEA_ART_SCALE);
     this.oceanGlint.setPosition(-32, -32);
     this.oceanGlint.setTilePosition((cam.scrollX - 32) / SEA_ART_SCALE - time / 520, (cam.scrollY - 32) / SEA_ART_SCALE + time / 1400);
     this.oceanGlint.setAlpha(0.4 + Math.sin(time / 900) * 0.15);
@@ -276,7 +362,14 @@ export class SeaScene extends Phaser.Scene {
   private drawIslands(): void {
     this.landShapes = [];
     for (const island of ISLANDS) {
-      const art = this.add.image(island.position.x, island.position.y, SEA, `island_${island.id}`).setScale(SEA_ART_SCALE).setDepth(6);
+      // Raised on a cliff above its lagoon (2.5D); sized from the flat art so docking is unchanged.
+      const flat = this.textures.getFrame(SEA, `island_${island.id}`);
+      this.add
+        .image(island.position.x, island.position.y, raisedIslandKey(this, island.id))
+        .setOrigin(0.5, raisedIslandOriginY(this, island.id))
+        .setScale(SEA_ART_SCALE)
+        .setDepth(6);
+      const art = { displayWidth: flat.cutWidth * SEA_ART_SCALE, displayHeight: flat.cutHeight * SEA_ART_SCALE };
       this.landShapes.push({
         x: island.position.x,
         y: island.position.y - art.displayHeight * 0.03,
@@ -336,9 +429,11 @@ export class SeaScene extends Phaser.Scene {
       .image(x, y, SEA, bounty ? "ship_hunter" : "ship_marine")
       .setScale(bounty ? SEA_ART_SCALE + 0.3 : SEA_ART_SCALE)
       .setDepth(22);
+    sprite.setVisible(false);
     const cone = this.add.graphics().setDepth(16);
     this.patrols.push({
       sprite,
+      stack: new StackedShip(this, bounty ? "hunter" : "marine", 22, bounty ? 1.1 : 1),
       cone,
       x,
       y,
@@ -389,6 +484,7 @@ export class SeaScene extends Phaser.Scene {
       const leaving = this.patrols.find((p) => p.state === "patrol" && !p.provoked && !p.bounty && offscreen(p.x, p.y));
       if (leaving) {
         leaving.sprite.destroy();
+        leaving.stack.destroy();
         leaving.cone.destroy();
         this.patrols = this.patrols.filter((p) => p !== leaving);
       }
@@ -450,7 +546,6 @@ export class SeaScene extends Phaser.Scene {
       }
       return true;
     });
-    this.ship.setAlpha(this.stealthMs > 0 ? 0.45 : 1);
   }
 
   private tryDash(): void {
@@ -546,6 +641,7 @@ export class SeaScene extends Phaser.Scene {
     this.patrols = this.patrols.filter((patrol) => {
       if (patrol.hp > 0) return true;
       patrol.sprite.destroy();
+      patrol.stack.destroy();
       patrol.cone.destroy();
       session.addGold(patrol.bounty ? 40 : 22);
       session.reportCrime("major", true);
@@ -559,7 +655,8 @@ export class SeaScene extends Phaser.Scene {
   private updatePatrols(dt: number): void {
     const session = runtime.requireSession();
     const heat = session.snapshot.heat;
-    const range = seaSightRange(heat);
+    // Lookouts see less far in the dark.
+    const range = seaSightRange(heat) * nightSightFactor(this.dayNight.night);
     let seen = false;
     for (const patrol of this.patrols) {
       const dist = distance({ x: patrol.x, y: patrol.y }, { x: this.ship.x, y: this.ship.y });
@@ -705,11 +802,16 @@ export class SeaScene extends Phaser.Scene {
       } else if (pickup.kind === "crate") {
         session.addGold(pickup.gold ?? 16);
         soundEngine.sfx("chest");
+      } else if (pickup.kind === "map") {
+        const islandId = session.takeTreasureMap();
+        this.showNotice(`TREASURE MAP!\nX marks a spot on ${getIsland(islandId).name}`);
+        soundEngine.sfx("bottle");
       } else {
         session.healHearts(1);
         soundEngine.sfx("coin");
       }
       pickup.sprite.destroy();
+      pickup.light?.destroy();
       return false;
     });
   }
@@ -718,9 +820,10 @@ export class SeaScene extends Phaser.Scene {
     for (let i = 0; i < this.pickups.length; i += 1) {
       const pickup = this.pickups[i]!;
       const frame = Math.floor(time / 600 + i) % 2;
-      if (pickup.kind === "bottle") pickup.sprite.setFrame(`bottle_float${frame}`);
+      if (pickup.kind === "bottle" || pickup.kind === "map") pickup.sprite.setFrame(`bottle_float${frame}`);
       else if (pickup.kind === "crate") pickup.sprite.setFrame(`crate_float${frame}`);
       pickup.sprite.setRotation(Math.sin(time / 800 + i) * 0.08);
+      pickup.light?.setAlpha(0.6 + Math.sin(time / 260 + i) * 0.25);
     }
   }
 
@@ -1042,6 +1145,7 @@ export class SeaScene extends Phaser.Scene {
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
       showSwap: socketsShowSwap(),
+      dayNight: this.dayNight,
     });
   }
 
@@ -1066,6 +1170,10 @@ export class SeaScene extends Phaser.Scene {
       marinesChasing: this.patrols.filter((p) => p.state === "chase").length,
       heatPhase: runtime.requireSession().heatPhase(),
       patrolHp: this.patrols[0]?.hp ?? 0,
+      timeOfDay: this.dayNight.label,
+      night: this.dayNight.night,
+      mapBottles: this.pickups.filter((p) => p.kind === "map").map((p) => ({ x: p.sprite.x, y: p.sprite.y })),
+      treasure: runtime.requireSession().treasure,
       ui: [...HUD_UI],
       swingActive: false,
       lastDamage: 0,

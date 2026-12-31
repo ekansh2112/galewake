@@ -1,6 +1,7 @@
 import type { HeatPhase } from "../core/heatAndChoices";
 import Phaser from "phaser";
 import type { EchoArtId, WindglassReading } from "../core/types";
+import type { DayNight } from "../core/dayNight";
 import type { JoystickVisual } from "../input/controls";
 import { PX_FONT } from "../v7/pixelUi";
 import { FONT } from "./fonts";
@@ -38,23 +39,41 @@ export interface LiveHudModel {
   joystick: JoystickVisual;
   showSwap: boolean;
   seaHud?: SeaHudModel | null;
+  /** Time of day: a sun or moon pill under the location banner. */
+  dayNight?: DayNight | null;
+}
+
+/** What the time of day means for the captain, in a few words. */
+export function clockLabel(dn: DayNight, mode: LiveHudModel["mode"]): string {
+  if (dn.label === "night") return mode === "sea" ? "NIGHT · MAP BOTTLES" : "NIGHT · SNEAK";
+  if (dn.label === "dusk") return "DUSK";
+  if (dn.label === "dawn") return "DAWN";
+  return "DAY";
 }
 
 export class LiveHud {
-  private nodes: Phaser.GameObjects.GameObject[] = [];
+  /**
+   * Text and graphics are pooled: the HUD is redrawn every frame, and making new Text
+   * objects each frame meant a canvas render and a texture upload for every label.
+   */
+  private texts: Phaser.GameObjects.Text[] = [];
+  private textKeys: string[] = [];
+  private textsUsed = 0;
+  private graphics: Phaser.GameObjects.Graphics[] = [];
+  private graphicsUsed = 0;
 
   constructor(private readonly scene: Phaser.Scene) {}
 
   render(model: LiveHudModel): void {
     this.clear();
-    const g = this.scene.add.graphics().setDepth(1000).setScrollFactor(0);
-    this.nodes.push(g);
+    const g = this.gfx(1000);
 
     if (model.mode === "sea") {
       this.drawCompass(g, model);
     }
     this.drawVitals(g, model);
     this.drawLocation(model);
+    this.drawClock(model);
     this.drawHeat(g, model);
     this.drawTopButtons();
     if (model.interactPrompt) {
@@ -63,10 +82,14 @@ export class LiveHud {
     if (!model.hideTouch) {
       this.drawTouch(g, model);
     }
+    this.hideUnused();
   }
 
   destroy(): void {
-    this.clear();
+    for (const node of [...this.texts, ...this.graphics]) node.destroy();
+    this.texts = [];
+    this.textKeys = [];
+    this.graphics = [];
   }
 
   hudTop(): number {
@@ -74,10 +97,24 @@ export class LiveHud {
   }
 
   private clear(): void {
-    for (const node of this.nodes) {
-      node.destroy();
+    this.textsUsed = 0;
+    this.graphicsUsed = 0;
+  }
+
+  private hideUnused(): void {
+    for (let i = this.textsUsed; i < this.texts.length; i += 1) this.texts[i]!.setVisible(false);
+    for (let i = this.graphicsUsed; i < this.graphics.length; i += 1) this.graphics[i]!.clear().setVisible(false);
+  }
+
+  /** The next pooled Graphics, cleared, at this depth. */
+  private gfx(depth: number): Phaser.GameObjects.Graphics {
+    let g = this.graphics[this.graphicsUsed];
+    if (!g) {
+      g = this.scene.add.graphics().setScrollFactor(0);
+      this.graphics.push(g);
     }
-    this.nodes = [];
+    this.graphicsUsed += 1;
+    return g.clear().setVisible(true).setDepth(depth);
   }
 
   private addText(
@@ -90,19 +127,28 @@ export class LiveHud {
     originY = 0.5,
     stroke?: string,
   ): Phaser.GameObjects.Text {
-    const node = this.scene.add
-      .text(x, y, text, {
-        fontFamily: PX_FONT,
-        fontSize: size,
-        fontStyle: "bold",
-        color,
-        ...(stroke ? { stroke, strokeThickness: 2 } : {}),
-      })
-      .setOrigin(originX, originY)
-      .setDepth(1022)
-      .setScrollFactor(0);
-    this.nodes.push(node);
-    return node;
+    const i = this.textsUsed;
+    this.textsUsed += 1;
+    const key = `${size}|${color}|${stroke ?? ""}`;
+    let node = this.texts[i];
+    if (!node || this.textKeys[i] !== key) {
+      node?.destroy();
+      node = this.scene.add
+        .text(x, y, text, {
+          fontFamily: PX_FONT,
+          fontSize: size,
+          fontStyle: "bold",
+          color,
+          ...(stroke ? { stroke, strokeThickness: 2 } : {}),
+        })
+        .setDepth(1022)
+        .setScrollFactor(0);
+      this.texts[i] = node;
+      this.textKeys[i] = key;
+    } else if (node.text !== text) {
+      node.setText(text);
+    }
+    return node.setPosition(x, y).setOrigin(originX, originY).setVisible(true);
   }
 
   private drawCompass(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
@@ -200,14 +246,40 @@ export class LiveHud {
   }
 
   private drawLocation(model: LiveHudModel): void {
-    const g = this.scene.add.graphics().setDepth(1008).setScrollFactor(0);
+    const g = this.gfx(1008);
     const banner = model.seaHud?.objectiveBanner ?? model.locationLabel;
     g.fillStyle(0x0b1623, 0.92);
     g.fillRoundedRect(440, HUD_TOP, 492, 42, 3);
     g.lineStyle(1.4, model.seaHud?.dockReady ? 0xf5c842 : 0x8f7344, 0.95);
     g.strokeRoundedRect(440, HUD_TOP, 492, 42, 3);
-    this.nodes.push(g);
     this.addText(686, HUD_TOP + 21, banner, FONT.body, model.seaHud?.dockReady ? "#fde047" : "#f8fafc");
+  }
+
+  private drawClock(model: LiveHudModel): void {
+    const dn = model.dayNight;
+    if (!dn) return;
+    const g = this.gfx(1008);
+    // Under the hearts and gold panel, out of the way of the world.
+    const x = 178;
+    const y = HUD_TOP + 96;
+    const night = dn.label === "night";
+    g.fillStyle(night ? 0x101a3a : 0x0b1623, 0.9);
+    g.fillRoundedRect(x, y, 248, 26, 3);
+    g.lineStyle(1.4, night ? 0x8ea8ff : 0x8f7344, 0.95);
+    g.strokeRoundedRect(x, y, 248, 26, 3);
+    // A dial: the sun or moon rides an arc as the day turns.
+    const cx = x + 18;
+    const cy = y + 13;
+    if (night) {
+      g.fillStyle(0xe8eeff, 1);
+      g.fillCircle(cx, cy, 7);
+      g.fillStyle(night ? 0x101a3a : 0x0b1623, 1);
+      g.fillCircle(cx + 4, cy - 2, 6);
+    } else {
+      g.fillStyle(dn.label === "day" ? 0xffd34d : 0xff8a4a, 1);
+      g.fillCircle(cx, cy, 6);
+    }
+    this.addText(x + 34, y + 13, clockLabel(dn, model.mode), FONT.hud, night ? "#c7d4ff" : "#fde68a", 0, 0.5);
   }
 
   private drawHeat(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
@@ -260,17 +332,16 @@ export class LiveHud {
   }
 
   private drawChip(x: number, y: number, w: number, h: number, label: string): void {
-    const g = this.scene.add.graphics().setDepth(1010).setScrollFactor(0);
+    const g = this.gfx(1010);
     g.fillStyle(0x1b2b3e, 1);
     g.fillRect(x, y, w, h);
     g.lineStyle(2, 0x7e99b8, 1);
     g.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    this.nodes.push(g);
     this.addText(x + w / 2, y + h / 2, label, FONT.hud, "#f8fafc");
   }
 
   private drawInteract(label: string, dockReady: boolean): void {
-    const g = this.scene.add.graphics().setDepth(1015).setScrollFactor(0);
+    const g = this.gfx(1015);
     const x = TOUCH_BUTTONS.interact.x;
     const y = TOUCH_BUTTONS.interact.y;
     const radius = dockReady ? TOUCH_BUTTONS.interact.r + 4 : TOUCH_BUTTONS.interact.r;
@@ -282,7 +353,6 @@ export class LiveHud {
     g.fillCircle(x, y, radius);
     g.lineStyle(4, 0xffe49e, 1);
     g.strokeCircle(x, y, radius);
-    this.nodes.push(g);
     this.addText(x, y - 58, label, FONT.hud, "#fde047", 0.5, 0.5, "#09121c");
     this.addText(x, y, interactAction(label), FONT.button, "#140d04");
   }
@@ -396,6 +466,7 @@ function interactAction(label: string): string {
   if (label.startsWith("TALK")) return "TALK";
   if (label.includes("LOOT")) return "LOOT";
   if (label.includes("BOSS")) return "BOSS";
+  if (label.startsWith("DIG")) return "DIG";
   return "USE";
 }
 

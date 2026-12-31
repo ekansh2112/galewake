@@ -44,4 +44,5 @@ export const HUD_UI = [
   { id: "heat", x: 1094, y: HUD_TOP, w: 166, h: 54 },
   { id: "bounty", x: 1094, y: HUD_TOP + 60, w: 166, h: 30 },
   { id: "location", x: 440, y: HUD_TOP, w: 492, h: 42 },
+  { id: "clock", x: 178, y: HUD_TOP + 96, w: 248, h: 26 },
 ] as const;

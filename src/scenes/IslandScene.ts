@@ -39,6 +39,8 @@ import { PX_FONT } from "../v7/pixelUi";
 import { IslandAmbience, WORLD, depthAt, treeFrame } from "./islandAmbience";
 import { IslandEncounters } from "./islandEncounters";
 import { islandHunterCount } from "../core/bounty";
+import { nightSightFactor, type DayNight } from "../core/dayNight";
+import { DIG_RANGE, treasureSpot } from "../core/treasure";
 
 type MarineState = "patrol" | "notice" | "chase" | "windup" | "recover" | "search" | "return";
 
@@ -160,6 +162,13 @@ export class IslandScene extends Phaser.Scene {
   private encounters!: IslandEncounters;
   private strongboxSprite: Phaser.GameObjects.Image | null = null;
   private hunterMs = 0;
+  private dayNight!: DayNight;
+  /** Marines see this much of their daytime range: less at night. */
+  private sight = 1;
+  /** Where this island's treasure X lies, if the captain holds its map. */
+  private treasureAt: { x: number; y: number } | null = null;
+  private treasureArt: Phaser.GameObjects.GameObject[] = [];
+  private treasurePointer: Phaser.GameObjects.Graphics | null = null;
 
   constructor() {
     super("island");
@@ -209,6 +218,11 @@ export class IslandScene extends Phaser.Scene {
     this.hunterMs = 18000;
     this.strongboxSprite = null;
     this.snap = session.snapshot;
+    this.dayNight = session.dayNight();
+    this.sight = nightSightFactor(this.dayNight.night);
+    this.treasureAt = null;
+    this.treasureArt = [];
+    this.treasurePointer = null;
     this.gateOpen = bossGateState(this.snap, this.islandId).open;
     soundEngine.playMusic("island", this.islandId);
     this.cameras.main.setBackgroundColor("#1d89ab");
@@ -233,6 +247,8 @@ export class IslandScene extends Phaser.Scene {
     session.tick(dt);
     // One copy of the save per frame; snapshot clones the whole state.
     this.snap = session.snapshot;
+    this.dayNight = session.dayNight();
+    this.sight = nightSightFactor(this.dayNight.night);
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = this.prompt !== null && runtime.overlay === "none";
@@ -280,7 +296,8 @@ export class IslandScene extends Phaser.Scene {
     this.updateAmbush();
     this.updateHazards();
     this.updateRipples();
-    this.ambience.update(dt, this.player.x, this.player.y + FOOT);
+    this.ambience.update(dt, this.player.x, this.player.y + FOOT, this.dayNight);
+    this.updateTreasurePointer();
     this.updatePrompt();
     this.syncHeatSpawns();
     this.checkDefeat();
@@ -334,7 +351,66 @@ export class IslandScene extends Phaser.Scene {
     this.drawLakes();
 
     this.drawBossApproach();
+    this.drawTreasure();
     this.syncHeatSpawns(true);
+  }
+
+  /** A treasure map's X, painted on the ground, if the captain's map points to this island. */
+  private drawTreasure(): void {
+    const map = runtime.requireSession().treasure;
+    if (!map || map.islandId !== this.islandId) return;
+    const at = treasureSpot(this.layout, map.seed);
+    this.treasureAt = at;
+    const g = this.add.graphics().setDepth(4);
+    for (const [w, color] of [[16, 0x3a0d0d], [9, 0xd9303e]] as const) {
+      g.lineStyle(w, color, 1);
+      g.lineBetween(at.x - 22, at.y - 16, at.x + 22, at.y + 16);
+      g.lineBetween(at.x + 22, at.y - 16, at.x - 22, at.y + 16);
+    }
+    this.treasureArt.push(g);
+    this.glow(at.x, at.y - 6, 0xffd34d, "treasure");
+    // A gold arrow at the captain's feet points the way to the X.
+    this.treasurePointer = this.add.graphics().setDepth(950);
+    this.treasureArt.push(this.treasurePointer);
+    if (!this.lootPopup) {
+      this.lootPopup = "X MARKS THE SPOT · FOLLOW THE GOLD ARROW";
+      this.lootPopupMs = 2800;
+    }
+  }
+
+  private updateTreasurePointer(): void {
+    const g = this.treasurePointer;
+    const at = this.treasureAt;
+    if (!g || !at) return;
+    g.clear();
+    const dist = Phaser.Math.Distance.Between(this.player.x, this.player.y, at.x, at.y);
+    if (dist < 180) return;
+    const a = Math.atan2(at.y - this.player.y, at.x - this.player.x);
+    const pulse = 1 + Math.sin(this.time.now / 180) * 0.12;
+    const cx = this.player.x + Math.cos(a) * 74;
+    const cy = this.player.y + 20 + Math.sin(a) * 50;
+    const tip = (r: number, da: number) => ({ x: cx + Math.cos(a + da) * r * pulse, y: cy + Math.sin(a + da) * r * pulse });
+    const p1 = tip(16, 0);
+    const p2 = tip(11, 2.4);
+    const p3 = tip(11, -2.4);
+    g.fillStyle(0x2a1a06, 0.8);
+    g.fillTriangle(p1.x + 2, p1.y + 3, p2.x + 2, p2.y + 3, p3.x + 2, p3.y + 3);
+    g.fillStyle(0xffd34d, 1);
+    g.fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+  }
+
+  private digTreasure(): void {
+    const session = runtime.requireSession();
+    const gold = session.digTreasure(this.islandId);
+    if (gold <= 0) return;
+    for (const art of this.treasureArt) art.destroy();
+    this.treasureArt = [];
+    this.dropGlow("treasure");
+    if (this.treasureAt) this.prop("chest_open", this.treasureAt.x, this.treasureAt.y + 22, "shadow_s");
+    this.treasureAt = null;
+    soundEngine.sfx("chest");
+    this.cameras.main.shake(120, 0.004);
+    this.showPopup(`BURIED TREASURE · +${gold}g`, 2600);
   }
 
   private glows = new Map<string, Phaser.GameObjects.Image>();
@@ -957,6 +1033,7 @@ export class IslandScene extends Phaser.Scene {
         angleOff: Phaser.Math.Angle.Wrap(toPlayer - guard.facing),
         los,
         chasing,
+        rangeScale: this.sight,
       });
       // At Heat 0 marines only watch; they hunt once Heat is up or someone hit them.
       const hunts = guard.sees && (heat >= 1 || guard.provoked || guard.role === "hunter");
@@ -1058,7 +1135,7 @@ export class IslandScene extends Phaser.Scene {
     guard.cone.slice(
       guard.x,
       guard.y,
-      marineNoticeRange(heat),
+      marineNoticeRange(heat) * this.sight,
       guard.facing - MARINE_VIEW_HALF_ANGLE,
       guard.facing + MARINE_VIEW_HALF_ANGLE,
       false,
@@ -1074,7 +1151,7 @@ export class IslandScene extends Phaser.Scene {
       if (dist > marineNoticeRange(heat) + 40) return false;
       const angleOff = Phaser.Math.Angle.Wrap(Math.atan2(y - guard.y, x - guard.x) - guard.facing);
       const los = lineOfSight(this.layout, guard.x, guard.y, x, y);
-      return marineSees({ heat, dist, angleOff, los, chasing: guard.state === "chase" });
+      return marineSees({ heat, dist, angleOff, los, chasing: guard.state === "chase", rangeScale: this.sight });
     });
   }
 
@@ -1296,6 +1373,10 @@ export class IslandScene extends Phaser.Scene {
       this.prompt = "SET SAIL";
       return;
     }
+    if (this.treasureAt && this.near(this.treasureAt, DIG_RANGE)) {
+      this.prompt = "DIG FOR TREASURE";
+      return;
+    }
     const trialPrompt = this.encounters.prompt();
     if (trialPrompt) {
       this.prompt = trialPrompt;
@@ -1356,6 +1437,10 @@ export class IslandScene extends Phaser.Scene {
     }
     if (this.prompt === "READ THE GATE") {
       this.readGate();
+      return;
+    }
+    if (this.prompt === "DIG FOR TREASURE") {
+      this.digTreasure();
       return;
     }
     if (this.prompt && this.encounters.interact(this.prompt)) return;
@@ -1584,6 +1669,7 @@ export class IslandScene extends Phaser.Scene {
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
       showSwap: socketsShowSwap(),
+      dayNight: this.dayNight,
     });
     if (this.lootPopup) {
       if (!this.lootText) {
@@ -1597,7 +1683,8 @@ export class IslandScene extends Phaser.Scene {
             strokeThickness: 5,
           })
           .setOrigin(0.5)
-          .setDepth(72);
+          // Above the night shade, so it reads in the dark.
+          .setDepth(950);
       } else {
         this.lootText.setText(this.lootPopup);
         this.lootText.setPosition(this.player.x, this.player.y - 58);
@@ -1640,6 +1727,10 @@ export class IslandScene extends Phaser.Scene {
       player: { x: this.player.x, y: this.player.y },
       ship: { x: this.ship.x, y: this.ship.y },
       joystick: this.controls.visual(),
+      timeOfDay: this.dayNight.label,
+      night: this.dayNight.night,
+      treasureAt: this.treasureAt,
+      treasure: session.treasure,
       colliders: layout.colliders,
       water: [layout.water],
       interactTarget: this.prompt,
@@ -1734,6 +1825,12 @@ export class IslandScene extends Phaser.Scene {
         runtime.continueSummary = runtime.requireSession().continueSummary();
       },
       placeAt: (x, y) => this.player.setPosition(x, y),
+      placeAtTreasure: () => {
+        if (!this.treasureAt) return;
+        this.player.setPosition(this.treasureAt.x, this.treasureAt.y);
+        this.footVx = 0;
+        this.footVy = 0;
+      },
       placeNearGuard: () => {
         // Bring a marine to the captain instead of the captain to a post, which on the big
         // islands can sit behind a fence. The marine holds still there for a few seconds.

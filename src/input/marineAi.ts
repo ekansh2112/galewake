@@ -39,9 +39,11 @@ export function marineSees(options: {
   angleOff: number;
   los: boolean;
   chasing: boolean;
+  /** Night shortens sight: 1 by day, less in the dark. */
+  rangeScale?: number;
 }): boolean {
   if (!options.los) return false;
-  const range = marineNoticeRange(options.heat);
+  const range = marineNoticeRange(options.heat) * (options.rangeScale ?? 1);
   if (options.chasing) return options.dist <= range + MARINE_CHASE_MARGIN;
   if (options.dist < MARINE_CLOSE_NOTICE) return true;
   return options.dist < range && Math.abs(options.angleOff) <= MARINE_VIEW_HALF_ANGLE;

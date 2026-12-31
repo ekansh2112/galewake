@@ -1,3 +1,4 @@
+import { dayNightAt, playtimeForPhase, type DayNight } from "./dayNight";
 import type {
   BossId,
   EchoArtId,
@@ -111,6 +112,16 @@ export class GameSession {
 
   get now(): number {
     return this.nowMs;
+  }
+
+  /** Light and dark on the sea and islands follow play time. */
+  dayNight(): DayNight {
+    return dayNightAt(this.state.playtimeMs);
+  }
+
+  /** Debug and tests: jump the clock forward to a point in the day. */
+  setDayPhase(phase: number): void {
+    this.state.playtimeMs = playtimeForPhase(this.state.playtimeMs, phase);
   }
 
   tick(dtMs: number): void {
@@ -263,6 +274,40 @@ export class GameSession {
 
   addGold(amount: number): void {
     this.state.gold = Math.max(0, this.state.gold + amount);
+  }
+
+  /** The island a night bottle's treasure map points to, if the captain holds one. */
+  get treasure(): { islandId: IslandId; seed: number } | null {
+    return this.state.treasure ?? null;
+  }
+
+  /** Read a treasure map from a night bottle: the X lies on one of the islands. */
+  takeTreasureMap(): IslandId {
+    const pool = ISLANDS.map((island) => island.id);
+    const islandId = pool[Math.floor(this.rng() * pool.length)] ?? "lantern-quay";
+    this.state.treasure = { islandId, seed: Math.floor(this.rng() * 1_000_000) };
+    return islandId;
+  }
+
+  /** Debug and tests: a treasure map to a chosen island. */
+  grantTreasureMap(islandId?: IslandId): void {
+    if (!islandId) {
+      this.takeTreasureMap();
+      return;
+    }
+    this.state.treasure = { islandId, seed: Math.floor(this.rng() * 1_000_000) };
+  }
+
+  /** Dig at the X: gold grows with the island's tier and with each treasure dug before. */
+  digTreasure(islandId: IslandId): number {
+    if (this.state.treasure?.islandId !== islandId) return 0;
+    const dug = this.state.treasuresDug ?? 0;
+    const gold = 80 + getIsland(islandId).tier * 30 + Math.min(dug, 5) * 15;
+    this.state.treasure = null;
+    this.state.treasuresDug = dug + 1;
+    this.addGold(gold);
+    this.healHearts(2);
+    return gold;
   }
 
   raiseHeat(delta = 1): void {
