@@ -85,6 +85,10 @@ export interface GalewakeDebug {
   forceChoice: (choiceId: string, optionId: string) => void;
   retryDefeat: () => void;
   downPlayer: () => void;
+  /** Test hook: set the price on the captain's head. */
+  setBounty: (bounty: number) => void;
+  /** Test hook: island only. Finish this island's trial step by step, or interact with a named spot. */
+  trialAction: (action: string) => void;
 }
 
 export interface GalewakeInspection {
@@ -143,6 +147,10 @@ export interface GalewakeInspection {
   lootPopup: string | null;
   marinesChasing: number;
   echoCooldown: number;
+  bounty: number;
+  bountyTier: number;
+  /** Island extras: trial progress, monsters, hunters, layout points of the new features. */
+  island?: Record<string, unknown>;
 }
 
 declare global {
@@ -167,6 +175,8 @@ class GameRuntime {
   lastSalvageDock: IslandId = "lantern-quay";
   defeatKind: DefeatKind = "sea";
   debugActions: Partial<GalewakeDebug> = {};
+  /** Set when bounty hunter ships first appear, so the sea can announce them once. */
+  huntersSighted = false;
   inspection: Omit<
     GalewakeInspection,
     | "scene"
@@ -217,6 +227,8 @@ class GameRuntime {
     lootPopup: null,
     marinesChasing: 0,
     echoCooldown: 0,
+    bounty: 0,
+    bountyTier: 0,
   };
 
   async boot(): Promise<GameSession> {
@@ -272,6 +284,8 @@ class GameRuntime {
         invulnerable: false,
         nowMs: 0,
         invulnerableUntil: 0,
+        bounty: 0,
+        bountyTier: 0,
       };
     }
     const snap = session.snapshot;
@@ -296,6 +310,8 @@ class GameRuntime {
       invulnerable: session.now < snap.player.invulnerableUntil,
       nowMs: session.now,
       invulnerableUntil: snap.player.invulnerableUntil,
+      bounty: session.bounty,
+      bountyTier: session.bountyTier() as number,
     };
   }
 
@@ -367,6 +383,11 @@ class GameRuntime {
       forceChoice: (choiceId, optionId) => runtime.debugActions.forceChoice?.(choiceId, optionId),
       retryDefeat: () => runtime.debugActions.retryDefeat?.(),
       downPlayer: () => runtime.debugActions.downPlayer?.(),
+      setBounty: (bounty) => {
+        const session = runtime.requireSession();
+        session.addBounty(bounty - session.bounty);
+      },
+      trialAction: (action) => runtime.debugActions.trialAction?.(action),
     };
     this.publishInspection(this.inspection);
   }

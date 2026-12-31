@@ -30,6 +30,9 @@ export interface LiveHudModel {
   heat: number;
   /** Searching or cooling: the lit Heat flags blink, like lost-sight wanted stars. */
   heatPhase?: HeatPhase;
+  /** Gold on the captain's head (carries between islands and the sea). */
+  bounty?: number;
+  bountyTier?: number;
   dashReady: boolean;
   echoCooldown: number;
   joystick: JoystickVisual;
@@ -233,6 +236,22 @@ export class LiveHud {
       g.closePath();
       g.fillPath();
     }
+    this.drawBounty(g, model);
+  }
+
+  /** A wanted-poster tag under the Heat flags: the bounty that follows the captain everywhere. */
+  private drawBounty(g: Phaser.GameObjects.Graphics, model: LiveHudModel): void {
+    const bounty = model.bounty ?? 0;
+    const tier = model.bountyTier ?? 0;
+    const x = 1094;
+    const y = HUD_TOP + 60;
+    const colors = [0x4b586b, 0xd99b58, 0xff7a2e, 0xd9303e];
+    g.fillStyle(bounty > 0 ? 0x2a1a10 : 0x0b1623, 0.92);
+    g.fillRoundedRect(x, y, 166, 30, 4);
+    g.lineStyle(1.8, colors[tier] ?? 0x4b586b, 1);
+    g.strokeRoundedRect(x, y, 166, 30, 4);
+    const label = bounty > 0 ? `WANTED ${bounty}g` : "NO BOUNTY";
+    this.addText(x + 83, y + 15, label, FONT.hud, bounty > 0 ? (tier >= 2 ? "#ff8a95" : "#fde047") : "#94a3b8");
   }
 
   private drawTopButtons(): void {

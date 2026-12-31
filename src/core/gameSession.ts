@@ -43,6 +43,15 @@ import {
   heatModifiers,
 } from "./heatAndChoices";
 import {
+  BOUNTY_FOR,
+  type BountyTier,
+  addBounty,
+  arrivalHeat,
+  bountyAfterLyingLow,
+  bountyTier,
+  heatCoolMultiplier,
+} from "./bounty";
+import {
   activateEchoArt,
   addCharge,
   canActivate,
@@ -108,7 +117,13 @@ export class GameSession {
     this.nowMs += dtMs;
     this.state.playtimeMs += dtMs;
     this.state.echo = tickCooldowns(this.state.echo, dtMs);
-    const decayed = decayHeatOverTime(this.state.heat, this.heatQuietMs, dtMs, this.heatSeen);
+    const decayed = decayHeatOverTime(
+      this.state.heat,
+      this.heatQuietMs,
+      dtMs,
+      this.heatSeen,
+      heatCoolMultiplier(this.bountyTier()),
+    );
     this.heatQuietMs = decayed.quietMs;
     if (decayed.heat !== this.state.heat) {
       this.state.heat = decayed.heat;
@@ -141,6 +156,7 @@ export class GameSession {
       this.lastAssaultAt = this.nowMs;
       if (sameFight) return false;
     }
+    this.addBounty(BOUNTY_FOR[kind]);
     const before = this.state.heat;
     this.raiseHeat(1);
     return this.state.heat !== before;
@@ -186,9 +202,50 @@ export class GameSession {
 
   /** Docking at a claimed island lets the captain lie low: one level of Heat falls away. */
   layLow(): boolean {
-    if (this.state.heat <= 0) return false;
+    const bounty = this.bounty;
+    if (bounty > 0) this.state.bounty = bountyAfterLyingLow(bounty);
+    if (this.state.heat <= 0) return bounty > 0;
     this.raiseHeat(-1);
     this.heatQuietMs = 0;
+    return true;
+  }
+
+  get bounty(): number {
+    return this.state.bounty ?? 0;
+  }
+
+  bountyTier(): BountyTier {
+    return bountyTier(this.bounty);
+  }
+
+  addBounty(amount: number): void {
+    this.state.bounty = addBounty(this.bounty, amount);
+  }
+
+  /** A marine knocked out or an Armada ship sunk: the price on the captain's head goes up. */
+  noteArmadaLoss(kind: "marineDown" | "shipSunk"): void {
+    this.addBounty(BOUNTY_FOR[kind]);
+  }
+
+  /** Pay gold toward the bounty at a claimed dock's notice board. Returns gold paid. */
+  payBounty(): number {
+    const pay = Math.min(this.state.gold, this.bounty);
+    if (pay <= 0) return 0;
+    this.state.gold -= pay;
+    this.state.bounty = this.bounty - pay;
+    return pay;
+  }
+
+  /**
+   * Stepping ashore at an unclaimed island with a high bounty: wanted posters have put the
+   * garrison on alert, so Heat starts at least this high. Returns true if Heat went up.
+   */
+  arriveAtIsland(islandId: IslandId): boolean {
+    const floor = arrivalHeat(this.bountyTier(), this.state.claimedIslandIds.includes(islandId));
+    if (this.state.heat >= floor) return false;
+    this.state.heat = floor as HeatLevel;
+    this.heatQuietMs = 0;
+    this.emit("heat:changed", { heat: this.state.heat });
     return true;
   }
 
@@ -541,6 +598,16 @@ export class GameSession {
       this.salvage();
     }
     return true;
+  }
+
+  /**
+   * A lost boss fight starts over: the boss gets back up at full strength and phase 1.
+   * (Retrying used to keep the boss's damage, so each death chipped it further down.)
+   */
+  resetBossFight(bossId: BossId): void {
+    const runtime = this.state.bosses[bossId];
+    if (runtime.defeated) return;
+    this.state.bosses[bossId] = createBossRuntime(getBoss(bossId));
   }
 
   retryAfterDefeat(): void {

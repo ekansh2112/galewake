@@ -18,6 +18,7 @@ import {
   frameDeltaMs,
 } from "../input/movement";
 import { readSeaObjective } from "../core/seaObjective";
+import { seaHunterCount } from "../core/bounty";
 import { deriveStats } from "../core/upgrades";
 import {
   SEA_FOG_VIEW_HEIGHT,
@@ -281,8 +282,8 @@ export class SeaScene extends Phaser.Scene {
     }
   }
 
-  private addPatrol(x: number, y: number): void {
-    const bounty = Math.random() < runtime.requireSession().heatState().bountyHunterChance;
+  private addPatrol(x: number, y: number, hunter = false): void {
+    const bounty = hunter || Math.random() < runtime.requireSession().heatState().bountyHunterChance;
     const sprite = this.add.image(x, y, "px_armada_ironclad").setScale(bounty ? 2.3 : 2).setDepth(22);
     if (bounty) sprite.setTint(0xff8899);
     const cone = this.add.graphics().setDepth(16);
@@ -314,6 +315,19 @@ export class SeaScene extends Phaser.Scene {
     const want = this.wantedPatrols();
     const cam = this.cameras.main.worldView;
     const offscreen = (x: number, y: number) => !Phaser.Geom.Rectangle.Contains(cam, x, y);
+    // Bounty hunters: the price on the captain's head brings ships that hunt at any Heat.
+    const hunters = this.patrols.filter((p) => p.bounty).length;
+    if (hunters < seaHunterCount(runtime.requireSession().bountyTier())) {
+      const angle = Math.random() * Math.PI * 2;
+      const r = 820 + Math.random() * 200;
+      const x = Phaser.Math.Clamp(this.ship.x + Math.cos(angle) * r, 80, 6320);
+      const y = Phaser.Math.Clamp(this.ship.y + Math.sin(angle) * r, 80, 6320);
+      if (offscreen(x, y)) {
+        this.addPatrol(x, y, true);
+        runtime.huntersSighted = true;
+      }
+      return;
+    }
     if (this.patrols.length < want) {
       const angle = Math.random() * Math.PI * 2;
       const r = 760 + Math.random() * 160;
@@ -473,6 +487,7 @@ export class SeaScene extends Phaser.Scene {
       patrol.cone.destroy();
       session.addGold(patrol.bounty ? 40 : 22);
       session.reportCrime("major", true);
+      session.noteArmadaLoss("shipSunk");
       session.chargeEquippedArts();
       soundEngine.sfx("coin");
       return false;
@@ -520,8 +535,9 @@ export class SeaScene extends Phaser.Scene {
         // where neither side's broadside could line up.
         if (dist > SEA_STANDOFF) {
           patrol.heading = angleToPlayer;
-          patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
-          patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
+          const chase = SEA_PATROL_CHASE_SPEED * (patrol.bounty ? 1.09 : 1);
+          patrol.x += Math.cos(patrol.heading) * chase * (dt / 1000);
+          patrol.y += Math.sin(patrol.heading) * chase * (dt / 1000);
         } else {
           patrol.heading = angleToPlayer + Math.PI / 2;
           patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CRUISE_SPEED * (dt / 1000);
@@ -541,6 +557,11 @@ export class SeaScene extends Phaser.Scene {
           });
           soundEngine.sfx("cannon");
         }
+      } else if (patrol.bounty) {
+        // Bounty hunters have the captain's scent: they bear down on the ship's rough position.
+        patrol.heading = Phaser.Math.Angle.RotateTo(patrol.heading, angleToPlayer, SEA_PATROL_TURN_RATE * 1.6 * (dt / 1000));
+        patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CRUISE_SPEED * 1.25 * (dt / 1000);
+        patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CRUISE_SPEED * 1.25 * (dt / 1000);
       } else {
         patrol.heading += SEA_PATROL_TURN_RATE * (dt / 1000);
         patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CRUISE_SPEED * (dt / 1000);
@@ -940,6 +961,8 @@ export class SeaScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       heatPhase: session.heatPhase(),
+      bounty: session.bounty,
+      bountyTier: session.bountyTier(),
       dashReady: this.dashCd <= 0,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),

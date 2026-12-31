@@ -1339,6 +1339,8 @@ export class IslandScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       heatPhase: session.heatPhase(),
+      bounty: session.bounty,
+      bountyTier: session.bountyTier(),
       dashReady: this.dashCd <= 0,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),

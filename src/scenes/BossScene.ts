@@ -588,6 +588,8 @@ export class BossScene extends Phaser.Scene {
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
       heatPhase: session.heatPhase(),
+      bounty: session.bounty,
+      bountyTier: session.bountyTier(),
       dashReady: this.dashCd <= 0,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
@@ -604,7 +606,9 @@ export class BossScene extends Phaser.Scene {
   }
 
   private retryDefeat(): void {
-    runtime.requireSession().retryAfterDefeat();
+    const session = runtime.requireSession();
+    session.resetBossFight(this.bossId);
+    session.retryAfterDefeat();
     runtime.overlay = "none";
     this.scene.restart();
   }

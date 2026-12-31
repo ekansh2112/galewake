@@ -302,7 +302,7 @@ export class OverlayLayer {
     this.text(
       640,
       270,
-      kind === "boss" ? "The Harbor Reeve still holds the gate. Retry the fight." : "The marines drove you back. Retry from the quay.",
+      kind === "boss" ? "The boss is back on its feet at full strength. Retry the fight." : "The marines drove you back. Retry from the quay.",
       FONT.body,
       "#f8fafc",
     );

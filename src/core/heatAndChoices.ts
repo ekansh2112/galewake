@@ -88,12 +88,14 @@ export function decayHeatOverTime(
   quietMs: number,
   dtMs: number,
   seen: boolean,
+  /** Bounty makes the Armada slower to forget: the cooling part takes this many times longer. */
+  coolMultiplier = 1,
 ): { heat: HeatLevel; quietMs: number } {
   if (seen || heat <= 0) {
     return { heat, quietMs: 0 };
   }
   const nextQuiet = quietMs + Math.max(0, dtMs);
-  if (nextQuiet < HEAT_SEARCH_MS[heat] + HEAT_COOL_MS[heat]) {
+  if (nextQuiet < HEAT_SEARCH_MS[heat] + HEAT_COOL_MS[heat] * coolMultiplier) {
     return { heat, quietMs: nextQuiet };
   }
   // One level at a time; the next level searches and cools from scratch.

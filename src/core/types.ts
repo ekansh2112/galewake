@@ -262,6 +262,8 @@ export interface SaveState {
   admiralDefeated: boolean;
   /** Per-island progress toward the boss gate. Missing in saves from before Dec 31 2026. */
   islands?: Partial<Record<IslandId, IslandProgress>>;
+  /** Gold on the captain's head; carries across islands and the sea. Missing in older saves. */
+  bounty?: number;
 }
 
 export interface IslandProgress {
