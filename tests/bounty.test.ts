@@ -50,3 +50,27 @@ describe("bounty", () => {
     expect(s.bounty).toBe(150 - paid);
   });
 });
+
+describe("autosave", () => {
+  it("keeps changes made while a save is still being written", async () => {
+    let release: () => void = () => {};
+    const adapter = new MemoryAdapter();
+    const slow = Object.assign(Object.create(Object.getPrototypeOf(adapter)), adapter, {
+      set: (key: string, value: string) =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            void adapter.set(key, value).then(resolve);
+          };
+        }),
+    });
+    const session = new GameSession(new SaveStore(slow), 4);
+    session.startNewVoyage(10);
+    const pending = session.autosave();
+    session.addGold(55);
+    session.addBounty(120);
+    release();
+    await pending;
+    expect(session.snapshot.gold).toBe(175);
+    expect(session.bounty).toBe(120);
+  });
+});

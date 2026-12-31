@@ -446,7 +446,9 @@ export class GameSession {
       fog: this.fog.serialize(),
       updatedAt: Date.now(),
     };
-    this.state = await this.store.save(this.state);
+    const saved = await this.store.save(this.state);
+    // Play goes on while the write is in flight: keep what changed meanwhile, take only the stamps.
+    this.state = { ...this.state, version: saved.version, updatedAt: saved.updatedAt };
     this.emit("save:written", { updatedAt: this.state.updatedAt });
     return this.snapshot;
   }
