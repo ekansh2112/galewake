@@ -87,7 +87,7 @@ test.describe("gameplay pass", () => {
     expect(state.heat).toBe(0);
     await page.evaluate(() => window.__galewake?.setHeat(2));
     await page.evaluate(() => window.__galewake?.placeNearGuard());
-    await page.waitForTimeout(1200);
+    await page.waitForFunction(() => (window.__GALEWAKE_DEBUG__?.marinesChasing ?? 0) > 0, undefined, { timeout: 5000 });
     state = await debug(page);
     expect(state.marinesChasing).toBeGreaterThan(0);
     await shot(page, "review-heat-chase.png");

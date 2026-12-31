@@ -9,6 +9,8 @@ on:
 jobs:
   review:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -26,3 +28,15 @@ jobs:
           name: gameplay-review
           path: /opt/cursor/artifacts/
           if-no-files-found: warn
+      # Artifact downloads go through a storage host some review tools can't reach,
+      # so the screenshots are also pushed to the review-shots branch.
+      - name: Push screenshots to the review-shots branch
+        if: always()
+        run: |
+          set -e
+          mkdir -p /tmp/shots && cp /opt/cursor/artifacts/*.png /tmp/shots/ 2>/dev/null || true
+          cd /tmp/shots
+          git init -q -b review-shots
+          git -c user.name="github-actions" -c user.email="actions@github.com" add -A
+          git -c user.name="github-actions" -c user.email="actions@github.com" commit -q -m "Gameplay review screenshots for ${GITHUB_SHA::7}" || exit 0
+          git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" review-shots

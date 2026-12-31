@@ -819,7 +819,7 @@ export class IslandScene extends Phaser.Scene {
         }
       }
 
-      if (guard.state === "notice" || guard.state === "chase" || guard.state === "windup") seen = true;
+      if (guard.state === "notice" || guard.state === "chase" || guard.state === "windup" || guard.state === "recover") seen = true;
       this.drawGuard(guard, heat);
     }
     session.noteHeatSight(seen);
@@ -1352,7 +1352,7 @@ export class IslandScene extends Phaser.Scene {
       swingActive: this.swingMs > 0,
       lastDamage: this.lastDamage,
       lootPopup: this.lootPopup,
-      marinesChasing: this.guards.filter((guard) => guard.state === "chase" || guard.state === "windup" || guard.state === "notice").length,
+      marinesChasing: this.guards.filter((g) => g.state === "chase" || g.state === "windup" || g.state === "notice" || g.state === "recover").length,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       map: { width: layout.mapWidth, height: layout.mapHeight },
       sigils: gate.sigils,
