@@ -36,6 +36,7 @@ import { soundEngine } from "../audio/soundEngine";
 import { FONT } from "../ui/fonts";
 import { HUD_UI } from "../ui/layout";
 import { PX_FONT } from "../v7/pixelUi";
+import { IslandAmbience, WORLD, depthAt, treeFrame } from "./islandAmbience";
 
 type MarineState = "patrol" | "notice" | "chase" | "windup" | "recover" | "search" | "return";
 
@@ -80,7 +81,27 @@ interface LootDrop {
 /** Mud flats slow the captain to half speed. */
 const MUD_SLOW = 0.5;
 const PICKUP_RANGE = 44;
-const GROUND_TILES = ["px_water_tile", "px_sand_tile", "px_grass_tile", "px_cobble_tile", "px_foam_tile"] as const;
+// Ground tileset order: water, shore (water to sand), sand into grass, three grass, then the
+// 16 road tiles by neighbour mask (N=1, E=2, S=4, W=8).
+const GROUND_TILES = ["water0", "shore0", "sand_grass", "grass0", "grass1", "grass2", ...Array.from({ length: 16 }, (_, m) => `path${m}`)];
+const T_WATER = 0;
+const T_SHORE = 1;
+const T_SAND = 2;
+const T_GRASS = 3;
+const T_PATH = 6;
+const SHORE_COL = 3;
+/** Which islander outfit each island's favour NPC wears. */
+const FAVOUR_LOOK: Partial<Record<IslandId, string>> = {
+  "lantern-quay": "fisher",
+  "cinder-shoals": "ashrunner",
+  bellmarket: "bellboy",
+  glassreef: "diver",
+  "mirelight-mangrove": "lamplighter",
+  "iron-spire": "turncoat",
+};
+/** People are 24x30 art drawn at 3x; their position is the body's centre. */
+const PERSON_SCALE = 3;
+const FOOT = 45;
 
 export class IslandScene extends Phaser.Scene {
   private islandId: IslandId = "lantern-quay";
@@ -106,6 +127,11 @@ export class IslandScene extends Phaser.Scene {
   private npcs: IslandNpc[] = [];
   private guards: Walker[] = [];
   private crates: Phaser.GameObjects.Image[] = [];
+  /** Tall art (houses, trees, landmarks) that turns see-through when the captain is behind it. */
+  private tall: Phaser.GameObjects.Image[] = [];
+  private houses: Phaser.GameObjects.Image[] = [];
+  private hazardArt: Phaser.GameObjects.Image[] = [];
+  private ambience!: IslandAmbience;
   private drops: LootDrop[] = [];
   private sigilSprites = new Map<string, Phaser.GameObjects.Image>();
   private itemSprite: Phaser.GameObjects.Image | null = null;
@@ -138,6 +164,9 @@ export class IslandScene extends Phaser.Scene {
     this.npcs = [];
     this.guards = [];
     this.crates = [];
+    this.tall = [];
+    this.houses = [];
+    this.hazardArt = [];
     this.drops = [];
     this.ripples = [];
     this.sigilSprites = new Map();
@@ -168,10 +197,11 @@ export class IslandScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor("#1d89ab");
     this.buildMap();
     const layout = this.layout;
-    this.player = this.add.image(layout.spawn.x, layout.spawn.y, "px_captain_down_0").setScale(4.4).setDepth(40);
+    this.player = this.add.image(layout.spawn.x, layout.spawn.y, WORLD, "captain_down_0").setScale(PERSON_SCALE).setDepth(depthAt(layout.spawn.y + FOOT));
     this.cameras.main.setBounds(0, 0, layout.mapWidth, layout.mapHeight);
     this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
     this.cameras.main.setDeadzone(72, 48);
+    this.ambience = new IslandAmbience(this, layout, getIsland(this.islandId).biome, this.tall);
     this.controls = new GameControls(this);
     this.hud = new LiveHud(this);
     this.overlays = new OverlayLayer(this);
@@ -228,6 +258,7 @@ export class IslandScene extends Phaser.Scene {
     this.updateAmbush();
     this.updateHazards();
     this.updateRipples();
+    this.ambience.update(dt, this.player.x, this.player.y + FOOT);
     this.updatePrompt();
     this.syncHeatSpawns();
     this.checkDefeat();
@@ -243,15 +274,7 @@ export class IslandScene extends Phaser.Scene {
     const layout = this.layout;
     this.paintGround(island.biome, layout);
     this.drawPier(layout);
-    this.ship = this.add
-      .image(layout.ship.x, layout.ship.y, "px_player_sloop")
-      .setScale(3)
-      .setRotation(1.57)
-      .setDepth(22);
-    this.add
-      .image((layout.ship.x + layout.pier.x) / 2 + 8, layout.ship.y - 6, "px_mooring_rope")
-      .setScale(2.2)
-      .setDepth(23);
+    this.ship = this.add.image(layout.ship.x, layout.ship.y, WORLD, "sloop").setScale(3).setDepth(13);
 
     for (const house of layout.houses) {
       this.buildHouse(house.x, house.y, house.redRoof);
@@ -263,17 +286,18 @@ export class IslandScene extends Phaser.Scene {
     this.drawCamp();
 
     for (const bush of layout.bushes) {
-      this.add.image(bush.x, bush.y, "tiny_town", 5).setScale(2.4).setDepth(20);
+      this.prop(`${island.biome}/bush`, bush.x, bush.y + 20, "shadow_s");
     }
-    const tree = island.biome === "mire-mangrove" ? "px_mangrove" : island.biome === "glass-reef" ? "px_coral" : "px_palm_tree";
     for (const t of layout.trees) {
-      this.add.image(t.x, t.y, tree).setScale(2.4).setDepth(24);
+      const tree = this.prop(treeFrame(island.biome, 0), t.x, t.y + 30, "shadow_m");
+      tree.setData("sway", treeFrame(island.biome, 1));
+      this.tall.push(tree);
     }
 
     this.spawnNpcs(island);
 
     for (const chestPos of layout.chests) {
-      const chest = this.add.image(chestPos.x, chestPos.y, "px_chest").setScale(2.8).setDepth(26);
+      const chest = this.prop("chest", chestPos.x, chestPos.y + 22, "shadow_s");
       this.crates.push(chest);
     }
 
@@ -281,8 +305,8 @@ export class IslandScene extends Phaser.Scene {
     for (const sigil of layout.sigils) {
       if (progress.sigils.includes(sigil.source)) continue;
       this.glow(sigil.x, sigil.y, 0xffd34d, sigil.source);
-      const sprite = this.add.image(sigil.x, sigil.y, "tiny_dungeon", 102).setScale(3.6).setTint(0xffe08a).setDepth(27);
-      this.tweens.add({ targets: sprite, y: sigil.y - 8, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      const sprite = this.add.image(sigil.x, sigil.y, WORLD, "sigil_lit").setScale(3).setDepth(depthAt(sigil.y + 33));
+      this.tweens.add({ targets: sprite, y: sigil.y - 8, duration: 900, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
       this.sigilSprites.set(sigil.source, sprite);
     }
     if (!progress.itemFound) {
@@ -319,50 +343,76 @@ export class IslandScene extends Phaser.Scene {
    */
   private paintGround(biome: string, layout: IslandLayout): void {
     const tile = 48;
-    if (!this.textures.exists("isl_ground")) {
-      const tex = this.textures.createCanvas("isl_ground", tile * GROUND_TILES.length, tile);
+    const key = `isl_ground_${biome}`;
+    if (!this.textures.exists(key)) {
+      const tex = this.textures.createCanvas(key, tile * GROUND_TILES.length, tile);
       const ctx = tex?.getContext();
       if (tex && ctx) {
         ctx.imageSmoothingEnabled = false;
-        GROUND_TILES.forEach((key, i) => {
-          const src = this.textures.get(key).getSourceImage() as HTMLCanvasElement;
-          const foam = key === "px_foam_tile";
-          ctx.drawImage(src, 0, 0, src.width, src.height, i * tile, foam ? 12 : 0, tile, foam ? 24 : tile);
-        });
+        GROUND_TILES.forEach((name, i) => this.drawTile(ctx, `${biome}/${name}`, i * tile));
         tex.refresh();
       }
     }
     const cols = Math.ceil(layout.mapWidth / tile);
     const rows = Math.ceil(layout.mapHeight / tile);
     const map = this.make.tilemap({ tileWidth: tile, tileHeight: tile, width: cols, height: rows });
-    const tiles = map.addTilesetImage("isl_ground", "isl_ground", tile, tile, 0, 0);
+    const tiles = map.addTilesetImage(key, key, tile, tile, 0, 0);
     if (!tiles) return;
     const ground = map.createBlankLayer("ground", tiles, 0, 0)?.setDepth(1);
-    const foam = map.createBlankLayer("foam", tiles, 0, 0)?.setDepth(4).setAlpha(0.85);
-    const onPath = (x: number, y: number) => layout.paths.some((p) => rectContains(p, x, y));
     const town: Rect = { x: 260, y: layout.npc.y - 420, w: layout.favourNpc.x + 520 - 260, h: 760 };
+    const onPath = (x: number, y: number) =>
+      layout.paths.some((p) => rectContains(p, x, y)) || (biome === "bell-market" && rectContains(town, x, y));
     for (let row = 0; row < rows; row += 1) {
-      // The drawn shore never reaches past the water's edge that blocks walking (x 200).
-      const shore = 172 + Math.round(Math.sin(row * 1.7) * 26);
       for (let col = 0; col < cols; col += 1) {
         const x = col * tile + tile / 2;
         const y = row * tile + tile / 2;
-        let index = 2;
-        if (x < shore) index = 0;
-        else if (x < shore + 56) index = 1;
-        else if (onPath(x, y)) index = 3;
-        else if (biome === "bell-market" && rectContains(town, x, y)) index = 3;
-        else if (biome === "cinder-volcanic") index = (col + row) % 3 === 0 ? 1 : 2;
-        else if (biome === "iron-citadel" && (col + row) % 4 === 0) index = 3;
-        ground?.putTileAt(index, col, row);
-        if (index === 0 && x + tile >= shore) foam?.putTileAt(4, col, row);
-        if (index === 0 && (col + row) % 3 === 0) {
-          const ripple = this.add.image(x, y, "px_wave_crest").setScale(2).setDepth(3).setAlpha(0.7);
-          ripple.setData("baseX", x);
-          this.ripples.push(ripple);
+        let index = T_GRASS;
+        // The drawn shore stays left of the water's edge that blocks walking (x 200).
+        if (col < SHORE_COL) index = T_WATER;
+        else if (col === SHORE_COL) index = T_SHORE;
+        else if (col === SHORE_COL + 1) index = T_SAND;
+        else if (onPath(x, y)) {
+          const mask =
+            (onPath(x, y - tile) ? 1 : 0) | (onPath(x + tile, y) ? 2 : 0) | (onPath(x, y + tile) ? 4 : 0) | (onPath(x - tile, y) ? 8 : 0);
+          index = T_PATH + mask;
+        } else {
+          const n = (Math.sin(col * 12.9898 + row * 78.233) * 43758.5453) % 1;
+          const r = n < 0 ? n + 1 : n;
+          index = r > 0.95 ? T_GRASS + 2 : r > 0.82 ? T_GRASS + 1 : T_GRASS;
         }
+        ground?.putTileAt(index, col, row);
       }
     }
+    // Moving water: redraw the two water tiles in the tileset, so every water tile on the map
+    // changes at once for the cost of one small texture upload.
+    let frame = 0;
+    this.time.addEvent({
+      delay: 520,
+      loop: true,
+      callback: () => {
+        frame = 1 - frame;
+        const tex = this.textures.get(key) as Phaser.Textures.CanvasTexture;
+        const ctx = tex.getContext?.();
+        if (!ctx) return;
+        this.drawTile(ctx, `${biome}/water${frame}`, T_WATER * tile);
+        this.drawTile(ctx, `${biome}/shore${frame}`, T_SHORE * tile);
+        tex.refresh();
+      },
+    });
+  }
+
+  /** Draw one 16 px world-atlas frame into a 48 px tileset slot. */
+  private drawTile(ctx: CanvasRenderingContext2D, frameName: string, dx: number): void {
+    const frame = this.textures.getFrame(WORLD, frameName);
+    if (!frame) return;
+    ctx.clearRect(dx, 0, 48, 48);
+    ctx.drawImage(frame.source.image as CanvasImageSource, frame.cutX, frame.cutY, frame.cutWidth, frame.cutHeight, dx, 0, 48, 48);
+  }
+
+  /** A world-atlas prop standing on footY, sorted by depth, with an optional soft shadow. */
+  private prop(frame: string, x: number, footY: number, shadow?: string, scale = 3): Phaser.GameObjects.Image {
+    if (shadow) this.add.image(x, footY, WORLD, shadow).setScale(scale).setDepth(5);
+    return this.add.image(x, footY, WORLD, frame).setOrigin(0.5, 1).setScale(scale).setDepth(depthAt(footY));
   }
 
   private drawLandmarks(biome: string): void {
@@ -371,29 +421,29 @@ export class IslandScene extends Phaser.Scene {
     if (biome === "bell-market") {
       for (const dx of [-120, 80, 280]) {
         const p = near(dx, 150);
-        this.add.image(p.x, p.y, "px_market_stall").setScale(3).setDepth(26);
+        this.tall.push(this.prop("stall", p.x, p.y + 60, "shadow_l"));
       }
     }
     if (biome === "glass-reef") {
       const p = near(320, -260);
-      this.add.image(p.x, p.y, "px_shrine_pedestal").setScale(2.6).setDepth(26);
+      this.prop("shrine", p.x, p.y + 48, "shadow_m");
     }
     if (biome === "mire-mangrove") {
       for (const dx of [-80, 360]) {
         const p = near(dx, -150);
-        this.add.image(p.x, p.y, "px_swamp_lantern").setScale(2.3).setDepth(24);
+        this.prop("swamp_lantern", p.x, p.y + 51, "shadow_s");
       }
     }
     if (biome === "iron-citadel") {
-      this.add.image(layout.reinforceFrom.x + 120, layout.reinforceFrom.y + 140, "px_cannon_fort").setScale(2.6).setDepth(24);
+      this.tall.push(this.prop("fort", layout.reinforceFrom.x + 120, layout.reinforceFrom.y + 200, "shadow_l"));
     }
     if (biome === "lantern-harbor") {
-      this.add.image(layout.npc.x + 420, layout.npc.y + 200, "px_lighthouse_harbor").setScale(2.6).setDepth(24);
+      this.tall.push(this.prop("lighthouse", layout.npc.x + 420, layout.npc.y + 296, "shadow_m"));
     }
     // Lantern posts along the main road.
     const road = layout.paths[0]!;
     for (let x = 400; x < road.x + road.w - 100; x += 420) {
-      this.add.image(x, road.y - 18, "px_lantern_post").setScale(2.2).setDepth(23);
+      this.prop("lantern", x, road.y - 4, "shadow_s");
     }
   }
 
@@ -406,11 +456,13 @@ export class IslandScene extends Phaser.Scene {
         const cx = horizontal ? hz.x + step / 2 + i * step : hz.x + hz.w / 2;
         const cy = horizontal ? hz.y + hz.h / 2 : hz.y + step / 2 + i * step;
         if (hz.kind === "lava") {
-          this.add.image(cx, cy, "px_lava_pool").setDisplaySize(56, 44).setDepth(18);
+          const pool = this.add.image(cx, cy, WORLD, "lava0").setScale(3).setDepth(4);
+          pool.setData("lava", true);
+          this.hazardArt.push(pool);
         } else if (hz.kind === "shards") {
-          this.add.image(cx, cy, "tiny_dungeon", 41).setScale(3).setDepth(18);
+          this.add.image(cx, cy, WORLD, "shards").setScale(3).setDepth(depthAt(cy + 24));
         } else {
-          this.add.image(cx, cy, "tiny_dungeon", 12).setScale(3).setDepth(18).setAlpha(0.9);
+          this.add.image(cx, cy, WORLD, "mud").setScale(3).setDepth(4);
         }
       }
     }
@@ -423,7 +475,7 @@ export class IslandScene extends Phaser.Scene {
       for (let d = 24; d < len; d += 48) {
         const x = horizontal ? f.x + d : f.x + f.w / 2;
         const y = horizontal ? f.y + f.h / 2 : f.y + d;
-        this.add.image(x, y, "tiny_town", horizontal ? 81 : 59).setScale(3).setDepth(25);
+        this.add.image(x, y, WORLD, horizontal ? "fence_h" : "fence_v").setScale(3).setDepth(depthAt(y + 24));
       }
     }
   }
@@ -435,7 +487,7 @@ export class IslandScene extends Phaser.Scene {
       for (let d = 24; d < len; d += 48) {
         const x = horizontal ? w.x + d : w.x + w.w / 2;
         const y = horizontal ? w.y + w.h / 2 : w.y + d;
-        this.add.image(x, y, "tiny_town", horizontal ? 100 : 126).setScale(3).setDepth(25);
+        this.add.image(x, y, WORLD, horizontal ? "wall_h" : "wall_v").setScale(3).setDepth(depthAt(y + 24));
       }
     }
   }
@@ -443,10 +495,10 @@ export class IslandScene extends Phaser.Scene {
   private drawCamp(): void {
     const layout = this.layout;
     layout.campProps.forEach((p, i) => {
-      this.add.image(p.x + 14, p.y + 24, "px_barrel").setScale(2.4).setDepth(26);
-      this.add.image(p.x + 42, p.y + 24, i % 2 ? "px_barrel" : "px_crate").setScale(2.4).setDepth(26);
+      this.prop("barrel", p.x + 14, p.y + 46, "shadow_s");
+      this.prop(i % 2 ? "barrel" : "crate", p.x + 42, p.y + 46, "shadow_s");
     });
-    this.add.image(layout.garrison.x + 70, layout.garrison.y - 20, "px_armada_banner").setScale(2.4).setDepth(26);
+    this.prop("armada_banner", layout.garrison.x + 70, layout.garrison.y + 24);
     this.label(layout.garrison.x + layout.garrison.w / 2, layout.garrison.y - 34, "ARMADA GARRISON", "#fca5a5");
   }
 
@@ -455,24 +507,24 @@ export class IslandScene extends Phaser.Scene {
     const boss = getBoss(getIsland(this.islandId).bossId);
     const gate = layout.gateCollider;
     for (let x = gate.x + 24; x < gate.x + gate.w; x += 48) {
-      this.gateArt.push(this.add.image(x, gate.y + gate.h / 2, "tiny_town", 112).setScale(3).setDepth(25));
+      this.gateArt.push(this.prop("gate_closed", x, gate.y + gate.h / 2 + 33));
     }
     this.gateLabel = this.label(layout.bossGate.x, gate.y - 16, "", "#fde047");
     this.refreshGateArt();
 
-    this.add.image(layout.bossDoor.x - 24, layout.bossDoor.y, "tiny_dungeon", 46).setScale(3).setDepth(25);
-    this.add.image(layout.bossDoor.x + 24, layout.bossDoor.y, "tiny_dungeon", 47).setScale(3).setDepth(25);
-    this.add.image(layout.bossDoor.x - 90, layout.bossDoor.y - 10, "px_armada_banner").setScale(2.4).setDepth(25);
-    this.add.image(layout.bossDoor.x + 90, layout.bossDoor.y - 10, "px_armada_banner").setScale(2.4).setDepth(25);
+    this.prop("pillar", layout.bossDoor.x - 40, layout.bossDoor.y + 30, "shadow_s");
+    this.prop("pillar", layout.bossDoor.x + 40, layout.bossDoor.y + 30, "shadow_s");
+    this.prop("armada_banner", layout.bossDoor.x - 100, layout.bossDoor.y + 30);
+    this.prop("armada_banner", layout.bossDoor.x + 100, layout.bossDoor.y + 30);
     this.label(layout.bossDoor.x, layout.bossDoor.y - 54, boss.name.toUpperCase(), "#fde047");
 
-    this.add.image(layout.ferry.x, layout.ferry.y, "tiny_town", 83).setScale(3).setDepth(25);
+    this.prop("ferry", layout.ferry.x, layout.ferry.y + 39, "shadow_s");
     this.label(layout.ferry.x, layout.ferry.y - 40, "FERRY", "#c7f9ff");
   }
 
   private refreshGateArt(): void {
     const state = bossGateState(this.snap, this.islandId);
-    for (const art of this.gateArt) art.setFrame(this.gateOpen ? 113 : 112);
+    for (const art of this.gateArt) art.setFrame(this.gateOpen ? "gate_open" : "gate_closed");
     const text = this.gateOpen
       ? "GATE OPEN"
       : state.blockedBy === "claims"
@@ -498,21 +550,14 @@ export class IslandScene extends Phaser.Scene {
   private spawnNpcs(island: ReturnType<typeof getIsland>): void {
     const layout = this.layout;
     const choice = island.choices[0];
-    const lead =
-      island.biome === "lantern-harbor"
-        ? this.add.image(layout.npc.x, layout.npc.y, "px_npc_dockmother").setScale(4.2).setDepth(35)
-        : this.add.image(layout.npc.x, layout.npc.y, "tiny_dungeon", 86).setScale(3.4).setDepth(35);
+    const person = (who: string, at: { x: number; y: number }) =>
+      this.add.image(at.x, at.y, WORLD, `${who}_down_0`).setScale(PERSON_SCALE).setDepth(depthAt(at.y + FOOT));
+    const lead = person(island.biome === "lantern-harbor" ? "dockmother" : "elder", layout.npc);
     this.addNpc(lead, layout.npc, "lead", choice?.npcName ?? "Harbor Voice", null);
-
-    const f = layout.favour;
-    const favour =
-      f.sprite.sheet === "px"
-        ? this.add.image(layout.favourNpc.x, layout.favourNpc.y, String(f.sprite.frame)).setScale(4.2).setDepth(35)
-        : this.add.image(layout.favourNpc.x, layout.favourNpc.y, "tiny_dungeon", Number(f.sprite.frame)).setScale(3.4).setDepth(35);
-    this.addNpc(favour, layout.favourNpc, "favour", f.npcName, null);
-
+    const favour = person(FAVOUR_LOOK[this.islandId] ?? "fisher", layout.favourNpc);
+    this.addNpc(favour, layout.favourNpc, "favour", layout.favour.npcName, null);
     for (const extra of layout.extraNpcs) {
-      const sprite = this.add.image(extra.x, extra.y, extra.sprite).setScale(4.2).setDepth(35);
+      const sprite = person(extra.sprite === "px_npc_dockmother" ? "dockmother" : extra.sprite === "px_npc_fisher" ? "fisher" : "elder", extra);
       this.addNpc(sprite, extra, "lore", extra.name, extra.rumor);
     }
   }
@@ -525,25 +570,15 @@ export class IslandScene extends Phaser.Scene {
     rumor: string | null,
   ): void {
     this.npcs.push({ sprite, x: at.x, y: at.y, kind, rumor, name });
-    this.add.image(at.x + 8, at.y - 52, "px_talk_badge").setScale(2.2).setDepth(45);
+    this.add.image(at.x + 8, at.y - 62, "px_talk_badge").setScale(2.2).setDepth(45);
+    this.ambience?.addIdler(sprite);
   }
 
   private drawPier(layout: IslandLayout): void {
     const pier = layout.pier;
     for (let x = pier.x; x < pier.x + pier.w; x += 48) {
-      for (let y = pier.y; y < pier.y + pier.h; y += 32) {
-        this.add.image(x + 24, y + 16, "px_pier_deck").setDepth(12);
-      }
-    }
-    for (const post of [
-      { x: pier.x + 8, y: pier.y + 8 },
-      { x: pier.x + 8, y: pier.y + pier.h - 4 },
-      { x: pier.x + pier.w - 10, y: pier.y + 8 },
-      { x: pier.x + pier.w - 10, y: pier.y + pier.h - 4 },
-      { x: pier.x + pier.w / 2, y: pier.y - 2 },
-      { x: pier.x + pier.w / 2, y: pier.y + pier.h + 6 },
-    ]) {
-      this.add.image(post.x, post.y, "px_dock_post").setScale(1.6).setDepth(13);
+      this.add.image(x + 24, pier.y - 9 + 24, WORLD, "plank_n").setScale(3).setDepth(12);
+      this.add.image(x + 24, pier.y + 39 + 24, WORLD, "plank_s").setScale(3).setDepth(12);
     }
   }
 
@@ -560,16 +595,9 @@ export class IslandScene extends Phaser.Scene {
   }
 
   private buildHouse(x: number, y: number, redRoof: boolean): void {
-    const rTop = redRoof ? [52, 53, 53, 54] : [48, 49, 49, 50];
-    const rBot = redRoof ? [64, 65, 65, 66] : [60, 61, 61, 62];
-    const wall = redRoof ? [72, 73, 73, 75] : [76, 77, 77, 79];
-    const door = redRoof ? [84, 85, 84, 84] : [88, 89, 88, 88];
-    for (let i = 0; i < 4; i += 1) {
-      this.add.image(x + i * 48 + 24, y + 24, "tiny_town", rTop[i] ?? 52).setScale(3).setDepth(25);
-      this.add.image(x + i * 48 + 24, y + 72, "tiny_town", rBot[i] ?? 64).setScale(3).setDepth(25);
-      this.add.image(x + i * 48 + 24, y + 120, "tiny_town", wall[i] ?? 72).setScale(3).setDepth(24);
-      this.add.image(x + i * 48 + 24, y + 168, "tiny_town", door[i] ?? 84).setScale(3).setDepth(24);
-    }
+    const house = this.prop(redRoof ? "house_red" : "house_blue", x + 96, y + 192, "shadow_l");
+    this.tall.push(house);
+    this.houses.push(house);
   }
 
   // ---------------------------------------------------------------- captain
@@ -620,13 +648,9 @@ export class IslandScene extends Phaser.Scene {
     } else {
       this.walkStep = 0;
     }
-    const frame =
-      this.facing === "up"
-        ? `px_captain_up_${this.walkStep}`
-        : this.facing === "down"
-          ? `px_captain_down_${this.walkStep}`
-          : `px_captain_side_${this.walkStep}`;
-    this.player.setTexture(frame);
+    const dir = this.facing === "up" || this.facing === "down" ? this.facing : "side";
+    this.player.setFrame(`captain_${dir}_${this.walkStep}`);
+    this.player.setDepth(depthAt(this.player.y + FOOT));
     this.player.setFlipX(this.facing === "left");
     this.player.setAlpha(this.dashMs > 0 ? 0.55 : 1);
     if (moving) {
@@ -854,7 +878,9 @@ export class IslandScene extends Phaser.Scene {
     const view = this.cameras.main.worldView;
     const onScreen = guard.x > view.x - 260 && guard.x < view.right + 260 && guard.y > view.y - 260 && guard.y < view.bottom + 260;
     guard.sprite.setPosition(guard.x, guard.y);
-    guard.sprite.setTexture(guard.state === "chase" || guard.state === "windup" ? "px_marine_1" : "px_marine_0");
+    const hunting = guard.state === "chase" || guard.state === "windup";
+    guard.sprite.setFrame(hunting ? `marine_side_${Math.floor(this.time.now / 160) % 2}` : `marine_down_${guard.state === "patrol" || guard.state === "return" ? Math.floor(this.time.now / 260) % 2 : 0}`);
+    guard.sprite.setDepth(depthAt(guard.y + FOOT));
     guard.sprite.setFlipX(Math.cos(guard.facing) < 0);
     if (guard.flashMs > 0) guard.sprite.setTint(0xffffff);
     else if (guard.state !== "windup") guard.sprite.clearTint();
@@ -863,9 +889,9 @@ export class IslandScene extends Phaser.Scene {
     guard.alert.setPosition(guard.x, guard.y - 46);
     guard.cone.clear();
     if (!onScreen) return;
-    const hunting = guard.state === "chase" || guard.state === "windup" || guard.state === "notice";
-    const color = hunting ? 0xf24452 : guard.state === "search" ? 0xf59e0b : 0xf2d179;
-    guard.cone.fillStyle(color, heat >= 1 || hunting ? 0.16 : 0.09);
+    const alertState = guard.state === "chase" || guard.state === "windup" || guard.state === "notice";
+    const color = alertState ? 0xf24452 : guard.state === "search" ? 0xf59e0b : 0xf2d179;
+    guard.cone.fillStyle(color, heat >= 1 || alertState ? 0.16 : 0.09);
     guard.cone.slice(
       guard.x,
       guard.y,
@@ -988,7 +1014,7 @@ export class IslandScene extends Phaser.Scene {
   }
 
   private addGuard(at: { x: number; y: number }, route: Walker["route"], hp: number, posted: boolean): Walker {
-    const sprite = this.add.image(at.x, at.y, "px_marine_0").setScale(4.2).setDepth(36);
+    const sprite = this.add.image(at.x, at.y, WORLD, "marine_down_0").setScale(PERSON_SCALE).setDepth(depthAt(at.y + FOOT));
     const alert = this.add.image(at.x, at.y - 46, "px_alert_mark").setScale(2.4).setDepth(46).setVisible(false);
     const cone = this.add.graphics().setDepth(17);
     const guard: Walker = {

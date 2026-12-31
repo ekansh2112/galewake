@@ -17,6 +17,9 @@ export type SfxId =
   | "victory"
   | "dash";
 
+/** Island background sounds, played now and then on the sound-effects channel. */
+export type AmbientId = "wave" | "gull" | "bell" | "crackle" | "rumble" | "chime" | "frog" | "clank";
+
 export const SYNTH_DEFAULTS = {
   musicGain: 0.16,
   sfxGain: 0.22,
@@ -206,6 +209,71 @@ export class SoundEngine {
         this.tone(now, 262, 0.1, "sine", 0.08);
         break;
     }
+  }
+
+  /** One soft background sound; vol 0..1 scales it (waves are louder near the shore). */
+  ambient(id: AmbientId, vol = 1): void {
+    if (!this.ctx || !this.sfxGain || this.sfxMuted || this.ctx.state !== "running") return;
+    const now = this.ctx.currentTime;
+    const v = Math.max(0, Math.min(1, vol));
+    switch (id) {
+      case "wave":
+        this.noise(now, 2.4, 0.09 * v, 520);
+        break;
+      case "gull":
+        this.tone(now, 880, 0.08, "sine", 0.03 * v);
+        this.tone(now + 0.1, 760, 0.12, "sine", 0.025 * v);
+        break;
+      case "bell":
+        this.tone(now, 784, 0.6, "sine", 0.025 * v);
+        this.tone(now, 1568, 0.3, "sine", 0.01 * v);
+        break;
+      case "crackle":
+        for (let i = 0; i < 4; i += 1) this.noise(now + i * 0.07 + Math.random() * 0.05, 0.04, 0.05 * v, 2400);
+        break;
+      case "rumble":
+        this.noise(now, 1.6, 0.06 * v, 140);
+        break;
+      case "chime":
+        this.tone(now, 1046, 0.4, "sine", 0.02 * v);
+        this.tone(now + 0.12, 1318, 0.4, "sine", 0.018 * v);
+        break;
+      case "frog":
+        this.tone(now, 146, 0.07, "tri", 0.04 * v);
+        this.tone(now + 0.12, 138, 0.09, "tri", 0.035 * v);
+        break;
+      case "clank":
+        this.tone(now, 220, 0.05, "tri", 0.035 * v);
+        this.tone(now + 0.02, 330, 0.06, "sine", 0.02 * v);
+        break;
+    }
+  }
+
+  private noiseBuffer: AudioBuffer | null = null;
+
+  /** Filtered noise that swells in and out, used for surf, wind and crackle. */
+  private noise(when: number, dur: number, vol: number, lowpassHz: number): void {
+    if (!this.ctx || !this.sfxGain) return;
+    if (!this.noiseBuffer) {
+      const len = this.ctx.sampleRate * 2;
+      this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = lowpassHz;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), when + dur * 0.4);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(when, Math.random());
+    src.stop(when + dur + 0.05);
   }
 
   private tickMusic(): void {
