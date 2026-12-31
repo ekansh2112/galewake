@@ -13,6 +13,9 @@ import {
   waitForOverlay,
   waitForScene,
 } from "./helpers";
+import { getIslandLayout } from "../../src/core/islandLayout";
+
+const LQ = getIslandLayout("lantern-quay");
 
 test.use({ video: "on" });
 
@@ -81,12 +84,12 @@ test.describe("screen 2 island walking", () => {
     expect(released.joystick.active).toBe(false);
     expect(Math.hypot(released.joystick.knobX - released.joystick.baseX, released.joystick.knobY - released.joystick.baseY)).toBeLessThan(4);
 
-    await page.evaluate(() => window.__galewake?.placeAt(980, 520));
+    await page.evaluate(() => window.__galewake?.placeAt(980, 1000));
     await page.waitForTimeout(500);
     const followed = await debug(page);
     expect(followed.camera?.x ?? 0).toBeGreaterThan(40);
 
-    await page.evaluate(() => window.__galewake?.placeAt(560, 430));
+    await page.evaluate(([x, y]) => window.__galewake?.placeAt(x!, y!), [LQ.npc.x, LQ.npc.y - 26]);
     await page.waitForTimeout(120);
     expect((await debug(page)).interactTarget ?? "").toMatch(/TALK/);
     await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);
@@ -114,7 +117,7 @@ test.describe("screen 2 island walking", () => {
     expect(afterPierWalk.overlay).toBe("none");
     expect(afterPierWalk.player.x).toBeLessThan(afterTalk.player.x - 80);
 
-    await page.evaluate(() => window.__galewake?.placeAt(250, 367));
+    await page.evaluate((y) => window.__galewake?.placeAt(250, y), LQ.pier.y + LQ.pier.h / 2);
     await page.waitForTimeout(120);
     expect((await debug(page)).interactTarget ?? "").toMatch(/SET SAIL/);
     expect((await debug(page)).texts.join("\n")).toMatch(/SET SAIL/);

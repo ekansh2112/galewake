@@ -12,6 +12,7 @@ import {
   waitForOverlay,
   waitForScene,
 } from "./helpers";
+import { getIslandLayout } from "../../src/core/islandLayout";
 
 test.describe("global mobile UI audit", () => {
   test("title, how to play, sea, overlays, and shipwreck stay readable", async ({ page }) => {
@@ -69,7 +70,8 @@ test.describe("global mobile UI audit", () => {
       await dockIsland(page, island.id);
       await auditScreen(page, errors, `island:${island.id}`);
 
-      await page.evaluate(() => window.__galewake?.placeAt(560, 430));
+      const npc = getIslandLayout(island.id).npc;
+      await page.evaluate(([x, y]) => window.__galewake?.placeAt(x!, y!), [npc.x, npc.y - 26]);
       await page.waitForTimeout(80);
       await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);
       await waitForOverlay(page, "dialogue");

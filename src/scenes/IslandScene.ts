@@ -1381,7 +1381,7 @@ export class IslandScene extends Phaser.Scene {
       talk: () => {
         const npc = this.npcs[0];
         if (!npc) return;
-        this.player.setPosition(npc.x, npc.y + 20);
+        this.player.setPosition(npc.x, npc.y - 20);
         this.talk(npc);
       },
       choose: (optionId) => this.choose(optionId),

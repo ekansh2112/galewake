@@ -11,6 +11,9 @@ import {
   waitForOverlay,
   waitForScene,
 } from "./helpers";
+import { getIslandLayout } from "../../src/core/islandLayout";
+
+const LQ = getIslandLayout("lantern-quay");
 
 test.use({ video: "on" });
 
@@ -82,7 +85,9 @@ test.describe("screen 3 island combat", () => {
     expect((await debug(page)).hp).toBeGreaterThan(0);
     await auditScreen(page, errors, "island-retry");
 
-    await page.evaluate(() => window.__galewake?.placeAt(1184, 200));
+    // The boss door is behind the gate; this tour hands over the three Wake Sigils.
+    await page.evaluate(() => window.__galewake?.grantSigils());
+    await page.evaluate(([x, y]) => window.__galewake?.placeAt(x!, y!), [LQ.bossDoor.x, LQ.bossDoor.y + 50]);
     await page.waitForTimeout(120);
     expect((await debug(page)).interactTarget ?? "").toMatch(/BOSS/);
     await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);

@@ -118,7 +118,8 @@ test.describe("open sea navigation and combat", () => {
       });
       await page.waitForTimeout(480);
       const now = await debug(page);
-      if (now.gold > patrolBefore.gold || now.patrolCount < patrolBefore.patrolCount || now.heat > patrolBefore.heat) break;
+      // Heat now rises on the first hit and the fleet can grow with it, so wait for the sinking (gold).
+      if (now.gold > patrolBefore.gold) break;
     }
     const afterFight = await debug(page);
     expect(afterFight.gold).toBeGreaterThan(patrolBefore.gold);

@@ -10,6 +10,9 @@ import {
   tapGame,
   waitForScene,
 } from "./helpers";
+import { getIslandLayout } from "../../src/core/islandLayout";
+
+const LQ = getIslandLayout("lantern-quay");
 
 test.describe("faster movement and locked echo", () => {
   test("full-stick sail and walk cover a screen in the requested windows, and Tempest stays locked", async ({
@@ -45,7 +48,7 @@ test.describe("faster movement and locked echo", () => {
     const landed = await debug(page);
     expect(landed.texts.join("\n")).toMatch(/ECHO: LOCKED/);
 
-    await page.evaluate(() => window.__galewake?.placeAt(280, 468));
+    await page.evaluate((y) => window.__galewake?.placeAt(280, y), LQ.spawn.y);
     await page.waitForTimeout(80);
     const walkSpan = await startSpan(page, 0, 1400);
     const walkDrag = await beginTouchDrag(page, TOUCH.joystick.x, TOUCH.joystick.y);

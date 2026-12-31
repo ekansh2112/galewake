@@ -14,6 +14,7 @@ import {
   waitForOverlay,
   waitForScene,
 } from "./helpers";
+import { getIslandLayout } from "../../src/core/islandLayout";
 
 function inRect(x: number, y: number, rect: { x: number; y: number; w: number; h: number }): boolean {
   return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
@@ -29,6 +30,7 @@ test.describe("all six handcrafted islands", () => {
       // CI. This tour checks layout, loot, talk and the player's own hits, not survival.
       await page.evaluate(() => window.__galewake?.grantInvulnerability(120_000));
 
+      const map = getIslandLayout(island.id);
       const layout = await debug(page);
       expect(layout.player.x).toBeGreaterThan(200);
       expect(layout.colliders.some((rect) => inRect(layout.player.x, layout.player.y, rect))).toBe(false);
@@ -43,13 +45,16 @@ test.describe("all six handcrafted islands", () => {
       expect(moved.player.x - startX).toBeGreaterThan(8);
       await releasePointer(page);
 
-      await page.evaluate(() => window.__galewake?.placeAt(600, 280));
+      // Walking north into a house is blocked.
+      const house = map.houses[0]!;
+      const below = { x: house.x + 96, y: house.y + 192 + 40 };
+      await page.evaluate(([x, y]) => window.__galewake?.placeAt(x!, y!), [below.x, below.y]);
       await dragJoystick(page, 0, -40, 420);
       const blocked = await debug(page);
-      expect(blocked.player.y).toBeGreaterThan(248);
+      expect(blocked.player.y).toBeGreaterThan(house.y + 192);
       await releasePointer(page);
 
-      await page.evaluate(() => window.__galewake?.placeAt(230, 500));
+      await page.evaluate((y) => window.__galewake?.placeAt(230, y), map.spawn.y);
       await dragJoystick(page, -40, 0, 360);
       const shore = await debug(page);
       expect(shore.player.x).toBeGreaterThan(196);
@@ -57,7 +62,8 @@ test.describe("all six handcrafted islands", () => {
 
       const goldBeforeLoot = (await debug(page)).gold;
       const chestsBefore = (await debug(page)).chestsRemaining;
-      await page.evaluate(() => window.__galewake?.placeAt(940, 500));
+      const chest = map.chests[0]!;
+      await page.evaluate(([x, y]) => window.__galewake?.placeAt(x!, y!), [chest.x, chest.y]);
       await page.waitForTimeout(80);
       await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);
       await page.waitForTimeout(80);
@@ -66,7 +72,7 @@ test.describe("all six handcrafted islands", () => {
       expect(looted.chestsRemaining).toBe(chestsBefore - 1);
 
       await page.evaluate(() => window.__galewake?.grantGold(80));
-      await page.evaluate(() => window.__galewake?.placeAt(560, 430));
+      await page.evaluate(([x, y]) => window.__galewake?.placeAt(x!, y!), [map.npc.x, map.npc.y - 26]);
       await page.waitForTimeout(80);
       await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);
       await waitForOverlay(page, "dialogue");
@@ -107,7 +113,7 @@ test.describe("all six handcrafted islands", () => {
       expect(fought.overlay).toBe("none");
       expect(fought.lastDamage).toBeGreaterThan(0);
 
-      await page.evaluate(() => window.__galewake?.placeAt(250, 367));
+      await page.evaluate((y) => window.__galewake?.placeAt(250, y), map.pier.y + map.pier.h / 2);
       await page.waitForTimeout(80);
       expect((await debug(page)).interactTarget ?? "").toMatch(/SET SAIL/);
       await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);

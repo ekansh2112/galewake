@@ -11,6 +11,9 @@ import {
   waitForOverlay,
   waitForScene,
 } from "./helpers";
+import { getIslandLayout } from "../../src/core/islandLayout";
+
+const LQ = getIslandLayout("lantern-quay");
 
 test.describe("upgrades, echo arts, log, save, endings, and stress", () => {
   test("BUILD buys hull, cutlass, and cannon, then SWAP cycles echo sockets", async ({ page }) => {
@@ -202,7 +205,7 @@ test.describe("upgrades, echo arts, log, save, endings, and stress", () => {
     await waitForScene(page, "sea");
 
     await dockIsland(page, "lantern-quay");
-    await page.evaluate(() => window.__galewake?.placeAt(250, 367));
+    await page.evaluate((y) => window.__galewake?.placeAt(250, y), LQ.pier.y + LQ.pier.h / 2);
     await tapGame(page, TOUCH.interact.x, TOUCH.interact.y);
     await waitForScene(page, "sea");
 
