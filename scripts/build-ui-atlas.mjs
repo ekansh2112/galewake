@@ -56,27 +56,38 @@ class Sprite {
 }
 
 // ---------------------------------------------------------------- buttons
-// 24x26: 2 px outline, 2 px top shine, face, 4 px darker lip (the raised edge).
+// 24x26: 2 px outline, soft two-step top shine, face, a blend row, then a 3 px darker lip
+// (the raised edge). Big corner radius and extra colour steps keep the shapes smooth.
 const BUTTON_COLORS = {
-  green: { shine: "#9dff7a", face: "#3fd34a", lip: "#1d8a33" },
-  orange: { shine: "#ffd68a", face: "#ff9a1f", lip: "#b8540a" },
-  purple: { shine: "#e0b0ff", face: "#9b4dff", lip: "#5b23b0" },
-  blue: { shine: "#9fe6ff", face: "#2f9bff", lip: "#1659b8" },
-  gray: { shine: "#c8c4dc", face: "#7d7896", lip: "#4a4563" },
+  green: { shine: "#b6ff9a", face: "#3fd34a", lip: "#1d8a33" },
+  orange: { shine: "#ffe0a3", face: "#ff9a1f", lip: "#b8540a" },
+  purple: { shine: "#e6c2ff", face: "#9b4dff", lip: "#5b23b0" },
+  blue: { shine: "#b3ecff", face: "#2f9bff", lip: "#1659b8" },
+  gray: { shine: "#d6d3e6", face: "#7d7896", lip: "#4a4563" },
 };
+
+// Mix two #rrggbb colours; t = 0 gives a, 1 gives b.
+function mix(a, b, t) {
+  const [ar, ag, ab] = hex(a);
+  const [br, bg, bb] = hex(b);
+  const c = [ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t].map((v) => Math.round(v));
+  return [c[0], c[1], c[2], 255];
+}
 
 function button(colors) {
   const s = new Sprite(24, 26);
-  s.round(0, 0, 24, 26, 6, OUTLINE);
-  s.round(2, 2, 20, 22, 4, hex(colors.lip));
-  s.round(2, 2, 20, 18, 4, hex(colors.face));
-  s.round(4, 3, 16, 3, 1, hex(colors.shine));
+  s.round(0, 0, 24, 26, 8, OUTLINE);
+  s.round(2, 2, 20, 22, 6, hex(colors.lip));
+  s.round(2, 2, 20, 20, 6, mix(colors.face, colors.lip, 0.5));
+  s.round(2, 2, 20, 18, 6, hex(colors.face));
+  s.round(4, 3, 16, 4, 2, mix(colors.shine, colors.face, 0.55));
+  s.round(5, 3, 14, 2, 1, hex(colors.shine));
   return s;
 }
 
 function buttonShadow() {
   const s = new Sprite(24, 26);
-  s.round(0, 0, 24, 26, 6, hex("#0b0620", 110));
+  s.round(0, 0, 24, 26, 8, hex("#0b0620", 90));
   return s;
 }
 
@@ -84,18 +95,19 @@ function buttonShadow() {
 // 24x24 deep purple-blue, slightly see-through, chunky light rim.
 function panel() {
   const s = new Sprite(24, 24);
-  s.round(0, 0, 24, 24, 6, OUTLINE);
-  s.round(2, 2, 20, 20, 4, hex("#6f5cf0"));
-  s.round(4, 4, 16, 16, 2, hex("#1c1554", 235));
-  s.round(5, 5, 14, 14, 1, hex("#2b2477", 214));
-  s.rect(6, 5, 12, 1, hex("#4a3fb0", 214));
+  s.round(0, 0, 24, 24, 8, OUTLINE);
+  s.round(2, 2, 20, 20, 6, hex("#6f5cf0"));
+  s.round(3, 3, 18, 18, 5, hex("#8f80ff"));
+  s.round(3, 4, 18, 17, 5, hex("#6f5cf0"));
+  s.round(4, 5, 16, 15, 4, hex("#1c1554", 235));
+  s.round(5, 6, 14, 13, 3, hex("#2b2477", 214));
   return s;
 }
 
 function ribbon() {
   const s = new Sprite(24, 16);
-  s.round(0, 0, 24, 16, 4, OUTLINE);
-  s.round(2, 2, 20, 12, 2, hex("#ff4f7b"));
+  s.round(0, 0, 24, 16, 6, OUTLINE);
+  s.round(2, 2, 20, 12, 4, hex("#ff4f7b"));
   s.rect(4, 2, 16, 2, hex("#ff9fb6"));
   s.rect(3, 11, 18, 2, hex("#c42456"));
   return s;

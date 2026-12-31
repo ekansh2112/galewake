@@ -7,7 +7,9 @@ import {
   PARTY_ATLAS,
   PARTY_COLORS,
   PARTY_PX,
+  FADE_MS,
   burst,
+  float,
   goToScene,
   partyButton,
   partyPanel,
@@ -35,7 +37,7 @@ export class TitleScene extends Phaser.Scene {
     this.data.reset();
     this.clouds = [];
     this.cameras.main.setBackgroundColor("#105875");
-    this.cameras.main.fadeIn(160, 27, 16, 53);
+    this.cameras.main.fadeIn(FADE_MS, 27, 16, 53);
     this.drawOcean();
     this.drawLandmarks();
     this.drawHero();
@@ -150,25 +152,15 @@ export class TitleScene extends Phaser.Scene {
     this.add.image(205, 596, PARTY_ATLAS, "shadow_oval").setScale(PARTY_PX + 1).setDepth(14);
     this.hero = this.add.sprite(205, 600, PARTY_ATLAS, "hero_0").setOrigin(0.5, 1).setScale(5).setDepth(15);
     this.hero.play("hero_idle");
-    // Breathing squash-and-stretch on top of the frame animation.
-    this.tweens.add({
-      targets: this.hero,
-      scaleX: 5.15,
-      scaleY: 4.85,
-      duration: 520,
-      yoyo: true,
-      repeat: -1,
-      ease: "Sine.easeInOut",
-      delay: 600,
-    });
+    float(this, this.hero, 3, 900, 500);
     popIn(this, this.hero, 120);
   }
 
   private drawMenu(): void {
     const logo = partyText(this, 640, 72, "GALEWAKE", 84, PARTY_COLORS.yellow).setDepth(42);
     popIn(this, logo, 0);
-    this.tweens.add({ targets: logo, angle: { from: -1.5, to: 1.5 }, duration: 1600, yoyo: true, repeat: -1, ease: "Sine.easeInOut", delay: 640 });
-    this.time.delayedCall(260, () => burst(this, 640, 80, 18));
+    float(this, logo, 4, 1400, 500);
+    this.time.delayedCall(300, () => burst(this, 640, 80, 14));
 
     const ribbon = this.add.container(640, 136).setDepth(41);
     ribbon.add(partyRibbon(this, 0, 0, 360, 36));
@@ -219,7 +211,7 @@ export class TitleScene extends Phaser.Scene {
   private addMenuButton(id: string, cy: number, h: number, opts: PartyButtonOptions): void {
     const button = partyButton(this, 640, cy, 420, h, opts);
     button.container.setDepth(40);
-    popIn(this, button.container, 140 + this.buttons.length * 70);
+    popIn(this, button.container, 140 + this.buttons.length * 60);
     this.buttons.push({ id, ...button.rect });
   }
 

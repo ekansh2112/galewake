@@ -224,20 +224,28 @@ export function squash(scene: Phaser.Scene, target: Phaser.GameObjects.Container
   scene.tweens.chain({
     targets: target,
     tweens: [
-      { scaleX: 1.08, scaleY: 0.84, duration: 60, ease: "Quad.easeOut" },
-      { scaleX: 1, scaleY: 1, duration: 280, ease: "Back.easeOut", easeParams: [3] },
+      { scaleX: 1.05, scaleY: 0.9, duration: 80, ease: "Sine.easeOut" },
+      { scaleX: 1, scaleY: 1, duration: 320, ease: "Back.easeOut", easeParams: [1.4] },
     ],
   });
 }
 
-/** Menus pop and wobble in. Only scale and angle move, so taps work from the first frame. */
+/**
+ * Menus pop and wobble in with one soft overshoot. Only scale and angle move, so taps work
+ * from the first frame.
+ */
 export function popIn(scene: Phaser.Scene, target: Phaser.GameObjects.Components.Transform, delayMs = 0): void {
   const baseX = target.scaleX;
   const baseY = target.scaleY;
-  target.setScale(baseX * 0.4, baseY * 0.4);
-  target.angle = delayMs % 2 === 0 ? -6 : 6;
-  scene.tweens.add({ targets: target, scaleX: baseX, scaleY: baseY, duration: 360, delay: delayMs, ease: "Back.easeOut", easeParams: [2.6] });
-  scene.tweens.add({ targets: target, angle: 0, duration: 620, delay: delayMs, ease: "Elastic.easeOut", easeParams: [1.2, 0.35] });
+  target.setScale(baseX * 0.7, baseY * 0.7);
+  target.angle = delayMs % 2 === 0 ? -3 : 3;
+  scene.tweens.add({ targets: target, scaleX: baseX, scaleY: baseY, duration: 420, delay: delayMs, ease: "Back.easeOut", easeParams: [1.5] });
+  scene.tweens.add({ targets: target, angle: 0, duration: 520, delay: delayMs, ease: "Back.easeOut", easeParams: [1.2] });
+}
+
+/** Slow up-and-down float for idle motion; moving whole pixels keeps pixel art from shimmering. */
+export function float(scene: Phaser.Scene, target: Phaser.GameObjects.Components.Transform, rise: number, durationMs: number, delayMs = 0): void {
+  scene.tweens.add({ targets: target, y: target.y - rise, duration: durationMs, delay: delayMs, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
 }
 
 const BURST_KEY = "__partyBurst";
@@ -249,11 +257,12 @@ export function burst(scene: Phaser.Scene, x: number, y: number, count = 14): vo
   if (!emitter || !emitter.active) {
     emitter = scene.add.particles(0, 0, PARTY_ATLAS, {
       frame: ["sparkle", "sparkle", "puff"],
-      speed: { min: 140, max: 360 },
+      speed: { min: 90, max: 240 },
       angle: { min: 200, max: 340 },
-      gravityY: 520,
-      lifespan: { min: 420, max: 700 },
-      scale: { start: PARTY_PX, end: 0 },
+      gravityY: 260,
+      lifespan: { min: 600, max: 950 },
+      scale: { start: PARTY_PX, end: 1 },
+      alpha: { start: 1, end: 0, ease: "Sine.easeIn" },
       rotate: { min: -90, max: 90 },
       emitting: false,
     });
@@ -263,11 +272,15 @@ export function burst(scene: Phaser.Scene, x: number, y: number, count = 14): vo
   emitter.explode(count, x, y);
 }
 
-/** Quick fade to the next scene; ignores repeat calls while a fade is running. */
+export const FADE_MS = 200;
+
+/** Quick fade out, then the next scene fades in; ignores repeat calls while a fade is running. */
 export function goToScene(scene: Phaser.Scene, key: string, data?: object): void {
   const cam = scene.cameras.main;
   if (scene.data.get("__leaving")) return;
   scene.data.set("__leaving", true);
+  const next = scene.scene.get(key);
+  next.events.once(Phaser.Scenes.Events.CREATE, () => next.cameras.main.fadeIn(FADE_MS, 27, 16, 53));
   cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => scene.scene.start(key, data));
-  cam.fadeOut(140, 27, 16, 53);
+  cam.fadeOut(FADE_MS, 27, 16, 53);
 }
