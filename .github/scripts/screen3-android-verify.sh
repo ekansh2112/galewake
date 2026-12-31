@@ -553,6 +553,13 @@ adb exec-out screencap -p > "$OUT_DIR/screen3-android-heat-patrol.png"
 HEAT_NOW="$(heat_flag_pixels "$OUT_DIR/screen3-android-heat-patrol.png")"
 MARINES="$(marine_pixels "$OUT_DIR/screen3-android-heat-patrol.png")"
 KIND="$(scene_kind "$OUT_DIR/screen3-android-heat-patrol.png")"
+if [ "$cdp_ready" -eq 1 ] && [ "$KIND" != "island" ]; then
+  # The redrawn island art has dark outlines that the pixel guess can read as a panel;
+  # the game's own scene and overlay state settle it.
+  STATE="$(cdp_eval '(window.__galewake?.scene ?? "") + "/" + (window.__galewake?.overlay ?? "")' 2>/dev/null || echo "")"
+  echo "heat patrol pixel guess ${KIND}, game state ${STATE}"
+  if [ "$STATE" = "island/none" ]; then KIND="island"; fi
+fi
 echo "heat patrol kind=${KIND} flags ${IDLE_HEAT}->${HEAT_NOW} marines=${MARINES}"
 if [ "$KIND" != "island" ]; then
   echo "Heat patrol screenshot left the island." >&2

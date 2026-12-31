@@ -125,7 +125,7 @@ export class IslandAmbience {
   private chimneys: Array<{ x: number; y: number }> = [];
   private weather?: Phaser.GameObjects.Particles.ParticleEmitter;
   private zone: Zone | null = null;
-  private banner?: Phaser.GameObjects.Container;
+  private banner: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text> = [];
   private swayStep = 0;
   private timers = { sway: 0, smoke: 0, wave: 1200, sound: 4000, perf: 0 };
   private slowFrames = 0;
@@ -147,7 +147,7 @@ export class IslandAmbience {
     this.addClouds();
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.weather?.destroy();
-      this.banner?.destroy();
+      for (const part of this.banner) part.destroy();
     });
   }
 
@@ -445,14 +445,16 @@ export class IslandAmbience {
   }
 
   private showBanner(text: string): void {
-    this.banner?.destroy();
-    const box = this.scene.add.container(640, 150).setScrollFactor(0).setDepth(990);
-    box.add(partyRibbon(this.scene, 0, 0, 300, 32));
-    box.add(partyText(this.scene, 0, -3, text, 22, PARTY_COLORS.cream));
-    box.setScale(0.7).setAlpha(0);
-    this.banner = box;
-    this.scene.tweens.add({ targets: box, scale: 1, alpha: 1, duration: 320, ease: "Back.easeOut" });
-    this.scene.tweens.add({ targets: box, alpha: 0, delay: 1800, duration: 400, onComplete: () => box.destroy() });
+    for (const part of this.banner) part.destroy();
+    // Plain screen-fixed objects: a container's scroll factor does not carry to its children.
+    const ribbon = partyRibbon(this.scene, 640, 112, 300, 32);
+    const label = partyText(this.scene, 640, 109, text, 22, PARTY_COLORS.cream);
+    this.banner = [ribbon, label];
+    for (const part of this.banner) {
+      part.setScrollFactor(0).setDepth(990).setAlpha(0);
+      this.scene.tweens.add({ targets: part, alpha: 1, y: part.y + 6, duration: 260, ease: "Back.easeOut" });
+      this.scene.tweens.add({ targets: part, alpha: 0, delay: 1800, duration: 400, onComplete: () => part.destroy() });
+    }
   }
 
   private updateSound(dt: number, px: number): void {
