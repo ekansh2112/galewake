@@ -309,9 +309,13 @@ export class IslandScene extends Phaser.Scene {
     this.glows.delete(key);
   }
 
-  /** Ground is one tilemap: only the visible tiles are drawn, so big maps stay cheap. */
+  /**
+   * Ground is one tilemap of 48 px tiles (the 32 px art drawn at the same 3x pixel scale as
+   * the rest of the island). About 400 tiles fill a screen; 16 px tiles needed 3,600 and
+   * doubled the frame time on slow GPUs.
+   */
   private paintGround(biome: string, layout: IslandLayout): void {
-    const tile = 16;
+    const tile = 48;
     if (!this.textures.exists("isl_ground")) {
       const tex = this.textures.createCanvas("isl_ground", tile * GROUND_TILES.length, tile);
       const ctx = tex?.getContext();
@@ -320,7 +324,7 @@ export class IslandScene extends Phaser.Scene {
         GROUND_TILES.forEach((key, i) => {
           const src = this.textures.get(key).getSourceImage() as HTMLCanvasElement;
           const foam = key === "px_foam_tile";
-          ctx.drawImage(src, 0, 0, src.width, src.height, i * tile, foam ? 4 : 0, tile, foam ? 8 : tile);
+          ctx.drawImage(src, 0, 0, src.width, src.height, i * tile, foam ? 12 : 0, tile, foam ? 24 : tile);
         });
         tex.refresh();
       }
@@ -335,7 +339,8 @@ export class IslandScene extends Phaser.Scene {
     const onPath = (x: number, y: number) => layout.paths.some((p) => rectContains(p, x, y));
     const town: Rect = { x: 260, y: layout.npc.y - 420, w: layout.favourNpc.x + 520 - 260, h: 760 };
     for (let row = 0; row < rows; row += 1) {
-      const shore = 188 + Math.round(Math.sin(row * 0.7) * 10) + ((row * 3) % 5);
+      // The drawn shore never reaches past the water's edge that blocks walking (x 200).
+      const shore = 172 + Math.round(Math.sin(row * 1.7) * 26);
       for (let col = 0; col < cols; col += 1) {
         const x = col * tile + tile / 2;
         const y = row * tile + tile / 2;
@@ -347,8 +352,8 @@ export class IslandScene extends Phaser.Scene {
         else if (biome === "cinder-volcanic") index = (col + row) % 3 === 0 ? 1 : 2;
         else if (biome === "iron-citadel" && (col + row) % 4 === 0) index = 3;
         ground?.putTileAt(index, col, row);
-        if (x >= shore - 8 && x <= shore + 18) foam?.putTileAt(4, col, row);
-        if (index === 0 && (col + row) % 5 === 0 && row % 2 === 0) {
+        if (index === 0 && x + tile >= shore) foam?.putTileAt(4, col, row);
+        if (index === 0 && (col + row) % 3 === 0) {
           const ripple = this.add.image(x, y, "px_wave_crest").setScale(2).setDepth(3).setAlpha(0.7);
           ripple.setData("baseX", x);
           this.ripples.push(ripple);

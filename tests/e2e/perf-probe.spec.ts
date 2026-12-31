@@ -49,9 +49,10 @@ async function measure(page: import("@playwright/test").Page, label: string, ms 
 async function hide(page: import("@playwright/test").Page, what: string): Promise<void> {
   await page.evaluate((w) => {
     const game = (window as unknown as { __galewakeGame: G }).__galewakeGame;
-    const scene = game.scene.getScene("island");
+    const active = (window as unknown as { __galewake?: { scene?: string } }).__galewake?.scene ?? "island";
+    const scene = game.scene.getScene(active);
     for (const c of scene.children.list as Array<{ type: string; texture?: { key: string }; setVisible: (v: boolean) => void }>) {
-      if (w === "tilemap" && c.type.startsWith("Tilemap")) c.setVisible(false);
+      if (w === "tilemap" && (c.type.startsWith("Tilemap") || c.type === "TileSprite")) c.setVisible(false);
       if (w === "graphics" && c.type === "Graphics") c.setVisible(false);
       if (w === "images" && (c.type === "Image" || c.type === "Sprite")) c.setVisible(false);
       if (w === "text" && c.type === "Text") c.setVisible(false);
@@ -62,7 +63,11 @@ async function hide(page: import("@playwright/test").Page, what: string): Promis
 test("island frame-time probe", async ({ page }) => {
   test.setTimeout(240_000);
   await startVoyage(page);
-  await measure(page, "sea");
+  await measure(page, "sea all");
+  for (const what of ["tilemap", "graphics", "text", "images"]) {
+    await hide(page, what);
+    await measure(page, `sea no ${what} (cumulative)`);
+  }
   for (const id of ["lantern-quay", "iron-spire"]) {
     await page.evaluate(() => window.__galewake?.newVoyage());
     await page.waitForTimeout(500);

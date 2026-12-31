@@ -319,7 +319,8 @@ export class SeaScene extends Phaser.Scene {
       const y = Phaser.Math.Clamp(this.ship.y + Math.sin(angle) * r, 80, 6320);
       if (offscreen(x, y)) this.addPatrol(x, y);
     } else if (this.patrols.length > want) {
-      const leaving = this.patrols.find((p) => p.state === "patrol" && !p.bounty && offscreen(p.x, p.y));
+      // A ship the captain has fired on stays to fight; only calm, unhurt patrols sail off.
+      const leaving = this.patrols.find((p) => p.state === "patrol" && !p.provoked && !p.bounty && offscreen(p.x, p.y));
       if (leaving) {
         leaving.sprite.destroy();
         leaving.cone.destroy();

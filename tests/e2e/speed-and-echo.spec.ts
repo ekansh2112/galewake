@@ -50,7 +50,8 @@ test.describe("faster movement and locked echo", () => {
 
     await page.evaluate((y) => window.__galewake?.placeAt(280, y), LQ.spawn.y);
     await page.waitForTimeout(80);
-    const walkSpan = await startSpan(page, 0, 1400);
+    // Walking eases in over about 0.2 s, so time it once the captain is at full stride.
+    const walkSpan = await startSpan(page, 300, 1400);
     const walkDrag = await beginTouchDrag(page, TOUCH.joystick.x, TOUCH.joystick.y);
     await walkDrag.move(80, 0, 8);
     const [walkFrom, walkTo] = await walkSpan();
