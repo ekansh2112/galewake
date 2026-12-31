@@ -97,13 +97,18 @@ test.describe("island depth", () => {
     await land(page, "iron-spire");
     const { trial } = getIslandLayout("iron-spire");
     expect(trial.kind).toBe("sabotage");
-    for (const point of trial.points) {
-      await placeAt(page, point.x, point.y + 40);
-      expect((await debug(page)).interactTarget).toBe("SPIKE CANNON");
-      await interact(page);
-      await page.waitForTimeout(1800);
+    // A marine who spots the captain stops the spiking, so keep at each gun until it counts.
+    for (const [i, point] of trial.points.entries()) {
+      for (let attempt = 0; attempt < 8 && Number((await island(page)).trialStep) <= i; attempt += 1) {
+        await placeAt(page, point.x, point.y + 40);
+        if ((await debug(page)).interactTarget === "SPIKE CANNON") await interact(page);
+        await page
+          .waitForFunction((n) => Number(window.__GALEWAKE_DEBUG__?.island?.trialStep) > n, i, { timeout: 6000 })
+          .catch(() => undefined);
+      }
+      expect(Number((await island(page)).trialStep)).toBeGreaterThan(i);
     }
-    await page.waitForTimeout(800);
+    await page.waitForFunction(() => window.__GALEWAKE_DEBUG__?.island?.trialDone === true, undefined, { timeout: 5000 });
     expect((await island(page)).trialDone).toBe(true);
     await shot(page, "depth-iron-spiked.png");
     expect(errors).toEqual([]);
