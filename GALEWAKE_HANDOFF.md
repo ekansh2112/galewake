@@ -1,184 +1,216 @@
-# Galewake: handoff for Claude Code
+# Galewake: handoff
 
-Owner: Ekansh Gupta. Updated 30 Dec 2026, after PRs #8 to #13 were merged into `main`.
+Owner: Ekansh Gupta (GitHub `ekansh2112`). Updated 31 Dec 2026, after the party UI style, the gameplay pass and the new island look.
 
-This file stands on its own: it is written for a new Claude Code session (or a person) picking the project up with no access to earlier chats.
+This file stands on its own. It is written for a new agent (Claude Code or any other) or a person picking the project up with no access to earlier chats. Read section 3 (the owner's rules) in full before the first job.
 
 ## 1. Start here
 
-`main` now holds the Android game. The old multiplayer web game that used to live on `main` is gone from it; it survives only in history and in PR #6.
+**The latest work is not on `main`.** Start from the branch `claude/map-sea-redesign`:
 
 ```bash
 git clone https://github.com/ekansh2112/galewake.git
 cd galewake
+git checkout claude/map-sea-redesign
 npm ci
 npm run dev        # http://localhost:5173
 ```
 
-Then run `claude` in the repository folder. Before the first job, read this file and section 3 (the owner's rules) in full.
+`main` holds the Dec 30 state (Screens 1 to 3 approved, faster movement) plus this file. None of the Dec 31 work has been merged, because the owner hasn't asked for a merge. Don't merge anything into `main` or open a pull request unless the owner asks.
 
-### State on 30 Dec 2026
+### Branches, newest on top
 
-| Item | State |
-|---|---|
-| `main` | All Android work merged: PRs #8, #9, #10, #12 and #13, in that order, with merge commits. Each head had all its checks green when merged. The tree equals PR #13's last commit `04647ef`. |
-| PR #6 | Still open. A leftover from the old web game; ignore it or close it with the owner's say-so. |
-| Branch `wip/boot-fix-paused` (`c14487e`) | Not merged and not adopted (see section 5). Safe to delete once the owner agrees. |
-| Old `cursor/*` branches | Merged; kept. Delete only with the owner's say-so. |
-| APK | None handed over, by the owner's rule 1. CI still builds a debug APK as an artifact; that is not a hand-off. |
+Each branch is built on the one below it, so the top branch has everything.
+
+| Branch | Head | What it adds |
+|---|---|---|
+| `claude/map-sea-redesign` | latest | New island look on all six islands with five "immersive" layers (section 5.3). **Start here.** |
+| `claude/gameplay-maps-heat-boss` | `a7a3df0` | Gameplay pass: slower movement, big islands with zones, Wake Sigil boss gate, sight-based Heat, six bug fixes, stuck-walking fix (section 5.2). |
+| `claude/party-ui-main-menu` | `22b7311` | Party UI style kit and the new main menu (section 5.1). |
+| `main` | | Dec 30 state, PRs #8 to #13 and #15 merged, plus this file. |
+
+Other branches:
+
+- `web-demo`: built files only (no source), served at the demo URL (section 7). Not for development.
+- `review-shots`: screenshots pushed by the `web-review.yml` workflow. Force-pushed on every run.
+- `wip/boot-fix-paused`, old `cursor/*` branches, PR #6: leftovers. Leave them unless the owner says otherwise.
+
+### State on 31 Dec 2026
+
+- Playable web demo: https://galewake.projectbase.tech (serves `claude/map-sea-redesign` at `9892c69`).
+- All checks pass on `claude/map-sea-redesign` at `9892c69`: 78 unit tests, 99 Playwright browser tests, the debug APK build, the web review, and the Android emulator checks for Screens 1, 2 and 3.
+- No APK has been handed to the owner (rule 1).
+- The owner has feedback on the current state that they want an agent to implement next. Ask them for it before starting anything else.
 
 ## 2. What the game is
 
-**Galewake: The Shattered Wake** is a solo, offline-first, installable 2D Android action-RPG, landscape, 16-bit pixel art ("Style A"). Inspired by One Piece, but gameplay and art must be original.
+**Galewake: The Shattered Wake** is a solo, offline-first, installable 2D Android action-RPG, landscape, 16-bit pixel art. Inspired by One Piece, but gameplay and art must be original.
 
 - A finite open sea with six islands under fog.
 - Each island is a walkable map with NPCs, choices, loot and combat.
-- Hostile actions raise Armada Heat (0 to 3), which brings marines and patrols.
+- Crimes the Armada sees raise Heat (0 to 3), which brings marines and patrols.
 - Beating an island's boss claims it and unlocks an Echo Art (Tempest Blade, Cinderwake, Tidebreaker, Ash-Shadow).
 - NPC choices and Heat shape the ending (Liberator, Corsair, Broker).
 
-| Island | Boss |
-|---|---|
-| Lantern Quay | Harbor Reeve |
-| Cinder Shoals | Kiln Colossus |
-| Bellmarket | The Bellwarden |
-| Glassreef | Glass Tide Maw |
-| Mirelight Mangrove | The Mire Cantor |
-| Iron Spire | Admiral Veyra |
+| Island | Biome id | Boss |
+|---|---|---|
+| Lantern Quay | `lantern-harbor` | Harbor Reeve |
+| Cinder Shoals | `cinder-volcanic` | Kiln Colossus |
+| Bellmarket | `bell-market` | The Bellwarden |
+| Glassreef | `glass-reef` | Glass Tide Maw |
+| Mirelight Mangrove | `mire-mangrove` | The Mire Cantor |
+| Iron Spire | `iron-citadel` | Admiral Veyra |
 
 ## 3. Owner's rules
 
-1. **No APK until the game properly works.** Show emulator video and screenshots for review instead.
-2. **One screen at a time.** Get approval before moving to the next.
-3. **Real UI automation on Android**, covering the whole game end to end. Don't fix only the issues that were reported.
-4. **$0 budget.** Only free services with no credit card and no pay-as-you-go.
-5. **Art:** use free assets that match the approved designs. No simple placeholder shapes. Make custom art only where unavoidable, and keep the look original.
-6. **Be flexible.** If a design or mechanic isn't working, try something different.
-7. **Designs first.** Settle designs before building. The owner rejected mockups that looked AI-generated.
-8. **Figma:** the earlier agent edited Figma in the browser, not through the Figma connector. Confirm with the owner before doing otherwise.
-9. **Coding cost:** the owner has a Claude Code Pro plan and expects to choose the model (Haiku, Sonnet or Opus) before each job, with a suggestion based on difficulty.
-10. **Coding style:** the owner asks for the Andrej Karpathy coding guidelines on dev work: think before coding, keep it simple, make surgical changes, and define success criteria you can verify. They are at https://github.com/forrestchang/andrej-karpathy-skills.
+1. **No APK until the game properly works.** The owner decides when.
+2. **One screen at a time, with approval.** Get the owner's yes before moving to the next screen.
+3. **Designs first.** Show a design (a mock-up page or Figma) and get approval before building. The owner rejected mock-ups that looked AI-generated.
+4. **Playable web links, not videos.** For feedback, deploy to the web demo (section 7) and send the link. Don't send videos.
+5. **Test the UI with Playwright (or other UI automation) before calling anything done.** Cover the whole game, not only the reported issue. Android emulator checks run in CI.
+6. **$0 budget.** Only free services with no credit card and no pay-as-you-go.
+7. **Original art only, no placeholder shapes.** Free assets are fine if they match the approved style; custom art must look original. Don't recreate any existing game's look.
+8. **Don't change gameplay during UI work.** UI and art jobs keep colliders, speeds and rules as they are.
+9. **60 FPS on low-end phones** is the target for every visual change.
+10. **Be flexible.** If a design or mechanic isn't working, try something different and say so.
+11. **Coding style:** follow the Andrej Karpathy coding guidelines: think before coding, keep it simple, make surgical changes, and define success criteria you can verify. https://github.com/forrestchang/andrej-karpathy-skills
+12. **Nothing merged, no PR, without the owner's word.** Work on branches and push them.
+13. **Coding cost:** the owner has a Claude Code Pro plan and may want to choose the model before a job; suggest one based on difficulty.
 
 ## 4. What is approved
 
-- **Screen 1, Open Sea:** touch joystick with a visible moving knob, a single-needle compass with bearing and distance, an objective banner, dark navy sea mist.
-- **Screen 2, Island:** docking and setting sail, the ship moored beside the pier, walking, NPC dialogue with choices.
-- **Screen 3, Combat:** attacking while moving, Heat and marine patrols, defeat and retry, loot, the Harbor Reeve fight, the Island Claimed panel.
-- **Faster movement (PR #13):** the owner watched the emulator videos and approved on 30 Dec 2026.
-- **Objectives:** the banner picks the nearest unclaimed island; accepted for the first release.
+- **Dec 30:** Screen 1 (Open Sea), Screen 2 (Island walking and NPC dialogue), Screen 3 (Combat, Heat, defeat and retry, Harbor Reeve, Island Claimed panel), faster movement (PR #13).
+- **Dec 31, 04:35 UTC:** the party UI style kit and the main menu, in their "smoother" version.
+- **Dec 31, ~09:30 UTC:** the gameplay pass. The owner said the mechanics are OK, and reported only the stuck-walking bug, since fixed.
+- **Dec 31, 11:57 UTC:** the island map design mock-up ("looks fine"). The owner then asked for more immersive maps and at 12:08 UTC picked all five options. The built result (section 5.3) is live in the demo and **waits for the owner's feedback**.
 
-The other five islands, their bosses, the menus and the ending exist in code but have **not** had the screen-by-screen review.
+Not yet redesigned or reviewed in the new style: the open sea look, the HUD, the boss intro card, pause, victory and defeat screens.
 
-## 5. What the 30 Dec 2026 work changed, and why
+## 5. What the 31 Dec 2026 work changed
 
-All of this is in PR #13.
+### 5.1 Party UI style kit and main menu (`claude/party-ui-main-menu`)
 
-### Movement was running in slow motion
+The brief: a playful, chunky party-game feel adapted to 2D pixel art. Big rounded raised buttons in green, orange, purple and blue with a thick dark outline and a drop shadow that squash when pressed; see-through deep purple-blue panels with chunky borders; bold pixel text, white or yellow, with a dark outline; menus pop in, rewards burst, screens change with quick fades; a pop sound and a short vibration on presses, each with its own off switch.
 
-Measured: the ship did about 156 px/s against a configured 360. Cause, in two parts:
+- `src/ui/partyKit.ts`: the kit. `partyText`, `partyPanel`, `partyRibbon`, `partyButton`, `squash`, `popIn`, `float`, `burst`, `goToScene` (200 ms fade out, fade in), colours in `PARTY_COLORS`, font `Pixelify Sans` (OFL, in `public/assets/fonts/`).
+- 9-slices are **baked into one canvas texture per size** (`PixelNine`), because Phaser's `NineSlice` only draws in WebGL and nine separate images showed seams in Canvas.
+- One atlas: `public/assets/ui/party-ui.{png,json}`, generated by `npm run atlas` (`scripts/build-ui-atlas.mjs`, pixel art drawn in code with `pngjs`).
+- `src/ui/haptics.ts`: vibration with a saved off switch (`localStorage` key `galewake.hapticsMuted`) and a pulse counter for tests. Android has the `VIBRATE` permission.
+- `src/scenes/TitleScene.ts`: animated captain, logo, ribbon, panel, buttons (centres unchanged so taps and tests still line up), music, sound and vibration toggles.
+- Kit review page (claude.ai page in the owner's account): https://claude.ai/artifact/F2K8YgYaEc6sma1wBkamBC
+- `runtime.ts`: the debug inspection now walks into containers, so tests can read texts inside buttons.
 
-1. **Phaser's "panic" cool-down.** By default Phaser feeds every frame a 16.7 ms step for 120 frames after boot, focus or resume, whatever the real frame time is. At 14 fps that ran the whole game at about a fifth of its speed. `src/main.ts` now sets `fps: { panicMax: 0, min: 2 }`, so real frame time reaches the scenes. A test checks `panicMax` stays 0.
-2. **The frame cap.** `MAX_FRAME_DT_MS` in `src/input/movement.ts` was 50 ms, which slowed everything below 20 fps. It is now 100 ms: the game keeps real time down to 10 fps and slows on purpose below that, so a hitch can't teleport anything.
-3. **Walk substeps.** With longer frames, `IslandScene.walk` splits a step into pieces of at most 24 px so a dash can't skip through a tree collider.
+### 5.2 Gameplay pass (`claude/gameplay-maps-heat-boss`)
 
-Result on the CI emulator: ship 358 to 360 px/s, captain 470 px/s (both on target). The emulator runs at 7 to 15 fps with a software GPU, so on its slowest frames the 100 ms cap shows (one run: 250 px per real second at 7 fps).
+The owner asked for bigger interactive maps, accurate Heat, slower movement and a real path to each boss, plus an end-to-end review of the mechanics.
 
-### Blank launch screen
+- **Speeds:** walk 470 to 300 px/s, dash 850 to 560, with a ~90 ms ease-in. Ship 360 to 280 px/s; sea patrols chase at 230 so a full-sail ship can escape.
+- **Islands:** each is 2.5 to 3.5 screens each way, bigger by tier, with zones: landing, town, wilds, an Armada garrison and a walled boss compound. Layouts are data in `src/core/islandLayout.ts` (`getIslandLayout`), with a reachability unit test. Biome hazards: lava (Cinder Shoals), glass shards (Glassreef), mud that halves speed (Mirelight Mangrove).
+- **Boss approach:** three Wake Sigils open the boss gate: one from an islander's favour (find their lost item), one inside the garrison, one hidden in a ring of trees. Inside the gate the boss's guard ambushes you before the arena door; a ferry by the door takes you back to the pier. Iron Spire also needs three bosses beaten first (it counts beaten bosses, because Lantern Quay starts claimed).
+- **Heat works like a wanted level:** it rises only for crimes the Armada sees. Marines walk patrol routes, see in a cone, can't see through houses or walls, search where they last saw you, then return. After losing sight, the Armada searches (flags blink), then the area cools: 6 s + 20 s at Heat 1, 9 s + 30 s at Heat 2. Heat 3 never cools by itself; docking at a claimed island lets you lie low (-1), and lead NPCs can pay off a level once their choice is done. Sea patrols leave an honest ship alone at Heat 0, arrive or leave out of sight as Heat changes, and circle at gun range when chasing. Heat holds during boss fights.
+- **The six fixes:** the Sail Speed upgrade now raises ship speed (+12 px/s per level); Hull lengthens the safe window after a hit at sea; the sea clock no longer ticks twice per frame; choices with a third option now show it (the Broker stance on Lantern Quay, Mirelight Mangrove and Iron Spire); boss HP cut by about a third; heavy boss attacks (20+ damage) cost two hearts.
+- **Stuck walking:** the walk bob was added to the captain's real position every frame and drifted them into colliders. The bob is now a visual offset, and a captain overlapping a wall can always take a step that goes less deep (`a7a3df0`).
+- **Ending note:** there is no separate notoriety record. The ending depends on Heat when Veyra falls, plus the choices made.
+- Old saves load; island progress is a new optional save field.
 
-9 of 48 emulator cold launches showed a blank (white) window. The cold-launch probe now logs the window list, the process ID, `am start -W` times and filtered logcat for every blank start. Finding: on nearly every blank start Android logged `Process ... tech.projectbase.galewake ... failed to attach`. The system killed the app process before any app code ran, and only the system splash window stayed up. That comes from the overloaded CI emulator, so real phones are very unlikely to see it. The remaining blanks were the title screen caught mid-draw, which painted a few seconds later.
+### 5.3 New island look (`claude/map-sea-redesign`)
 
-What changed: the launch theme now sets `windowSplashScreenBackground` to navy `#07141c` (it was the default white), so a slow start shows navy, not white. The old `@drawable/splash` background was dropped; the `splash.png` files are now unused.
+Art and ambience only. No collider, speed or rule changed.
 
-**Why `wip/boot-fix-paused` (`c14487e`) wasn't adopted:** it holds the splash until the first frame and reloads the WebView after 4 s. On the blank starts no app code ran at all, so it could not help, and on a slow but healthy device a 4 s reload could restart a launch that was about to succeed.
+- **One world atlas:** `public/assets/world/world.{png,json}` (512x512, ~290 frames), generated by `node scripts/build-world-atlas.mjs` with shared helpers in `scripts/pixel-art.mjs`. Art is drawn at 3 game px per art px. It holds per-biome ground (grass variants, 16 auto-tiled road pieces keyed N=1 E=2 S=4 W=8, sand, animated water and shore, bush), houses, palms and biome trees, landmarks (market stall, lighthouse, shrine, swamp lantern, fort), props, hazards, critters, decor and 24x30 people (`<who>_<down|up|side>_<0|1>`; side faces right, use `flipX` for left) for the captain, islanders and marines.
+- **`src/scenes/IslandScene.ts`:** ground is one tilemap per biome (`isl_ground_<biome>`, 48 px tiles) whose water and shore tiles are redrawn every ~520 ms for moving water. Props stand on their foot and are depth-sorted with `depthAt(footY) = 20 + footY / 1000` (stays below drops at 34 and the HUD at 1000+). Landmarks are placed by a free-spot search so they never sit on houses, walls or roads.
+- **`src/scenes/islandAmbience.ts`:** the five options the owner picked:
+  1. *Living world:* butterflies, gulls, crabs that scuttle away, chimney smoke, staggered palm sway, NPCs that breathe.
+  2. *Depth:* depth sorting, soft shadows, tall art turns see-through when the captain walks behind it, drifting cloud shadows.
+  3. *Mood per island:* a see-through colour wash over the world (normal blending; multiply didn't show in every renderer) plus soft added-light glows on lamps and landmarks. Lantern Quay warm afternoon, Cinder Shoals red, Bellmarket soft, Glassreef cool, Mirelight dusk, Iron Spire storm.
+  4. *Weather:* one screen-fixed particle emitter per island, at most 40 particles: leaves, ash, petals, spray, fireflies, rain.
+  5. *Detail and sound:* flower beds, tide pools, rocks, a signpost; a banner naming each zone as you enter it; background sound from `soundEngine.ambient()` (surf louder near the shore, one or two sounds per island) on the sound-effects channel, so the sound switch mutes it.
+- **Frame-rate guard:** if more than 40 of the frames in a 2 s window take over 24 ms, it thins the weather and hides cloud shadows.
+- **Measured:** on the CI's software GPU an island frame takes about 42 ms, against 41 ms before the new look. Not yet measured on a real phone.
+- Island design mock-up page (claude.ai page in the owner's account): https://claude.ai/artifact/9a5cVG2zrUSJMBa5EkUKKS
+- **Not converted yet:** the sea scene, the boss arena and the HUD still use the older art (`px_*` sprites from `src/v7/`, Kenney tiles in `public/assets/pixel/`).
+- **Two emulator checks changed** because the new art's dark outlines fooled pixel counts: Screen 2's "dialogue closed" now also reads the game's overlay state, and Screen 3's "still on the island" reads the game's scene. Prefer game state over pixel counts in any new check.
+- A Phaser gotcha met here: a container's `setScrollFactor(0)` did not carry to its children, so the zone banner drifted over the HEAT flags. Screen-fixed UI is now made of plain objects, each with its own scroll factor.
 
-### Shipwreck loop (a real game bug)
+## 6. Known issues and things not done
 
-After a patrol sank the ship, patrols kept firing behind the SHIPWRECKED panel. Each hit salvaged the ship again (another fee), and `moveShip` wrote the wreck spot back over the safe dock, so SAIL AGAIN respawned the ship under the same guns. `SeaScene.update` now holds integrate, patrols, shots and pickups while the panel is up, and SAIL AGAIN grants short i-frames, as RETRY does on islands. A sea-loop test sinks the ship by patrol and checks both.
+- **Untested on a real phone.** All Android evidence is from the CI emulator (software GPU, 7 to 15 fps), so 60 FPS on a low-end phone is unconfirmed.
+- **Debug hooks ship in every build.** `window.__galewake` (teleport, heal, set Heat and more) is published with no dev-only check, and `MainActivity` calls `WebView.setWebContentsDebuggingEnabled(true)` unconditionally. Gate both behind a debug build flag before any store build; the CI checks depend on them, so don't just remove them.
+- **Heat 3 near Lantern Quay:** patrols can sink an idle ship about 2.5 s after it respawns at the dock. The player can dock at once, so it's a balance question.
+- **Boss arena** is still a plain square in the old art; the sword hit and damage number are faint.
+- **No release signing or app bundle;** only debug APKs are built. The owner has a Google Play developer account.
+- Workflows run on both `push` and `pull_request`, and the emulator job takes 30 to 45 minutes. Maven Central sometimes answers the APK build with HTTP 429; rerun the job.
 
-### Tests
+## 7. Web demo
 
-Many checks only passed because the game ran in slow motion, and several read pixels. They now read game state:
+URL: https://galewake.projectbase.tech, a Cloudflare Worker named `galewake` on the free plan, in the owner's Cloudflare account, with a custom domain on the owner's `projectbase.tech` zone.
 
-- `tests/e2e/helpers.ts`: `debug()` waits for the next game update before reading, so state reflects input already sent.
-- `tests/e2e/speed-and-echo.spec.ts`: times sail and walk inside the page with a game-side clock. Movement must use all the game time it gets, and must keep real time when frames average under 60 ms.
-- Movement bounds in the Screen 1 and sea-loop specs scale with real elapsed time. The island tour grants i-frames after docking, since it checks layout and loot, not survival.
-- `.github/scripts/dock-seek.sh` (new, sourced by the Screen 2, Screen 3 and speed-check verifiers): sails to Lantern Quay by the ship's world position read over CDP, grants i-frames for the seek, and taps DOCK. The Screen 2 NPC seek steers by world position too.
-- `.github/scripts/speed-check-android-verify.sh`: times with the game clock, not the host clock, and logs the frame rate.
-- `.github/scripts/cold-launch-probe.sh`: the diagnostics described above, including a count of "failed to attach" launches. It reports and does not fail the job.
-- Debug hook added: `grantInvulnerability` in the sea scene.
+How it works: the Worker (`deploy/web-demo-worker.js`) serves files from `raw.githubusercontent.com/ekansh2112/galewake/<SHA>/…`, where `<SHA>` is one commit on the `web-demo` branch. Non-hashed files are sent with `no-cache` and an ETag of the SHA, so a redeploy shows up on the next load.
 
-## 6. Known issues not fixed
+To redeploy:
 
-- **Sea clock ticks twice per frame.** At sea, `GameSession.tick` and `moveShip` both add `dt` to the session clock, so cooldowns, i-frames and Heat timers run at double speed there.
-- **Debug hooks in release builds.** `window.__galewake` (teleport, heal, set Heat and more) is published from every scene with no dev-only check, and `MainActivity` calls `WebView.setWebContentsDebuggingEnabled(true)` unconditionally. Both should be gated before a store build. The CI verifiers depend on them, so gate them on a debug build flag rather than removing them.
-- **Heat 3 near Lantern Quay.** Patrols can sink an idle ship about 2.5 s after it respawns at the dock. The player can dock at once, so it's a balance question, not a stuck state.
-- **Untested on a real phone.** All Android evidence is from the CI emulator (Android 14, software GPU).
-- **Optional polish** from the earlier handoff: the boss arena is a plain grey square, and the sword hit and damage number are faint.
+1. On the working branch: `npm run build`.
+2. In a worktree of `web-demo` (`git worktree add ../demo web-demo`): delete the old files, copy `dist/` in, remove `*.map` files, commit ("Web demo build of <source sha>") and push.
+3. Put the new `web-demo` commit SHA in place of `REPLACE_WITH_WEB_DEMO_COMMIT` in a copy of `deploy/web-demo-worker.js` and upload it as the `galewake` Worker: module worker, main module `worker.js`, compatibility date `2026-12-01`. Use the Cloudflare API (`PUT /accounts/{account_id}/workers/scripts/galewake` with multipart metadata), `wrangler deploy`, or the dashboard. This needs access to the owner's Cloudflare account; ask the owner if you don't have it.
+4. Open the URL and check it loads the menu before sending the link.
 
-## 7. Suggested next steps
-
-1. Define **Screen 4** with the owner, **designs first** (rule 7). Candidates: sea combat, the Log and Build menus, the other islands and bosses, the title, defeat and ending screens.
-2. Review the five unreviewed islands, their bosses and the art against rule 5. Much of the art is drawn in code (`src/v7/`, `src/proceduralSprites.ts`) and may count as placeholder.
-3. Fix the sea clock double tick, and gate the debug hooks and WebView debugging to debug builds.
-4. Run a full playthrough on Android, then, with the owner's go-ahead, hand over an APK.
-5. For Google Play: add release signing and an app bundle (only debug APKs are built today). The owner has a Play developer account.
-6. Optional: run each workflow once per commit (they run for both `push` and `pull_request` today) and split the 90-minute emulator job.
-
-## 8. Tech stack and code map
-
-TypeScript, Vite 8, Phaser 4, Capacitor 8, Vitest 5, Playwright. CI uses Node 22 and Java 21. Android app ID `tech.projectbase.galewake`, min SDK 24, target SDK 36. No backend and no credentials.
-
-| Path | Purpose |
-|---|---|
-| `src/main.ts` | Game startup and Phaser config (frame timing) |
-| `src/core/` | Game rules independent of rendering (`gameSession.ts`, `worldData.ts`, `saveStore.ts`, ...) |
-| `src/game/runtime.ts` | Runtime state and the `window.__galewake` debug hooks |
-| `src/scenes/` | Boot, Title, Sea, Island and Boss scenes |
-| `src/input/` | Controls, movement (`movement.ts` holds the frame cap), stick curve, marine AI |
-| `src/ui/` | HUD, overlays, layout, sea mist, compass |
-| `src/v7/`, `src/proceduralSprites.ts` | Pixel art and generated sprites |
-| `src/audio/soundEngine.ts` | Generated audio |
-| `public/assets/pixel/` | Kenney CC0 tiles (Tiny Town, Tiny Battle, Tiny Dungeon) |
-| `android/` | Native Android project (theme and splash in `app/src/main/res/values/styles.xml`) |
-| `tests/` | Vitest unit tests |
-| `tests/e2e/`, `e2e/` | Playwright browser tests (phone viewports 16:9 and 20:9, plus desktop) |
-| `.github/scripts/` | Emulator verifiers, cold-launch probe, CDP helper, dock seek |
-| `.maestro/` | Maestro flows |
-
-## 9. Testing and CI
+## 8. Testing and CI
 
 Locally:
 
 ```bash
 npm run typecheck
-npm test                                   # unit tests
-npx playwright install chromium && npm run test:e2e
+npm test                                   # 78 unit tests (Vitest)
+npx playwright install chromium && npm run test:e2e   # 99 browser tests
+node scripts/build-world-atlas.mjs         # after changing island art
+npm run atlas                              # after changing UI art
 npm run cap:sync && (cd android && ./gradlew assembleDebug)
 ```
 
-The browser suite takes about 12 to 15 minutes with two workers. There is no local Android emulator script; the emulator run is in CI.
+The browser suite takes about 20 minutes with two workers. There is no local Android emulator script; the emulator run is in CI.
 
 CI (GitHub Actions, https://github.com/ekansh2112/galewake/actions):
 
-- `android-apk.yml` (job `build`): typecheck, unit tests, build, the Playwright suite, then a debug APK artifact.
-- `android-ui-test.yml` (job `emulator-screen1`, which covers all screens): boots an Android 14 emulator, runs the cold-launch probe, Maestro flows and the Screen 1, 2, 3 and speed-check verifiers, and uploads `screen1-android-ui` with screenshots and screen recordings.
-- Both run on `push` and on `pull_request`, so each commit on a PR gets four checks. The emulator job takes about 30 to 45 minutes.
-- CI frame rates are low (about 7 to 15 fps). Write checks against game state and the game clock, never fixed waits or pixel counts.
+- `android-apk.yml`: typecheck, unit tests, build, the full Playwright suite, then a debug APK artifact.
+- `android-ui-test.yml` (job `emulator-screen1`): boots an Android 14 emulator, runs the cold-launch probe, Maestro flows and the Screen 1, 2, 3 and speed-check verifiers in `.github/scripts/`, and uploads screenshots and recordings as `screen1-android-ui`.
+- `web-review.yml`: runs on pushes to `claude/gameplay-**` and `claude/map-sea-**`. Runs `tests/e2e/island-look.spec.ts` (screenshots of each island's landing, town, wilds, camp and gate, and a frame-time line per island), the gameplay review specs and a frame-time probe, then **force-pushes the PNGs to the `review-shots` branch**. That branch is the easiest way to look at screenshots when artifact downloads are blocked: `git clone --depth 1 -b review-shots https://github.com/ekansh2112/galewake.git shots`.
+- CI frame rates are low. Write checks against game state and the game clock, never fixed waits or pixel counts.
 
-**Videos of the approved movement:** run https://github.com/ekansh2112/galewake/actions/runs/52772730752, artifact `screen1-android-ui`: `screen1-open-sea.mp4`, `screen2-island-walking.mp4`, `screen3-island-combat.mp4`, `speed-check.mp4`. It needs a GitHub sign-in to download and expires 30 Mar 2027.
+Debug hooks the tests use: `window.__galewake.placeAt(x, y)`, `teleportNear(islandId)`, `grantInvulnerability(ms)`, `setHeat(n)`, `newVoyage()`, `closeOverlay()`, and the inspection object `window.__GALEWAKE_DEBUG__` (scene, overlay, player, interact target, sigils, gate state, layout points).
 
-## 10. Designs and assets
+## 9. Next steps
 
-- Figma file: https://www.figma.com/design/NqD6flrPBd1BIPPzuBH6iR/Galewake-%E2%80%94-Open-World-Game-Concepts
-- Approved designs: the page "V7 — Style A Full Game Designs" (19 screens), https://www.figma.com/design/NqD6flrPBd1BIPPzuBH6iR/Galewake-%E2%80%94-Open-World-Game-Concepts?node-id=65-81. Older Figma pages are obsolete.
-- The owner also has `galewake-handoff.zip` with the 19 design images and screenshots of the approved screens. It is not in this repository; ask the owner for it.
+1. **Ask the owner for their feedback** on the current demo and implement it. That is what this handoff is for.
+2. Then the **open sea** redesign in the new style, **designs first** for approval, then build, test with Playwright, deploy, and send the link.
+3. Then the remaining screens one at a time, each with approval: **HUD, boss intro card, pause, victory, defeat.**
+4. Later, with the owner's say-so: gate the debug hooks and WebView debugging, run a full playthrough on Android, merge the branches into `main`, then an APK.
 
-## 11. History and retired services
+## 10. Tech stack and code map
 
-The project began as "Fogbound", a multiplayer web game, and was renamed. On 28 Dec 2026 the owner rejected the web version. The first two Android APKs were rejected for small text, UI under the status bar, irritating music, desktop controls in the help, a stuck or oversensitive joystick, a ship drawn on land, and a confusing compass. Watch for those regressions.
+TypeScript, Vite 8, Phaser 4 (`pixelArt: true`, 1280x720), Capacitor 8, Vitest 5, Playwright. CI uses Node 22 and Java 21. Android app ID `tech.projectbase.galewake`, min SDK 24, target SDK 36. No backend and no credentials.
 
-These free-tier services belonged to the old web game; the Android game doesn't use them. Ask the owner before deleting any:
+| Path | Purpose |
+|---|---|
+| `src/main.ts` | Startup, Phaser config (`fps.panicMax: 0` so real frame time reaches scenes), font loading |
+| `src/core/` | Rules independent of rendering: `gameSession.ts`, `worldData.ts`, `islandLayout.ts`, `heatAndChoices.ts`, `bossApproach.ts`, `saveStore.ts` |
+| `src/game/runtime.ts` | Runtime state, inspection and the `window.__galewake` debug hooks |
+| `src/scenes/` | Boot, Title, Sea, Island, Boss scenes; `islandAmbience.ts` |
+| `src/input/` | Controls, movement (frame cap 100 ms), stick curve, marine AI |
+| `src/ui/` | `partyKit.ts`, `haptics.ts`, HUD, overlays, layout, sea mist, compass |
+| `src/audio/soundEngine.ts` | Generated music, sound effects and ambient sound |
+| `src/v7/`, `src/proceduralSprites.ts` | Older pixel art still used by the sea, boss and HUD |
+| `scripts/` | Atlas generators (`build-ui-atlas.mjs`, `build-world-atlas.mjs`, `pixel-art.mjs`) |
+| `public/assets/` | `ui/` party atlas, `world/` island atlas, `fonts/`, `pixel/` Kenney CC0 tiles |
+| `deploy/web-demo-worker.js` | Web demo Worker source |
+| `android/` | Native Android project |
+| `tests/` | Vitest unit tests |
+| `tests/e2e/`, `e2e/` | Playwright browser tests (phone viewports 16:9 and 20:9, plus desktop) |
+| `.github/scripts/` | Emulator verifiers, cold-launch probe, CDP helper, dock seek |
+| `.maestro/` | Maestro flows |
 
-- Web: https://galewake-68l.pages.dev (Cloudflare Pages)
-- API: https://galewake-api.onrender.com (Render)
-- A Neon Postgres project and an Upstash Redis database (IDs are in the owner's accounts)
+## 11. Earlier history
+
+- **Dec 30 (PRs #8 to #13):** movement ran in slow motion because of Phaser's panic cool-down and a 50 ms frame cap (fixed with `panicMax: 0` and a 100 ms cap, plus walk substeps of at most 24 px). The blank launch on the emulator was Android killing the process ("failed to attach") before any app code ran, so the splash background is now navy instead of white, and `wip/boot-fix-paused` was not adopted. A shipwreck loop where patrols kept firing behind the SHIPWRECKED panel was fixed.
+- The project began as "Fogbound", a multiplayer web game. On 28 Dec 2026 the owner rejected the web version. The first Android APKs were rejected for small text, UI under the status bar, irritating music, desktop controls in the help, a stuck or oversensitive joystick, a ship drawn on land, and a confusing compass. Watch for those regressions.
+- Old Figma designs: https://www.figma.com/design/NqD6flrPBd1BIPPzuBH6iR/Galewake-%E2%80%94-Open-World-Game-Concepts (page "V7 — Style A Full Game Designs"). The party style has since replaced their look. Figma's free plan hit its limits, so the Dec 31 designs were shared as claude.ai pages instead.
+- Free-tier services from the old web game, unused by the Android game (ask the owner before deleting): https://galewake-68l.pages.dev (Cloudflare Pages), https://galewake-api.onrender.com (Render), a Neon Postgres project and an Upstash Redis database.
