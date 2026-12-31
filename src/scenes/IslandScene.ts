@@ -1380,6 +1380,8 @@ export class IslandScene extends Phaser.Scene {
         bossDoor: layout.bossDoor,
         road: { x: layout.paths[0]!.x + 40, y: layout.paths[0]!.y + layout.paths[0]!.h / 2 },
         pier: { x: 250, y: layout.pier.y + layout.pier.h / 2 },
+        // On the path just outside the garrison gate, where marines come from.
+        garrison: { x: layout.reinforceFrom.x - 210, y: layout.reinforceFrom.y },
       },
       sigils: gate.sigils,
       gateOpen: gate.open,

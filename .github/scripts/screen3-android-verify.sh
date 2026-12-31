@@ -539,7 +539,10 @@ IDLE_HEAT="$(heat_flag_pixels /tmp/screen3-island.png)"
 echo "idle heat flag pixels ${IDLE_HEAT}"
 if [ "$cdp_ready" -eq 1 ]; then
   cdp_eval 'window.__galewake?.setHeat(2)' >/dev/null
-  sleep 0.35
+  # On the big islands marines are posted at the garrison and come from there, so look
+  # from the path outside its gate rather than from the landing.
+  cdp_eval '(() => { const g = window.__GALEWAKE_DEBUG__?.points?.garrison; window.__galewake?.grantInvulnerability(6000); if (g) window.__galewake?.placeAt(g.x, g.y); return "ok"; })()' >/dev/null || true
+  sleep 1.2
 else
   for _ in 1 2 3 4 5 6; do
     adb shell input tap "$ATTACK_X" "$ATTACK_Y"

@@ -132,7 +132,7 @@ export interface GalewakeInspection {
   nowMs: number;
   map?: { width: number; height: number };
   /** Island only: where the emulator checks walk to, read from the layout. */
-  points?: Record<"spawn" | "npc" | "bossDoor" | "road" | "pier", { x: number; y: number }>;
+  points?: Record<"spawn" | "npc" | "bossDoor" | "road" | "pier" | "garrison", { x: number; y: number }>;
   sigils?: number;
   gateOpen?: boolean;
   heatPhase?: string;
