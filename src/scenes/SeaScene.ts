@@ -959,7 +959,6 @@ export class SeaScene extends Phaser.Scene {
       swingActive: false,
       lastDamage: 0,
       lootPopup: null,
-      marinesChasing: 0,
       echoCooldown: 0,
       ...runtime.sessionFields(),
     };
