@@ -60,6 +60,8 @@ const SEA_SIGHT_HALF_ANGLE = 0.7;
 /** A ship this close is noticed whichever way the lookout faces. */
 const SEA_CLOSE_NOTICE = 130;
 const SEA_LOSE_MARGIN = 220;
+/** A chasing patrol stops closing in here and circles the ship. */
+const SEA_STANDOFF = 130;
 const SEA_SEARCH_MS = 4000;
 const PATROL_RESYNC_MS = 1500;
 
@@ -514,9 +516,17 @@ export class SeaScene extends Phaser.Scene {
           patrol.heading += SEA_PATROL_TURN_RATE * 2 * (dt / 1000);
         }
       } else if (patrol.state === "chase") {
-        patrol.heading = angleToPlayer;
-        patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
-        patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
+        // Close to gun range, then circle at a standoff instead of sitting on the ship,
+        // where neither side's broadside could line up.
+        if (dist > SEA_STANDOFF) {
+          patrol.heading = angleToPlayer;
+          patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
+          patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
+        } else {
+          patrol.heading = angleToPlayer + Math.PI / 2;
+          patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CRUISE_SPEED * (dt / 1000);
+          patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CRUISE_SPEED * (dt / 1000);
+        }
         patrol.fireCd -= dt;
         if (patrol.fireCd <= 0 && dist < 240) {
           patrol.fireCd = patrol.bounty ? 900 : 1300;

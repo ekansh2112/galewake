@@ -118,11 +118,6 @@ test.describe("open sea navigation and combat", () => {
       });
       await page.waitForTimeout(480);
       const now = await debug(page);
-      const inner = await page.evaluate(() => {
-        const sc = (window as any).__galewakeGame.scene.getScene("sea");
-        return JSON.stringify({ ship: [Math.round(sc.ship.x), Math.round(sc.ship.y)], cd: sc.cannonCd, shots: sc.shots.length, q: sc.queuedCannon, ov: (window as any).__galewake?.overlay, p: sc.patrols.slice(0, 4).map((p: any) => [Math.round(p.x), Math.round(p.y), Math.round(p.hp), p.state]) });
-      });
-      console.log(`broadside ${i}: patrolHp ${now.patrolHp} gold ${now.gold} heat ${now.heat} overlay ${now.overlay} ${inner}`);
       // Heat now rises on the first hit and the fleet can grow with it, so wait for the sinking (gold).
       if (now.gold > patrolBefore.gold) break;
     }
