@@ -476,6 +476,12 @@ echo "before hit slash=${BEFORE_SLASH} damage=${BEFORE_DMG}"
 
 HIT=0
 for attempt in 1 2 3 4 5 6; do
+  # Re-read the baseline before every swing: a banner or popup on screen at the first shot
+  # once left it far above what a slash adds, so no later shot could beat it.
+  if [ "$attempt" -gt 1 ]; then
+    adb exec-out screencap -p > /tmp/screen3-before-hit.png
+    read -r BEFORE_SLASH BEFORE_DMG <<<"$(combat_flash_pixels /tmp/screen3-before-hit.png)"
+  fi
   if [ "$cdp_ready" -eq 1 ]; then
     CSS="$(cdp_eval '(() => { const c = document.querySelector("canvas"); const r = c.getBoundingClientRect(); return JSON.stringify({l:r.left,t:r.top,w:r.width,h:r.height}); })()')"
     echo "css ${CSS}"
