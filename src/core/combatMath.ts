@@ -11,7 +11,7 @@ import type {
   Vec2,
 } from "./types";
 import { heatModifiers } from "./heatAndChoices";
-import { distance, getIsland, ISLANDS } from "./worldData";
+import { distance, dockPoint, getIsland, ISLANDS } from "./worldData";
 
 export const BASE_IFRAMES_MS = 700;
 export const CRIT_MULTIPLIER = 1.75;
@@ -166,7 +166,7 @@ export function salvageAfterDefeat(options: {
     repairFee,
     goldAfter: options.gold - repairFee,
     heartsRestored: options.maxHearts,
-    position: { ...island.position },
+    position: dockPoint(island),
   };
 }
 

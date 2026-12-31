@@ -11,7 +11,7 @@ import {
   salvageAfterDefeat,
   slashHitsTarget,
 } from "../src/core/combatMath";
-import { getBoss, getIsland } from "../src/core/worldData";
+import { dockPoint, getBoss, getIsland } from "../src/core/worldData";
 import { deriveStats, createStartingUpgrades } from "../src/core/upgrades";
 
 describe("combatMath", () => {
@@ -85,6 +85,6 @@ describe("combatMath", () => {
     expect(salvage.repairFee).toBeGreaterThan(0);
     expect(salvage.goldAfter).toBe(80 - salvage.repairFee);
     expect(salvage.heartsRestored).toBe(stats.maxHearts);
-    expect(salvage.position).toEqual(getIsland("cinder-shoals").position);
+    expect(salvage.position).toEqual(dockPoint(getIsland("cinder-shoals")));
   });
 });

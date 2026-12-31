@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { SEA_MAX_SPEED } from "../../src/input/stickMath";
+import { dockPoint, getIsland } from "../../src/core/worldData";
 import {
   TOUCH,
   auditScreen,
@@ -159,8 +160,9 @@ test.describe("open sea navigation and combat", () => {
     await nextFrame(page);
     await nextFrame(page);
     const sailed = await debug(page);
-    // Lantern Quay, the only claimed dock on a new voyage, is at (1180, 4920).
-    expect(Math.hypot(sailed.ship.x - 1180, sailed.ship.y - 4920)).toBeLessThan(2);
+    // Lantern Quay is the only claimed dock on a new voyage; the ship comes back at its pier.
+    const pier = dockPoint(getIsland("lantern-quay"));
+    expect(Math.hypot(sailed.ship.x - pier.x, sailed.ship.y - pier.y)).toBeLessThan(2);
     expect(sailed.invulnerable).toBe(true);
     expect(errors).toEqual([]);
   });

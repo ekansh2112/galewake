@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { getBoss, getIsland } from "../core/worldData";
+import { dockPoint, getBoss, getIsland } from "../core/worldData";
 import type { BossId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
@@ -666,7 +666,7 @@ export class BossScene extends Phaser.Scene {
         runtime.overlay = "none";
         const island = getIsland(this.islandId);
         runtime.requireSession().undockToSea(
-          { x: island.position.x, y: island.position.y + island.dockingRadius + 30 },
+          { x: dockPoint(island).x, y: dockPoint(island).y + 70 },
           1.4,
         );
         this.scene.start("sea");

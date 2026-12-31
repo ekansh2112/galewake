@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GameSession } from "../src/core/gameSession";
 import { MemoryAdapter, SaveStore } from "../src/core/saveStore";
 import { cardinalFromBearing, readSeaObjective } from "../src/core/seaObjective";
-import { getIsland } from "../src/core/worldData";
+import { dockPoint, getIsland } from "../src/core/worldData";
 
 describe("sea objective", () => {
   it("maps bearings onto eight calm cardinal labels", () => {
@@ -21,7 +21,7 @@ describe("sea objective", () => {
     expect(opening.banner).toMatch(/OBJECTIVE: Sail .+ to Lantern Quay/);
     expect(opening.dockReady).toBe(false);
 
-    const docked = readSeaObjective(start, getIsland("lantern-quay").position);
+    const docked = readSeaObjective(start, dockPoint(getIsland("lantern-quay")));
     expect(docked.dockReady).toBe(true);
     expect(docked.banner).toMatch(/Lantern Quay ahead — tap DOCK to land/);
 

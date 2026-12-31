@@ -29,6 +29,7 @@ const SHADOW_DROP = 6;
 export function loadPartyAssets(scene: Phaser.Scene): void {
   scene.load.atlas(PARTY_ATLAS, "assets/ui/party-ui.png", "assets/ui/party-ui.json");
   scene.load.atlas("world", "assets/world/world.png", "assets/world/world.json");
+  scene.load.atlas("sea", "assets/sea/sea.png", "assets/sea/sea.json");
 }
 
 export function partyText(

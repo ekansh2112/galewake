@@ -126,7 +126,7 @@ export class TitleScene extends Phaser.Scene {
     this.add.image(1120, 300, "px_volcano_island").setScale(2.4).setDepth(10);
     this.add.image(1050, 330, "px_palm_tree").setScale(1.8).setDepth(11);
     this.add.image(1182, 326, "px_palm_tree").setScale(1.8).setDepth(11);
-    this.sloop = this.add.image(1010, 560, "px_player_sloop").setScale(2.4).setDepth(16);
+    this.sloop = this.add.image(1010, 560, "sea", "ship_player").setScale(3).setDepth(16);
 
     // Sandbar the captain stands on.
     const islet = this.add.graphics().setDepth(12);

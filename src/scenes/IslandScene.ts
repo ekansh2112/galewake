@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { getBoss, getIsland } from "../core/worldData";
+import { dockPoint, getBoss, getIsland } from "../core/worldData";
 import type { IslandId, SaveState } from "../core/types";
 import {
   type IslandLayout,
@@ -1540,7 +1540,7 @@ export class IslandScene extends Phaser.Scene {
   private setSail(): void {
     const session = runtime.requireSession();
     const island = getIsland(this.islandId);
-    session.undockToSea({ x: island.position.x, y: island.position.y + island.dockingRadius + 30 }, 1.4);
+    session.undockToSea({ x: dockPoint(island).x, y: dockPoint(island).y + 70 }, 1.4);
     void session.autosave();
     this.scene.start("sea");
   }

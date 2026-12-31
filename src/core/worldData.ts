@@ -667,10 +667,16 @@ export function islandAt(x: number, y: number): IslandDef | undefined {
   });
 }
 
+/** Where a ship ties up: just off the tip of the island's south pier. */
+export function dockPoint(island: IslandDef): { x: number; y: number } {
+  return { x: island.position.x, y: island.position.y + Math.round(island.radius * 0.62) };
+}
+
 export function dockableIslandAt(x: number, y: number): IslandDef | undefined {
   return ISLANDS.find((island) => {
-    const dx = island.position.x - x;
-    const dy = island.position.y - y;
+    const dock = dockPoint(island);
+    const dx = dock.x - x;
+    const dy = dock.y - y;
     return dx * dx + dy * dy <= island.dockingRadius * island.dockingRadius;
   });
 }

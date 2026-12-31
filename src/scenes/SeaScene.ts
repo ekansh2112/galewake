@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { BASE_IFRAMES_MS } from "../core/combatMath";
-import { ISLANDS, allRumors, distance, dockableIslandAt, getIsland } from "../core/worldData";
+import { ISLANDS, allRumors, distance, dockPoint, dockableIslandAt, getIsland } from "../core/worldData";
 import type { EchoArtId, IslandId } from "../core/types";
 import { ECHO_ARTS } from "../core/echoArts";
 import { GameControls } from "../input/controls";
@@ -83,6 +83,9 @@ interface Pickup {
 }
 
 const HULL_IFRAMES_PER_LEVEL_MS = 150;
+/** The sea atlas is drawn at 3x, like the island world. */
+const SEA = "sea";
+const SEA_ART_SCALE = 3;
 
 export class SeaScene extends Phaser.Scene {
   private controls!: GameControls;
@@ -113,6 +116,10 @@ export class SeaScene extends Phaser.Scene {
   private fogShipY = Number.NaN;
   private fogRevealCount = -1;
   private wake: Phaser.GameObjects.Image[] = [];
+  private oceanBase!: Phaser.GameObjects.TileSprite;
+  /** Each island's dry land as an ellipse; ships are kept out of it. */
+  private landShapes: { x: number; y: number; rx: number; ry: number }[] = [];
+  private oceanGlint!: Phaser.GameObjects.TileSprite;
   private dockTarget: IslandId | null = null;
   private saveTimer = 0;
   private patrolSyncMs = 0;
@@ -142,7 +149,7 @@ export class SeaScene extends Phaser.Scene {
 
     const snap = session.snapshot;
     this.heading = snap.player.heading;
-    this.ship = this.add.image(snap.player.position.x, snap.player.position.y, "px_player_sloop").setScale(2.2).setDepth(30);
+    this.ship = this.add.image(snap.player.position.x, snap.player.position.y, SEA, "ship_player").setScale(SEA_ART_SCALE).setDepth(30);
     this.cameras.main.startFollow(this.ship, true, 0.12, 0.12);
 
     this.controls = new GameControls(this);
@@ -193,6 +200,8 @@ export class SeaScene extends Phaser.Scene {
       this.updateShots(dt);
       this.updatePickups();
     }
+    this.scrollOcean(time);
+    this.bobPickups(time);
     this.updateFog(time);
     this.updateDockPrompt();
     this.renderHud(delta);
@@ -208,41 +217,78 @@ export class SeaScene extends Phaser.Scene {
   }
 
   private drawOcean(): void {
-    const g = this.add.graphics().setDepth(0);
-    g.fillStyle(0x105875, 1);
-    g.fillRect(0, 0, 6400, 6400);
-    g.fillStyle(0x167191, 1);
-    g.fillRect(400, 400, 5600, 5600);
-    g.fillStyle(0x1d89ab, 0.55);
-    for (let i = 0; i < 180; i += 1) {
-      g.fillRect((i * 137) % 6200, (i * 89) % 6200, 18, 3);
+    // Two screen-sized tiled layers follow the camera, so the ocean costs two quads a frame.
+    const cam = this.cameras.main;
+    this.oceanBase = this.add
+      .tileSprite(0, 0, cam.width + 64, cam.height + 64, SEA, "ocean")
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setDepth(0)
+      .setTileScale(SEA_ART_SCALE);
+    this.oceanGlint = this.add
+      .tileSprite(0, 0, cam.width + 64, cam.height + 64, SEA, "ocean_glint")
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setDepth(1)
+      .setTileScale(SEA_ART_SCALE)
+      .setAlpha(0.55);
+    // Deeper water past the edge of the charted sea.
+    const edge = this.add.graphics().setDepth(2);
+    edge.fillStyle(0x0b3550, 0.55);
+    edge.fillRect(0, 0, 6400, 400);
+    edge.fillRect(0, 6000, 6400, 400);
+    edge.fillRect(0, 400, 400, 5600);
+    edge.fillRect(6000, 400, 400, 5600);
+    // Rocks and reefs dotted about the open water, clear of the islands.
+    for (let i = 0; i < 70; i += 1) {
+      const x = 500 + ((i * 2654435761) % 5400);
+      const y = 500 + ((i * 40503 * 7919) % 5400);
+      if (ISLANDS.some((island) => Math.hypot(island.position.x - x, island.position.y - y) < island.radius + 260)) continue;
+      this.add.image(x, y, SEA, `sea_rock${i % 3}`).setScale(SEA_ART_SCALE).setDepth(5);
     }
   }
 
+  /** Push a point that ended up on an island's land back out to its shore. */
+  private keepOffLand(x: number, y: number): { x: number; y: number; beached: boolean } {
+    for (const land of this.landShapes) {
+      const dx = x - land.x;
+      const dy = y - land.y;
+      const v = (dx / land.rx) ** 2 + (dy / land.ry) ** 2;
+      if (v >= 1) continue;
+      if (v < 1e-6) return { x: land.x, y: land.y + land.ry, beached: true };
+      const k = 1 / Math.sqrt(v);
+      return { x: land.x + dx * k, y: land.y + dy * k, beached: true };
+    }
+    return { x, y, beached: false };
+  }
+
+  private scrollOcean(time: number): void {
+    const cam = this.cameras.main;
+    this.oceanBase.setPosition(-32, -32);
+    this.oceanBase.setTilePosition((cam.scrollX - 32) / SEA_ART_SCALE + time / 900, (cam.scrollY - 32) / SEA_ART_SCALE);
+    this.oceanGlint.setPosition(-32, -32);
+    this.oceanGlint.setTilePosition((cam.scrollX - 32) / SEA_ART_SCALE - time / 520, (cam.scrollY - 32) / SEA_ART_SCALE + time / 1400);
+    this.oceanGlint.setAlpha(0.4 + Math.sin(time / 900) * 0.15);
+  }
+
   private drawIslands(): void {
+    this.landShapes = [];
     for (const island of ISLANDS) {
-      const water = this.add.graphics().setDepth(4);
-      water.fillStyle(0x52d6d0, 0.28);
-      water.fillEllipse(island.position.x, island.position.y, island.radius * 2.2, island.radius * 1.4);
-      if (island.biome === "cinder-volcanic") {
-        this.add.image(island.position.x, island.position.y - 20, "px_volcano_island").setScale(2.4).setDepth(8);
-      } else {
-        const land = this.add.graphics().setDepth(6);
-        const sand = island.biome === "iron-citadel" ? 0x6b7280 : island.biome === "mire-mangrove" ? 0x3d5a40 : 0xe8c982;
-        const grass = island.biome === "glass-reef" ? 0x7ad7e0 : 0x4ea352;
-        land.fillStyle(sand, 1);
-        land.fillEllipse(island.position.x, island.position.y, island.radius * 1.5, island.radius);
-        land.fillStyle(grass, 1);
-        land.fillEllipse(island.position.x, island.position.y - 8, island.radius, island.radius * 0.62);
-      }
-      this.add.image(island.position.x - 40, island.position.y - 10, "px_palm_tree").setScale(2).setDepth(9);
-      this.add.image(island.position.x + 36, island.position.y + 8, "px_lighthouse_small").setScale(1.4).setDepth(9);
+      const art = this.add.image(island.position.x, island.position.y, SEA, `island_${island.id}`).setScale(SEA_ART_SCALE).setDepth(6);
+      this.landShapes.push({
+        x: island.position.x,
+        y: island.position.y - art.displayHeight * 0.03,
+        rx: art.displayWidth * 0.3,
+        ry: art.displayHeight * 0.3,
+      });
       this.add
-        .text(island.position.x, island.position.y + island.radius * 0.7, island.name.toUpperCase(), {
+        .text(island.position.x, island.position.y - art.displayHeight * 0.36, island.name.toUpperCase(), {
           fontFamily: PX_FONT,
           fontSize: FONT.body,
           fontStyle: "bold",
-          color: "#f8fafc",
+          color: "#fff6e0",
+          stroke: "#1b1035",
+          strokeThickness: 6,
         })
         .setOrigin(0.5)
         .setDepth(10);
@@ -256,15 +302,15 @@ export class SeaScene extends Phaser.Scene {
       if (rumor.source !== "bottle" || collected.includes(rumor.id)) continue;
       const island = getIsland(rumor.islandId);
       const sprite = this.add
-        .image(island.position.x + 160, island.position.y + 140, "px_rumor_bottle")
-        .setScale(2.2)
+        .image(island.position.x + 160, island.position.y + 140, SEA, "bottle_float0")
+        .setScale(SEA_ART_SCALE)
         .setDepth(18);
       this.pickups.push({ sprite, kind: "bottle", rumorId: rumor.id });
     }
     for (const island of ISLANDS) {
       const crate = this.add
-        .image(island.position.x - 180, island.position.y + 120, "px_crate")
-        .setScale(2.4)
+        .image(island.position.x - 180, island.position.y + 120, SEA, "crate_float0")
+        .setScale(SEA_ART_SCALE)
         .setDepth(18);
       this.pickups.push({ sprite: crate, kind: "crate", gold: 18 + island.tier * 8 });
     }
@@ -284,8 +330,10 @@ export class SeaScene extends Phaser.Scene {
 
   private addPatrol(x: number, y: number, hunter = false): void {
     const bounty = hunter || Math.random() < runtime.requireSession().heatState().bountyHunterChance;
-    const sprite = this.add.image(x, y, "px_armada_ironclad").setScale(bounty ? 2.3 : 2).setDepth(22);
-    if (bounty) sprite.setTint(0xff8899);
+    const sprite = this.add
+      .image(x, y, SEA, bounty ? "ship_hunter" : "ship_marine")
+      .setScale(bounty ? SEA_ART_SCALE + 0.3 : SEA_ART_SCALE)
+      .setDepth(22);
     const cone = this.add.graphics().setDepth(16);
     this.patrols.push({
       sprite,
@@ -369,17 +417,29 @@ export class SeaScene extends Phaser.Scene {
     this.cannonCd = Math.max(0, this.cannonCd - dt);
     this.stealthMs = Math.max(0, this.stealthMs - dt);
     this.cinderMs = Math.max(0, this.cinderMs - dt);
-    const x = Phaser.Math.Clamp(this.ship.x + this.vx * (dt / 1000), 40, 6360);
-    const y = Phaser.Math.Clamp(this.ship.y + this.vy * (dt / 1000), 40, 6360);
+    const pos = this.keepOffLand(
+      Phaser.Math.Clamp(this.ship.x + this.vx * (dt / 1000), 40, 6360),
+      Phaser.Math.Clamp(this.ship.y + this.vy * (dt / 1000), 40, 6360),
+    );
+    if (pos.beached) {
+      this.vx *= 0.6;
+      this.vy *= 0.6;
+    }
+    const { x, y } = pos;
     this.ship.setPosition(x, y);
     this.ship.setRotation(this.heading + Math.PI / 2);
     session.moveShip({ x, y }, this.heading, dt);
     if (Math.hypot(this.vx, this.vy) > 0.4 && this.wake.length < 18) {
-      const puff = this.add.image(x, y, "px_wave_crest").setScale(2).setDepth(12).setAlpha(0.7);
+      // Foam from the stern, alternating sides so the wake fans out.
+      const side = this.wake.length % 2 ? 1 : -1;
+      const sx = x - Math.cos(this.heading) * 42 - Math.sin(this.heading) * side * 10;
+      const sy = y - Math.sin(this.heading) * 42 + Math.cos(this.heading) * side * 10;
+      const puff = this.add.image(sx, sy, SEA, `foam${this.wake.length % 3}`).setScale(SEA_ART_SCALE).setDepth(12).setAlpha(0.8);
       this.wake.push(puff);
     }
     for (const puff of this.wake) {
       puff.alpha -= WAKE_FADE_PER_SEC * (dt / 1000);
+      puff.scale += 0.6 * (dt / 1000);
     }
     this.wake = this.wake.filter((puff) => {
       if (puff.alpha <= 0) {
@@ -573,6 +633,9 @@ export class SeaScene extends Phaser.Scene {
         this.provoke(patrol);
       }
 
+      const kept = this.keepOffLand(patrol.x, patrol.y);
+      patrol.x = kept.x;
+      patrol.y = kept.y;
       patrol.sprite.setPosition(patrol.x, patrol.y).setRotation(patrol.heading + Math.PI / 2);
       patrol.cone.clear();
       const coneColor = patrol.state === "chase" ? 0xf24452 : patrol.state === "search" ? 0xf59e0b : 0xf2d179;
@@ -647,6 +710,16 @@ export class SeaScene extends Phaser.Scene {
       pickup.sprite.destroy();
       return false;
     });
+  }
+
+  private bobPickups(time: number): void {
+    for (let i = 0; i < this.pickups.length; i += 1) {
+      const pickup = this.pickups[i]!;
+      const frame = Math.floor(time / 600 + i) % 2;
+      if (pickup.kind === "bottle") pickup.sprite.setFrame(`bottle_float${frame}`);
+      else if (pickup.kind === "crate") pickup.sprite.setFrame(`crate_float${frame}`);
+      pickup.sprite.setRotation(Math.sin(time / 800 + i) * 0.08);
+    }
   }
 
   private createSeaMist(): void {
@@ -1017,7 +1090,8 @@ export class SeaScene extends Phaser.Scene {
     runtime.debugActions = {
       teleportNear: (islandId) => {
         const island = getIsland(islandId);
-        this.ship.setPosition(island.position.x, island.position.y + island.dockingRadius - 10);
+        const dock = dockPoint(island);
+        this.ship.setPosition(dock.x, dock.y + 20);
         this.vx = 0;
         this.vy = 0;
       },

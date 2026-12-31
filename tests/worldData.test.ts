@@ -6,6 +6,7 @@ import {
   allChoices,
   allRumors,
   allTargets,
+  dockPoint,
   dockableIslandAt,
   getBoss,
   getBossForIsland,
@@ -72,7 +73,7 @@ describe("worldData", () => {
     expect(allChoices()).toHaveLength(6);
     const quay = getIsland("lantern-quay");
     expect(islandAt(quay.position.x, quay.position.y)?.id).toBe("lantern-quay");
-    expect(dockableIslandAt(quay.position.x, quay.position.y)?.id).toBe("lantern-quay");
+    expect(dockableIslandAt(dockPoint(quay).x, dockPoint(quay).y)?.id).toBe("lantern-quay");
     expect(dockableIslandAt(10, 10)).toBeUndefined();
   });
 });
