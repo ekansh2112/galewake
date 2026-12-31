@@ -313,12 +313,12 @@ line = (
 print(line)
 with open(log_path, "a", encoding="utf8") as fh:
     fh.write(line + "\n")
-# SEA_MAX_SPEED is 360. Movement must use all the game time it gets...
-if game_speed < 360 * 0.9:
+# SEA_MAX_SPEED is 280. Movement must use all the game time it gets...
+if game_speed < 280 * 0.9:
     raise SystemExit("ship speed per game second is too slow")
 # ...and get real time when frames sit well under the 100 ms cap (frames near it are
 # trimmed on purpose; the emulator runs at about 10 fps, so this rarely applies there).
-if frame_ms < 60 and dist / real < 360 * 0.85:
+if frame_ms < 60 and dist / real < 280 * 0.85:
     raise SystemExit("ship runs in slow motion")
 PY
 
@@ -351,7 +351,7 @@ if echo != [None, None] or "ECHO: LOCKED" not in texts or "TEMPEST BLADE" in tex
 PY
 adb exec-out screencap -p > "$OUT_DIR/speed-check-locked-echo.png"
 
-cdp_eval 'window.__galewake?.placeAt(260, 468)' >/dev/null
+cdp_eval '(() => { const p = window.__GALEWAKE_DEBUG__?.points?.spawn; if (p) window.__galewake?.placeAt(p.x + 40, p.y); return "ok"; })()' >/dev/null
 sleep 0.25
 # The quay is only about 2.8 s of walking wide, and each CDP read takes about a second,
 # so host-timed reads let the captain reach the east edge mid-measurement. Arm a timer
@@ -389,14 +389,15 @@ line = (
 print(line)
 with open(sys.argv[4], "a", encoding="utf8") as fh:
     fh.write(line + "\n")
-# FOOT_WALK_SPEED is 470, by the same two rules as the ship.
-if frame_ms < 60 and dist / real < 470 * 0.85:
+# FOOT_WALK_SPEED is 300, by the same two rules as the ship. Walking eases in
+# over about 0.2 s, so allow a little more slack on the game-time rule.
+if frame_ms < 60 and dist / real < 300 * 0.8:
     raise SystemExit("captain walks in slow motion")
-if game_speed < 470 * 0.9:
+if game_speed < 300 * 0.85:
     raise SystemExit("captain walk speed is still too slow")
 PY
 
-cdp_eval 'window.__galewake?.placeAt(1184, 200)' >/dev/null
+cdp_eval '(() => { const d = window.__GALEWAKE_DEBUG__?.points?.bossDoor; window.__galewake?.grantSigils(); if (d) window.__galewake?.placeAt(d.x, d.y + 50); return "ok"; })()' >/dev/null
 sleep 0.3
 adb shell input tap "$INTERACT_X" "$INTERACT_Y"
 sleep 1.0

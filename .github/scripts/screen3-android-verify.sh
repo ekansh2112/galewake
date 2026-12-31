@@ -577,7 +577,8 @@ stand_at_boss_gate() {
   cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
   cdp_eval 'window.__galewake?.grantInvulnerability(45000)' >/dev/null || true
   cdp_eval 'window.__galewake?.setHeat(0)' >/dev/null || true
-  cdp_eval 'window.__galewake?.placeAt(1184, 200)' >/dev/null || true
+  # The boss door sits behind the Wake Sigil gate; open it, then stand at the door.
+  cdp_eval '(() => { const d = window.__GALEWAKE_DEBUG__?.points?.bossDoor; window.__galewake?.grantSigils(); if (d) window.__galewake?.placeAt(d.x, d.y + 50); return "ok"; })()' >/dev/null || true
   sleep 0.45
 }
 
@@ -608,7 +609,7 @@ if [ "$cdp_ready" -eq 1 ]; then
   stand_at_boss_gate
 fi
 
-# Walk to the Boss Gate at the top-right of Lantern Quay.
+# Stand at the boss door inside Lantern Quay's compound.
 bossed=0
 prompt_seen=0
 for attempt in $(seq 1 16); do

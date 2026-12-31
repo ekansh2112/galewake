@@ -131,6 +131,8 @@ export interface GalewakeInspection {
   invulnerable: boolean;
   nowMs: number;
   map?: { width: number; height: number };
+  /** Island only: where the emulator checks walk to, read from the layout. */
+  points?: { spawn: { x: number; y: number }; npc: { x: number; y: number }; bossDoor: { x: number; y: number } };
   sigils?: number;
   gateOpen?: boolean;
   heatPhase?: string;

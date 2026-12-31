@@ -379,13 +379,24 @@ def game_pixel(gx, gy):
     y = int(round(top + gy * ((bottom - top + 1) / 720.0)))
     return px[x, y]
 
-water_samples = [game_pixel(36, 250), game_pixel(42, 540), game_pixel(70, 250)]
-land = game_pixel(420, 520)
-print({"ship_water": water_samples, "land": land})
-if not all(sample[2] > sample[0] + 20 and sample[2] > 90 and sample[1] > 70 for sample in water_samples):
-    raise SystemExit(f"ship is not sitting in water: {water_samples}")
-if not (land[1] > land[0] + 15 and land[1] > land[2] + 10):
-    raise SystemExit(f"captain spawn area is not land: {land}")
+# The bigger islands put the pier and moored ship somewhere along the left edge, so
+# sample the whole harbour strip and the land beside it and go by the majority.
+def is_water(p):
+    return p[2] > p[0] + 20 and p[2] > 90 and p[1] > 70
+
+def is_land(p):
+    # Grass, sand, road or rooftops: anything but harbour blue or the dark fog.
+    return not is_water(p) and sum(p) > 120
+
+water_samples = [game_pixel(30, y) for y in range(80, 680, 40)]
+land_samples = [game_pixel(x, y) for x in (460, 620, 780) for y in (160, 360, 560)]
+water_n = sum(1 for p in water_samples if is_water(p))
+land_n = sum(1 for p in land_samples if is_land(p))
+print({"water": f"{water_n}/{len(water_samples)}", "land": f"{land_n}/{len(land_samples)}"})
+if water_n < len(water_samples) * 0.6:
+    raise SystemExit(f"harbour strip is not water: {water_samples}")
+if land_n < len(land_samples) * 0.8:
+    raise SystemExit(f"captain spawn area is not land: {land_samples}")
 PY
 
 read -r IDLE_CX IDLE_CY IDLE_CN <<<"$(captain_centroid "$OUT_DIR/screen2-android-island-idle.png")"
@@ -503,18 +514,19 @@ talked=0
 # Steer by the captain's world position (read from the game), not by screen pixels:
 # the camera follows the captain, so screen x says nothing about where the NPC is.
 for attempt in $(seq 1 30); do
-  POSE="$(cdp_eval 'JSON.stringify({x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? "", overlay: window.__galewake?.overlay ?? ""})' 2>/dev/null || echo '{}')"
+  POSE="$(cdp_eval 'JSON.stringify({x: window.__GALEWAKE_DEBUG__?.player?.x ?? null, y: window.__GALEWAKE_DEBUG__?.player?.y ?? null, npc: window.__GALEWAKE_DEBUG__?.points?.npc ?? null, target: window.__GALEWAKE_DEBUG__?.interactTarget ?? "", overlay: window.__galewake?.overlay ?? ""})' 2>/dev/null || echo '{}')"
   echo "npc seek ${attempt}: pose=${POSE}"
   read -r TARGET DX DY <<<"$(python3 - "$POSE" <<'PY'
 import json, math, sys
 pose = json.loads(sys.argv[1] or "{}")
 target = (pose.get("target") or "").replace(" ", "_") or "-"
-# Lantern Quay's Dockmother Sera stands at (560, 404); talk range is 70.
+# Walk to Lantern Quay's lead NPC, wherever the island layout puts her; talk range is 70.
 x, y = pose.get("x"), pose.get("y")
-if x is None or y is None:
+npc = pose.get("npc")
+if x is None or y is None or not npc:
     print(target, 0, 0)
     raise SystemExit(0)
-dx, dy = 560 - x, 404 - y
+dx, dy = npc["x"] - x, npc["y"] - 30 - y
 dist = math.hypot(dx, dy) or 1.0
 reach = 36 if dist > 200 else 20
 print(target, int(round(dx / dist * reach)), int(round(dy / dist * reach)))

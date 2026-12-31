@@ -46,40 +46,43 @@ async function measure(page: import("@playwright/test").Page, label: string, ms 
   console.log(`PERF ${label}: frame ${r.frameMs.toFixed(1)} ms, update ${r.updateMs.toFixed(1)} ms, render ${r.renderMs.toFixed(1)} ms, frames ${r.frames}, objects ${JSON.stringify(r.kinds)}`);
 }
 
-async function hide(page: import("@playwright/test").Page, what: string): Promise<void> {
-  await page.evaluate((w) => {
-    const game = (window as unknown as { __galewakeGame: G }).__galewakeGame;
-    const active = (window as unknown as { __galewake?: { scene?: string } }).__galewake?.scene ?? "island";
-    const scene = game.scene.getScene(active);
-    for (const c of scene.children.list as Array<{ type: string; texture?: { key: string }; setVisible: (v: boolean) => void }>) {
-      if (w === "tilemap" && (c.type.startsWith("Tilemap") || c.type === "TileSprite")) c.setVisible(false);
-      if (w === "graphics" && c.type === "Graphics") c.setVisible(false);
-      if (w === "images" && (c.type === "Image" || c.type === "Sprite")) c.setVisible(false);
-      if (w === "text" && c.type === "Text") c.setVisible(false);
-    }
-  }, what);
-}
-
 test("island frame-time probe", async ({ page }) => {
   test.setTimeout(240_000);
   await startVoyage(page);
   await measure(page, "sea all");
-  for (const what of ["tilemap", "graphics", "text", "images"]) {
-    await hide(page, what);
-    await measure(page, `sea no ${what} (cumulative)`);
-  }
   for (const id of ["lantern-quay", "iron-spire"]) {
     await page.evaluate(() => window.__galewake?.newVoyage());
     await page.waitForTimeout(500);
     await dockIsland(page, id);
     await measure(page, `${id} all`);
-    await hide(page, "tilemap");
-    await measure(page, `${id} no tilemap`);
-    await hide(page, "graphics");
-    await measure(page, `${id} no tilemap+graphics`);
-    await hide(page, "text");
-    await measure(page, `${id} no tilemap+graphics+text`);
-    await hide(page, "images");
-    await measure(page, `${id} nothing but HUD`);
+    await layers(page, "foam");
+    await measure(page, `${id} no foam layer`);
+    await layers(page, "baked");
+    await measure(page, `${id} ground baked into one screen texture`);
+    await layers(page, "none");
+    await measure(page, `${id} no ground at all`);
   }
 });
+
+async function layers(page: import("@playwright/test").Page, mode: string): Promise<void> {
+  await page.evaluate((m) => {
+    const game = (window as unknown as { __galewakeGame: G }).__galewakeGame;
+    const scene = game.scene.getScene("island");
+    const list = scene.children.list as Array<any>;
+    const tl = list.filter((c) => c.type.startsWith("Tilemap"));
+    const ground = tl.find((l) => l.layer?.name === "ground");
+    const foam = tl.find((l) => l.layer?.name === "foam");
+    if (m === "foam") foam?.setVisible(false);
+    if (m === "baked") {
+      const cam = scene.cameras.main;
+      const rt = scene.add.renderTexture(cam.scrollX, cam.scrollY, 1280, 720).setOrigin(0, 0).setDepth(1);
+      rt.setName("probe-rt");
+      rt.draw(ground, -cam.scrollX, -cam.scrollY);
+      rt.render?.();
+      ground?.setVisible(false);
+    }
+    if (m === "none") {
+      for (const c of list) if (c.name === "probe-rt") c.setVisible(false);
+    }
+  }, mode);
+}
