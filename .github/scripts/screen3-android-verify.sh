@@ -535,6 +535,11 @@ if [ "$HIT" -ne 1 ]; then
   exit 1
 fi
 
+# The hit is proven. The provoked marine strikes about every 0.75 s, and on a slow
+# emulator the steps below take several seconds, so keep the captain standing for them.
+if [ "$cdp_ready" -eq 1 ]; then
+  cdp_eval 'window.__galewake?.grantInvulnerability(8000)' >/dev/null || true
+fi
 IDLE_HEAT="$(heat_flag_pixels /tmp/screen3-island.png)"
 echo "idle heat flag pixels ${IDLE_HEAT}"
 if [ "$cdp_ready" -eq 1 ]; then
