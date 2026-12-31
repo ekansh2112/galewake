@@ -43,10 +43,23 @@ interface Patrol {
   y: number;
   heading: number;
   hp: number;
-  state: "patrol" | "chase";
+  state: "patrol" | "chase" | "search";
+  stateMs: number;
   fireCd: number;
   bounty: boolean;
+  /** Shot at by the captain: hunts even at Heat 0. */
+  provoked: boolean;
+  lastSeen: { x: number; y: number };
 }
+
+/** How far a patrol's lookout sees; a wanted ship is spotted from farther away. */
+function seaSightRange(heat: number): number {
+  return 220 + heat * 50;
+}
+const SEA_SIGHT_HALF_ANGLE = 0.7;
+const SEA_LOSE_MARGIN = 220;
+const SEA_SEARCH_MS = 4000;
+const PATROL_RESYNC_MS = 1500;
 
 interface Shot {
   sprite: Phaser.GameObjects.Image;
@@ -97,6 +110,7 @@ export class SeaScene extends Phaser.Scene {
   private wake: Phaser.GameObjects.Image[] = [];
   private dockTarget: IslandId | null = null;
   private saveTimer = 0;
+  private patrolSyncMs = 0;
   private queuedCannon = false;
   private queuedEcho = false;
   private queuedDash = false;
@@ -170,6 +184,7 @@ export class SeaScene extends Phaser.Scene {
     if (runtime.overlay !== "defeat") {
       this.integrate(dt);
       this.updatePatrols(dt);
+      this.syncPatrolCount(dt);
       this.updateShots(dt);
       this.updatePickups();
     }
@@ -250,28 +265,64 @@ export class SeaScene extends Phaser.Scene {
     }
   }
 
+  private wantedPatrols(): number {
+    return 3 + Math.round(runtime.requireSession().heatState().patrolDensity * 5);
+  }
+
   private spawnPatrols(): void {
-    const heat = runtime.requireSession().heatState();
-    const count = 3 + Math.round(heat.patrolDensity * 5);
+    const count = this.wantedPatrols();
     for (let i = 0; i < count; i += 1) {
       const island = ISLANDS[i % ISLANDS.length]!;
-      const bounty = Math.random() < heat.bountyHunterChance;
-      const x = island.position.x + 280 + (i % 3) * 70;
-      const y = island.position.y - 220 - (i % 2) * 80;
-      const sprite = this.add.image(x, y, "px_armada_ironclad").setScale(bounty ? 2.3 : 2).setDepth(22);
-      if (bounty) sprite.setTint(0xff8899);
-      const cone = this.add.graphics().setDepth(16);
-      this.patrols.push({
-        sprite,
-        cone,
-        x,
-        y,
-        heading: Math.PI,
-        hp: bounty ? 70 : 46,
-        state: "patrol",
-        fireCd: 800,
-        bounty,
-      });
+      this.addPatrol(island.position.x + 280 + (i % 3) * 70, island.position.y - 220 - (i % 2) * 80);
+    }
+  }
+
+  private addPatrol(x: number, y: number): void {
+    const bounty = Math.random() < runtime.requireSession().heatState().bountyHunterChance;
+    const sprite = this.add.image(x, y, "px_armada_ironclad").setScale(bounty ? 2.3 : 2).setDepth(22);
+    if (bounty) sprite.setTint(0xff8899);
+    const cone = this.add.graphics().setDepth(16);
+    this.patrols.push({
+      sprite,
+      cone,
+      x,
+      y,
+      heading: Math.PI,
+      hp: bounty ? 70 : 46,
+      state: "patrol",
+      stateMs: 0,
+      fireCd: 800,
+      bounty,
+      // Bounty hunters come looking for the captain.
+      provoked: bounty,
+      lastSeen: { x: this.ship?.x ?? x, y: this.ship?.y ?? y },
+    });
+  }
+
+  /**
+   * Heat changes the fleet while the captain sails: more ships sail in from out of
+   * sight when Heat rises, and idle ships out of sight leave when it falls.
+   */
+  private syncPatrolCount(dt: number): void {
+    this.patrolSyncMs -= dt;
+    if (this.patrolSyncMs > 0) return;
+    this.patrolSyncMs = PATROL_RESYNC_MS;
+    const want = this.wantedPatrols();
+    const cam = this.cameras.main.worldView;
+    const offscreen = (x: number, y: number) => !Phaser.Geom.Rectangle.Contains(cam, x, y);
+    if (this.patrols.length < want) {
+      const angle = Math.random() * Math.PI * 2;
+      const r = 760 + Math.random() * 160;
+      const x = Phaser.Math.Clamp(this.ship.x + Math.cos(angle) * r, 80, 6320);
+      const y = Phaser.Math.Clamp(this.ship.y + Math.sin(angle) * r, 80, 6320);
+      if (offscreen(x, y)) this.addPatrol(x, y);
+    } else if (this.patrols.length > want) {
+      const leaving = this.patrols.find((p) => p.state === "patrol" && !p.bounty && offscreen(p.x, p.y));
+      if (leaving) {
+        leaving.sprite.destroy();
+        leaving.cone.destroy();
+        this.patrols = this.patrols.filter((p) => p !== leaving);
+      }
     }
   }
 
@@ -394,15 +445,30 @@ export class SeaScene extends Phaser.Scene {
     for (const patrol of this.patrols) {
       if (distance({ x: patrol.x, y: patrol.y }, { x: this.ship.x, y: this.ship.y }) <= radius) {
         patrol.hp -= damage;
+        this.provoke(patrol);
       }
     }
+    this.sinkDeadPatrols();
+  }
+
+  /** A patrol that was fired on hunts the captain and reports the attack. */
+  private provoke(patrol: Patrol): void {
+    patrol.provoked = true;
+    patrol.state = "chase";
+    patrol.lastSeen = { x: this.ship.x, y: this.ship.y };
+    runtime.requireSession().reportCrime("assault", true);
+  }
+
+  /** Sinking an Armada ship is a major crime: Heat rises every time. */
+  private sinkDeadPatrols(): void {
+    const session = runtime.requireSession();
     this.patrols = this.patrols.filter((patrol) => {
       if (patrol.hp > 0) return true;
       patrol.sprite.destroy();
       patrol.cone.destroy();
-      runtime.requireSession().addGold(patrol.bounty ? 40 : 22);
-      runtime.requireSession().raiseHeat(1);
-      runtime.requireSession().chargeEquippedArts();
+      session.addGold(patrol.bounty ? 40 : 22);
+      session.reportCrime("major", true);
+      session.chargeEquippedArts();
       soundEngine.sfx("coin");
       return false;
     });
@@ -410,15 +476,41 @@ export class SeaScene extends Phaser.Scene {
 
   private updatePatrols(dt: number): void {
     const session = runtime.requireSession();
+    const heat = session.snapshot.heat;
+    const range = seaSightRange(heat);
+    let seen = false;
     for (const patrol of this.patrols) {
       const dist = distance({ x: patrol.x, y: patrol.y }, { x: this.ship.x, y: this.ship.y });
       const angleToPlayer = Math.atan2(this.ship.y - patrol.y, this.ship.x - patrol.x);
       const facing = Math.abs(Phaser.Math.Angle.Wrap(angleToPlayer - patrol.heading));
-      const sees = this.stealthMs <= 0 && dist < 260 && facing < 0.7;
-      if (sees) patrol.state = "chase";
-      if (patrol.state === "chase" && dist > 420) patrol.state = "patrol";
+      // An honest ship at Heat 0 is left alone unless it fired on this patrol.
+      const hunts = heat > 0 || patrol.provoked;
+      const visible = this.stealthMs <= 0;
+      const spots = hunts && visible && dist < range && facing < SEA_SIGHT_HALF_ANGLE;
+      const keeps = hunts && visible && dist < range + SEA_LOSE_MARGIN;
+      if (spots || (patrol.state === "chase" && keeps)) {
+        patrol.state = "chase";
+        patrol.lastSeen = { x: this.ship.x, y: this.ship.y };
+        seen = true;
+      } else if (patrol.state === "chase") {
+        // Lost sight: sail to where the ship was last seen, look around, then give up.
+        patrol.state = "search";
+        patrol.stateMs = SEA_SEARCH_MS;
+      } else if (patrol.state === "search") {
+        patrol.stateMs -= dt;
+        if (patrol.stateMs <= 0) patrol.state = "patrol";
+      }
 
-      if (patrol.state === "chase") {
+      if (patrol.state === "search") {
+        const toLast = Math.atan2(patrol.lastSeen.y - patrol.y, patrol.lastSeen.x - patrol.x);
+        if (distance(patrol, patrol.lastSeen) > 40) {
+          patrol.heading = toLast;
+          patrol.x += Math.cos(toLast) * SEA_PATROL_CRUISE_SPEED * 1.4 * (dt / 1000);
+          patrol.y += Math.sin(toLast) * SEA_PATROL_CRUISE_SPEED * 1.4 * (dt / 1000);
+        } else {
+          patrol.heading += SEA_PATROL_TURN_RATE * 2 * (dt / 1000);
+        }
+      } else if (patrol.state === "chase") {
         patrol.heading = angleToPlayer;
         patrol.x += Math.cos(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
         patrol.y += Math.sin(patrol.heading) * SEA_PATROL_CHASE_SPEED * (dt / 1000);
@@ -444,26 +536,22 @@ export class SeaScene extends Phaser.Scene {
 
       if (this.cinderMs > 0 && dist < 70) {
         patrol.hp -= 0.08 * dt;
+        this.provoke(patrol);
       }
 
       patrol.sprite.setPosition(patrol.x, patrol.y).setRotation(patrol.heading + Math.PI / 2);
       patrol.cone.clear();
-      patrol.cone.fillStyle(patrol.state === "chase" ? 0xf24452 : 0xf2d179, 0.16);
-      patrol.cone.slice(patrol.x, patrol.y, 220, patrol.heading - 0.55, patrol.heading + 0.55, false);
+      const coneColor = patrol.state === "chase" ? 0xf24452 : patrol.state === "search" ? 0xf59e0b : 0xf2d179;
+      patrol.cone.fillStyle(coneColor, 0.16);
+      patrol.cone.slice(patrol.x, patrol.y, range, patrol.heading - SEA_SIGHT_HALF_ANGLE, patrol.heading + SEA_SIGHT_HALF_ANGLE, false);
       patrol.cone.fillPath();
 
-      if (dist < 36 && this.dashMs <= 0 && session.damagePlayer(1)) {
+      if (patrol.state === "chase" && dist < 36 && this.dashMs <= 0 && session.damagePlayer(1)) {
         this.hullIFrames();
       }
     }
-    this.patrols = this.patrols.filter((patrol) => {
-      if (patrol.hp > 0) return true;
-      patrol.sprite.destroy();
-      patrol.cone.destroy();
-      session.addGold(22);
-      session.raiseHeat(1);
-      return false;
-    });
+    session.noteHeatSight(seen);
+    this.sinkDeadPatrols();
   }
 
   /** Each Hull level lengthens the safe window after a hit at sea. */
@@ -482,6 +570,7 @@ export class SeaScene extends Phaser.Scene {
         for (const patrol of this.patrols) {
           if (distance({ x: shot.sprite.x, y: shot.sprite.y }, { x: patrol.x, y: patrol.y }) < 28) {
             patrol.hp -= shot.damage;
+            this.provoke(patrol);
             soundEngine.sfx("hit");
             this.add.image(shot.sprite.x, shot.sprite.y, "px_splash").setScale(2).setDepth(29);
             shot.sprite.destroy();
@@ -837,6 +926,7 @@ export class SeaScene extends Phaser.Scene {
       hearts: snap.player.hearts,
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
+      heatPhase: session.heatPhase(),
       dashReady: this.dashCd <= 0,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
@@ -878,6 +968,9 @@ export class SeaScene extends Phaser.Scene {
     const island = getIsland(islandId);
     session.setMode("foot");
     session.setPlayerPose(island.position, 0);
+    if (session.snapshot.claimedIslandIds.includes(islandId) && session.layLow()) {
+      runtime.islandNotice = "LYING LOW · HEAT -1";
+    }
     runtime.pendingIsland = islandId;
     void session.autosave();
     this.scene.start("island");

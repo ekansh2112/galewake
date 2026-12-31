@@ -33,7 +33,11 @@ import {
 } from "./windglass";
 import {
   applyChoice,
+  HEAT_INCIDENT_MS,
+  type HeatPhase,
   decayHeatOverTime,
+  heatBribeCost,
+  heatPhase,
   evaluateEnding,
   heatModifiers,
 } from "./heatAndChoices";
@@ -77,6 +81,8 @@ export class GameSession {
   private nowMs = 0;
   private heatQuietMs = 0;
   private heatSeen = false;
+  private heatSeenLastTick = false;
+  private lastAssaultAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly store: SaveStore,
@@ -107,11 +113,54 @@ export class GameSession {
       this.state.heat = decayed.heat;
       this.emit("heat:changed", { heat: this.state.heat });
     }
+    this.heatSeenLastTick = this.heatSeen;
     this.heatSeen = false;
   }
 
   noteHeatSight(seen: boolean): void {
     if (seen) this.heatSeen = true;
+  }
+
+  /** Where the wanted level stands: in pursuit, searching, cooling, or locked at Heat 3. */
+  heatPhase(): HeatPhase {
+    return heatPhase(this.state.heat, this.heatQuietMs, this.heatSeenLastTick);
+  }
+
+  /**
+   * A crime the Armada saw. Unseen crimes cost nothing. An assault (hitting marines or
+   * ships) raises Heat once per fight; each major crime (sinking a ship, looting under
+   * a marine's nose) raises it again.
+   */
+  reportCrime(kind: "assault" | "major", witnessed: boolean): boolean {
+    if (!witnessed) return false;
+    this.heatSeen = true;
+    this.heatQuietMs = 0;
+    if (kind === "assault") {
+      const sameFight = this.nowMs - this.lastAssaultAt < HEAT_INCIDENT_MS;
+      this.lastAssaultAt = this.nowMs;
+      if (sameFight) return false;
+    }
+    const before = this.state.heat;
+    this.raiseHeat(1);
+    return this.state.heat !== before;
+  }
+
+  /** Pay a dock clerk to lose one level of Heat. */
+  payOffHeat(): boolean {
+    const cost = heatBribeCost(this.state.heat);
+    if (this.state.heat <= 0 || this.state.gold < cost) return false;
+    this.state.gold -= cost;
+    this.raiseHeat(-1);
+    this.heatQuietMs = 0;
+    return true;
+  }
+
+  /** Docking at a claimed island lets the captain lie low: one level of Heat falls away. */
+  layLow(): boolean {
+    if (this.state.heat <= 0) return false;
+    this.raiseHeat(-1);
+    this.heatQuietMs = 0;
+    return true;
   }
 
   addGold(amount: number): void {
@@ -268,6 +317,7 @@ export class GameSession {
   startNewVoyage(now = Date.now()): SaveState {
     this.fog = new FogOfWar();
     this.state = createNewSave(this.fog, now);
+    this.lastAssaultAt = Number.NEGATIVE_INFINITY;
     this.heatQuietMs = 0;
     this.heatSeen = false;
     this.revealAroundShip();

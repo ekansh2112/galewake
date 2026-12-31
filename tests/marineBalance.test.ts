@@ -28,7 +28,7 @@ describe("marine balance", () => {
     expect(marineShouldNotice(0, 40, false)).toBe(false);
     expect(marineShouldNotice(0, 40, true)).toBe(true);
     expect(marineShouldNotice(1, 40, false)).toBe(true);
-    expect(marineShouldNotice(2, 200, false)).toBe(false);
+    expect(marineShouldNotice(2, 300, false)).toBe(false);
   });
 
   it("lets a Heat 0 captain walk from either Lantern Quay NPC to the pier without a marine hit", () => {

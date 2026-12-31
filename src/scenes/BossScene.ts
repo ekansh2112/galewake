@@ -150,6 +150,8 @@ export class BossScene extends Phaser.Scene {
       return;
     }
     session.tick(dt);
+    // The Armada is watching a boss fight: Heat holds instead of cooling.
+    session.noteHeatSight(true);
     this.controls.hideTouch = runtime.overlay !== "none";
     this.controls.showSwap = socketsShowSwap();
     this.controls.showInteract = false;
@@ -585,6 +587,7 @@ export class BossScene extends Phaser.Scene {
       hearts: snap.player.hearts,
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
+      heatPhase: session.heatPhase(),
       dashReady: this.dashCd <= 0,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),

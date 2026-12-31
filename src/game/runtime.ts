@@ -152,6 +152,8 @@ class GameRuntime {
   claimed: ClaimedState | null = null;
   sceneKey = "boot";
   pendingIsland: IslandId | null = null;
+  /** One-off line shown over the captain when an island loads. */
+  islandNotice: string | null = null;
   pendingBoss: BossId | null = null;
   lastSalvageFee = 0;
   lastSalvageDock: IslandId = "lantern-quay";

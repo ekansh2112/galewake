@@ -19,7 +19,32 @@ export function marineChaseSpeedRatio(): number {
 }
 
 export function marineNoticeRange(heat: number): number {
-  return 118 + Math.max(0, heat) * 18;
+  return 160 + Math.max(0, heat) * 40;
+}
+
+/** Marines see in a cone ahead of them (about 105 degrees wide), plus a short ring all round. */
+export const MARINE_VIEW_HALF_ANGLE = 0.92;
+export const MARINE_CLOSE_NOTICE = 56;
+/** How far past notice range a chasing marine keeps sight of the captain. */
+export const MARINE_CHASE_MARGIN = 160;
+export const MARINE_SEARCH_MS = 1800;
+
+/**
+ * Can this marine see the captain? Walls and houses block sight (los false).
+ * angleOff is the angle between the marine's facing and the captain, in radians.
+ */
+export function marineSees(options: {
+  heat: number;
+  dist: number;
+  angleOff: number;
+  los: boolean;
+  chasing: boolean;
+}): boolean {
+  if (!options.los) return false;
+  const range = marineNoticeRange(options.heat);
+  if (options.chasing) return options.dist <= range + MARINE_CHASE_MARGIN;
+  if (options.dist < MARINE_CLOSE_NOTICE) return true;
+  return options.dist < range && Math.abs(options.angleOff) <= MARINE_VIEW_HALF_ANGLE;
 }
 
 /**
@@ -32,10 +57,11 @@ export function marineShouldNotice(heat: number, dist: number, provoked: boolean
   return dist < marineNoticeRange(heat);
 }
 
-export function marineKeepsChase(heat: number, dist: number, provoked: boolean): boolean {
-  if (heat >= 1) return true;
-  if (!provoked) return false;
-  return dist <= marineNoticeRange(heat) + 40;
+/** A chase lasts while the marine can still see the captain; lost sight means a search. */
+export function marineKeepsChase(heat: number, dist: number, provoked: boolean, los = true): boolean {
+  if (!los) return false;
+  if (heat <= 0 && !provoked) return false;
+  return dist <= marineNoticeRange(heat) + MARINE_CHASE_MARGIN;
 }
 
 export interface MarineSim {

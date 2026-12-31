@@ -39,7 +39,35 @@ const REPAIR_BY_HEAT: Record<HeatLevel, number> = {
   3: 42,
 };
 
-export const HEAT_DECAY_MS = 10000;
+/**
+ * Heat works like a wanted level: it only rises when the Armada sees a crime,
+ * and only falls once nobody has seen the captain for a while. After losing
+ * sight, marines search (the Heat flags blink) and then the area cools.
+ * Heat 3 never cools on its own: pay off a dock clerk or lie low at a claimed island.
+ */
+export const HEAT_SEARCH_MS: Record<HeatLevel, number> = { 0: 0, 1: 6000, 2: 9000, 3: 12000 };
+export const HEAT_COOL_MS: Record<HeatLevel, number> = {
+  0: 0,
+  1: 20000,
+  2: 30000,
+  3: Number.POSITIVE_INFINITY,
+};
+/** Hits within this window of the last one count as the same fight, so one brawl is +1 Heat, not +3. */
+export const HEAT_INCIDENT_MS = 10000;
+
+export type HeatPhase = "calm" | "pursuit" | "search" | "cooling" | "wanted";
+
+export function heatPhase(heat: HeatLevel, quietMs: number, seen: boolean): HeatPhase {
+  if (heat <= 0) return "calm";
+  if (seen) return "pursuit";
+  if (quietMs < HEAT_SEARCH_MS[heat]) return "search";
+  return heat >= 3 ? "wanted" : "cooling";
+}
+
+/** Gold a dock clerk takes to lose one level of Heat. */
+export function heatBribeCost(heat: HeatLevel): number {
+  return heat <= 0 ? 0 : 50 * heat;
+}
 
 export function clampHeat(value: number): HeatLevel {
   const clamped = Math.max(0, Math.min(MAX_HEAT, Math.round(value)));
@@ -64,10 +92,11 @@ export function decayHeatOverTime(
     return { heat, quietMs: 0 };
   }
   const nextQuiet = quietMs + Math.max(0, dtMs);
-  if (nextQuiet < HEAT_DECAY_MS) {
+  if (nextQuiet < HEAT_SEARCH_MS[heat] + HEAT_COOL_MS[heat]) {
     return { heat, quietMs: nextQuiet };
   }
-  return { heat: clampHeat(heat - 1), quietMs: nextQuiet - HEAT_DECAY_MS };
+  // One level at a time; the next level searches and cools from scratch.
+  return { heat: clampHeat(heat - 1), quietMs: 0 };
 }
 
 export function applyHeatDelta(heat: HeatLevel, delta: number): HeatLevel {

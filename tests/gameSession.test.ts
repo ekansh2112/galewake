@@ -72,6 +72,8 @@ describe("gameSession", () => {
     expect(session.snapshot.heat).toBe(2);
     session.noteHeatSight(false);
     session.tick(10000);
+    expect(session.snapshot.heat).toBe(2);
+    session.tick(29000);
     expect(session.snapshot.heat).toBe(1);
 
     session.grantInvulnerability(700);
@@ -127,5 +129,35 @@ describe("gameSession", () => {
     expect(session.damagePlayer(1)).toBe(false);
     session.tick(500);
     expect(session.damagePlayer(1)).toBe(true);
+  });
+  it("raises Heat only for crimes the Armada sees, once per fight", () => {
+    const session = createSession();
+    session.startNewVoyage(3800);
+    expect(session.reportCrime("assault", false)).toBe(false);
+    expect(session.snapshot.heat).toBe(0);
+    expect(session.reportCrime("assault", true)).toBe(true);
+    session.tick(2000);
+    expect(session.reportCrime("assault", true)).toBe(false);
+    expect(session.snapshot.heat).toBe(1);
+    expect(session.reportCrime("major", true)).toBe(true);
+    expect(session.snapshot.heat).toBe(2);
+    session.tick(11000);
+    expect(session.reportCrime("assault", true)).toBe(true);
+    expect(session.snapshot.heat).toBe(3);
+  });
+
+  it("lets the captain pay off or lie low to lose Heat 3", () => {
+    const session = createSession();
+    session.startNewVoyage(3900);
+    session.setHeat(3);
+    for (let i = 0; i < 120; i += 1) session.tick(1000);
+    expect(session.snapshot.heat).toBe(3);
+    session.addGold(500);
+    const gold = session.snapshot.gold;
+    expect(session.payOffHeat()).toBe(true);
+    expect(session.snapshot.heat).toBe(2);
+    expect(session.snapshot.gold).toBe(gold - 150);
+    expect(session.layLow()).toBe(true);
+    expect(session.snapshot.heat).toBe(1);
   });
 });

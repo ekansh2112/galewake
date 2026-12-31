@@ -1,3 +1,4 @@
+import type { HeatPhase } from "../core/heatAndChoices";
 import Phaser from "phaser";
 import type { EchoArtId, WindglassReading } from "../core/types";
 import type { JoystickVisual } from "../input/controls";
@@ -27,6 +28,8 @@ export interface LiveHudModel {
   hearts: number;
   maxHearts: number;
   heat: number;
+  /** Searching or cooling: the lit Heat flags blink, like lost-sight wanted stars. */
+  heatPhase?: HeatPhase;
   dashReady: boolean;
   echoCooldown: number;
   joystick: JoystickVisual;
@@ -215,7 +218,9 @@ export class LiveHud {
     for (let i = 0; i < 3; i += 1) {
       const px0 = hx + 72 + i * 30;
       const py0 = hy + 12;
-      const lit = i < model.heat;
+      const blinking = model.heatPhase === "search" || model.heatPhase === "cooling";
+      const dim = blinking && Math.floor(this.scene.time.now / (model.heatPhase === "search" ? 260 : 520)) % 2 === 1;
+      const lit = i < model.heat && !dim;
       g.fillStyle(lit ? 0xe8c468 : 0x4b586b, 1);
       g.fillRect(px0, py0, 3, 30);
       g.fillStyle(lit ? 0xd9303e : 0x263142, 1);

@@ -3,7 +3,10 @@ import {
   adjustedPrice,
   applyChoice,
   applyHeatDelta,
+  HEAT_SEARCH_MS,
   decayHeatOverTime,
+  heatBribeCost,
+  heatPhase,
   evaluateEnding,
   heatModifiers,
   islandMarineCount,
@@ -53,8 +56,19 @@ describe("heatAndChoices", () => {
     const waiting = decayHeatOverTime(2, 4000, 2000, false);
     expect(waiting).toEqual({ heat: 2, quietMs: 6000 });
 
-    const decayed = decayHeatOverTime(2, 9000, 1500, false);
-    expect(decayed.heat).toBe(1);
+    // Heat 2 searches for 9 s, then cools for 30 s before it drops a level.
+    expect(decayHeatOverTime(2, 37000, 1500, false).heat).toBe(2);
+    expect(decayHeatOverTime(2, 38000, 1500, false)).toEqual({ heat: 1, quietMs: 0 });
+  });
+
+  it("never cools Heat 3 on its own and blinks while the Armada searches", () => {
+    expect(decayHeatOverTime(3, 10 * 60_000, 1000, false).heat).toBe(3);
+    expect(heatPhase(0, 0, false)).toBe("calm");
+    expect(heatPhase(2, 0, true)).toBe("pursuit");
+    expect(heatPhase(2, HEAT_SEARCH_MS[2] - 1, false)).toBe("search");
+    expect(heatPhase(2, HEAT_SEARCH_MS[2] + 1, false)).toBe("cooling");
+    expect(heatPhase(3, HEAT_SEARCH_MS[3] + 1, false)).toBe("wanted");
+    expect(heatBribeCost(2)).toBeGreaterThan(heatBribeCost(1));
   });
 
   it("applies town aid, smuggling, and broker choices", () => {

@@ -118,8 +118,9 @@ export class IslandScene extends Phaser.Scene {
     this.walkStep = 0;
     this.swingMs = 0;
     this.lastDamage = 0;
-    this.lootPopup = null;
-    this.lootPopupMs = 0;
+    this.lootPopup = runtime.islandNotice;
+    this.lootPopupMs = runtime.islandNotice ? 2400 : 0;
+    runtime.islandNotice = null;
     this.defeated = false;
     const session = runtime.requireSession();
     session.setMode("foot");
@@ -865,6 +866,7 @@ export class IslandScene extends Phaser.Scene {
       hearts: snap.player.hearts,
       maxHearts: snap.player.maxHearts,
       heat: snap.heat,
+      heatPhase: session.heatPhase(),
       dashReady: this.dashCd <= 0,
       echoCooldown: def && artId ? echoCooldownRatio(artId, snap.echo.cooldownRemainingMs[artId] ?? 0, def.cooldownMs) : 0,
       joystick: this.controls.visual(),
