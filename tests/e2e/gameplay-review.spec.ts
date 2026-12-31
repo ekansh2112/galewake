@@ -56,19 +56,18 @@ test.describe("gameplay pass", () => {
     await placeAt(page, layout.strongbox.x, layout.strongbox.y + 50);
     expect((await debug(page)).interactTarget).toBe("LOCKED STRONGBOX");
     await page.evaluate(() => window.__galewake?.setHeat(0));
-    // Step in right behind the lieutenant, out of his view, and lift the key.
+    // Step in right behind the lieutenant, out of his view, and lift the key in the same
+    // tick, so a slow runner can't let him turn round in between.
     let lifted = false;
-    for (let attempt = 0; attempt < 30 && !lifted; attempt++) {
-      lifted = await page.evaluate(() => {
+    for (let attempt = 0; attempt < 40 && !lifted; attempt++) {
+      await page.evaluate(() => {
         const lt = window.__GALEWAKE_DEBUG__?.island?.lieutenant as { x: number; y: number; facing: number } | null;
-        if (!lt) return false;
+        if (!lt) return;
         window.__galewake?.placeAt(lt.x - Math.cos(lt.facing) * 48, lt.y - Math.sin(lt.facing) * 48);
-        return true;
+        window.__galewake?.trialAction("interact");
       });
-      await page.waitForTimeout(120);
-      if ((await debug(page)).interactTarget === "PICKPOCKET KEY") {
-        await page.evaluate(() => window.__galewake?.trialAction("interact"));
-      } else lifted = false;
+      await page.waitForTimeout(150);
+      lifted = (await debug(page)).island?.keyTaken === true;
     }
     expect(lifted).toBe(true);
     expect((await debug(page)).island?.keyTaken).toBe(true);
