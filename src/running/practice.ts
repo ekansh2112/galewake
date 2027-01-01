@@ -4,7 +4,15 @@ import { inLane } from "./core/sea.ts";
 import { carefulSignal } from "./core/voyage.ts";
 import type { Game } from "./game.ts";
 
-const of = (id: string) => (): DOMRect | null => document.getElementById(id)?.getBoundingClientRect() ?? null;
+/** A button or panel, brought into view if its panel has scrolled it away. */
+const of = (id: string) => (): DOMRect | null => {
+  const e = document.getElementById(id);
+  if (!e) return null;
+  const box = e.getBoundingClientRect();
+  if (box.bottom <= innerHeight && box.top >= 0) return box;
+  e.scrollIntoView({ block: "nearest" });
+  return e.getBoundingClientRect();
+};
 
 export async function practice(game: Game, done: () => void, skip: (() => void) | null): Promise<void> {
   const { chart, pointer } = game;

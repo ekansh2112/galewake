@@ -50,6 +50,7 @@ export class Pointer {
     this.ring.hidden = !found;
     if (!found) {
       this.veil.style.clipPath = "none";
+      Object.assign(box, { left: "", right: "", width: "" });
       box.top = `${Math.max(8, (H - this.bubble.offsetHeight) / 2)}px`;
       return;
     }
@@ -62,7 +63,15 @@ export class Pointer {
     this.veil.style.clipPath = `polygon(evenodd, 0 0, ${W}px 0, ${W}px ${H}px, 0 ${H}px, 0 0, ${a}px ${b}px, ${c}px ${b}px, ${c}px ${d}px, ${a}px ${d}px, ${a}px ${b}px)`;
     Object.assign(this.ring.style, { left: `${a}px`, top: `${b}px`, width: `${c - a}px`, height: `${d - b}px` });
     this.ring.style.pointerEvents = this.step.act ? "none" : "auto";
+    // On a wide screen the words go beside the thing
+    const wide = W < 860 ? 280 : 320;
+    const side = W >= 700 ? (c + wide + 20 < W ? c + 12 : a - wide - 20 > 0 ? a - wide - 12 : null) : null;
+    Object.assign(box, side === null ? { left: "", right: "", width: "" } : { left: `${side}px`, right: "auto", width: `${wide}px` });
     const tall = this.bubble.offsetHeight + 14;
+    if (side !== null) {
+      box.top = `${Math.min(Math.max(8, (b + d - tall) / 2), Math.max(8, H - tall))}px`;
+      return;
+    }
     // Below it if there's room, else above, else over the far end of it
     box.top = `${d + tall < H ? d + 12 : b - tall > 0 ? b - tall : Math.max(8, H - tall - 8)}px`;
   }
