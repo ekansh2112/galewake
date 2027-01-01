@@ -187,7 +187,7 @@ export class Game {
     this.sheet(
       `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
       <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out. When you’re spotted, give the order.</p>
-      ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, night ${saved.night + 1}</button>` : `<button class="go" id="play">Take the job</button>`}
+      ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job</button>`}
       <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b></button><button class="alt" id="endless"><b>Endless nights</b></button><button class="alt" id="jump"><b>Jump ahead</b></button></div>`,
       {
         play: () => this.ease(),
@@ -195,7 +195,9 @@ export class Game {
           sound.start();
           this.run = "story";
           this.c = saved!;
-          this.ashore();
+          // Closed on the last morning of a sea: the bank is still waiting.
+          if (seaDone(this.c)) this.payBank();
+          else this.ashore();
         },
         daily: () => this.daily(),
         endless: () => this.endless(),
@@ -613,14 +615,13 @@ export class Game {
       );
       return true;
     }
-    const me = shipAt(v);
     const next = v.route[Math.min(v.leg + 45, v.route.length - 1)]!;
     // Somewhere beside the line that can be reached without hitting anything
     const beside = [130, -130, 90, -90, 60, -60].map((dy) => ({ x: next.x + 40, y: clamp(next.y + (v.south ? dy : -dy), 90, 1410) }));
     const spot = beside.find((p) => !forecast(v, detour(v, p, 4), false, false).rocks) ?? { x: next.x, y: next.y };
     const route = detour(v, spot, 4);
     this.sheet(
-      `<p>On the emergency channel</p><h2>“We’re taking on water. Anyone. Please.”</h2><p>A small boat, ${Math.round(dist(me, spot) / 10)} cables off your line. Nobody else has answered.</p>
+      `<p>On the emergency channel</p><h2>“We’re taking on water. Anyone. Please.”</h2><p>A small boat, a little way off your line. Nobody else has answered.</p>
       <button class="alt" id="help"><b>Go to them</b>${late(route)}, and off your line.</button><button class="alt" id="pass"><b>Sail on</b>You were never here.</button>`,
       {
         help: () => {

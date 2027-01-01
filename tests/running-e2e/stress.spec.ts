@@ -17,7 +17,10 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
       let stuck = 0;
       let last = "";
       while (performance.now() < until) {
-        const open = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.offsetParent && !["quit", "back", "hint"].includes(b.id));
+        const all = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.offsetParent);
+        // Leaving the run would end the test early, so only when there is nothing else to press.
+        const stay = all.filter((b) => !["quit", "back", "hint"].includes(b.id));
+        const open = stay.length ? stay : all;
         if (random() < 0.5 || game.mode !== "sea") open[Math.floor(random() * open.length)]?.click();
         if (game.mode === "chart" && random() < 0.3) {
           const dot = game.chart.dots()[Math.floor(random() * 4)];

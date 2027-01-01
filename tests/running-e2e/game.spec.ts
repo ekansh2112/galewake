@@ -245,6 +245,18 @@ test("losing the ship lets you try the sea again, as it began", async ({ page })
   expect(await page.evaluate(() => [window.__running.c.sea, window.__running.c.night, window.__running.c.money])).toEqual(["ring", 0, 110_000]);
 });
 
+test("closing the game on the last morning of a sea still leads to the bank", async ({ page }) => {
+  await page.evaluate(() => window.__running.startAt("strait", 7));
+  await page.evaluate(() => (window.__running.c.money = 400_000));
+  await playNight(page, 1);
+  await page.reload();
+  await expect(page.locator("#cont")).toHaveText("Continue, The Strait, the bank");
+  await page.locator("#cont").click();
+  await expect(page.locator(".card h2")).toHaveText("Out of the Strait");
+  await page.reload();
+  await expect(page.locator("#cont")).toHaveText("Continue, The Shallows, night 1");
+});
+
 test("fast forward runs the night quicker, and stops when there is trouble", async ({ page }) => {
   await page.evaluate(() => {
     window.__running.startAt("strait", 0);
