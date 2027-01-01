@@ -1,0 +1,63 @@
+name: Running Dark iPhone build
+
+# Proves the iPhone app builds and runs. Installing it on a phone or sending it to Apple also needs an
+# Apple Developer account, whose keys are not set up yet.
+on:
+  push:
+    paths:
+      - "running-app/**"
+      - "src/running/**"
+      - "running-dark.html"
+      - ".github/workflows/running-dark-ios.yml"
+  workflow_dispatch:
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run app:running
+      - run: xcodebuild -version
+      - name: Build for the simulator
+        working-directory: running-app/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Run it on an iPhone simulator
+        run: |
+          set -euo pipefail
+          phone=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          found = [d for group in json.load(sys.stdin)['devices'].values() for d in group if d['name'].startswith('iPhone')]
+          print(found[-1]['udid'])")
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl launch "$phone" tech.projectbase.runningdark
+          sleep 25
+          mkdir -p smoke
+          xcrun simctl io "$phone" screenshot smoke/iphone.png
+          sips -Z 700 -s format jpeg smoke/iphone.png --out smoke/small.jpg >/dev/null
+          base64 -i smoke/small.jpg | fold -w 4000 | sed "s/^/PICTURE /"
+          # Stopping it only works if it is still running
+          xcrun simctl terminate "$phone" tech.projectbase.runningdark
+      - name: Build for a real iPhone, unsigned
+        working-directory: running-app/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/phone" CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir -p Payload && cp -R "$RUNNER_TEMP/phone/Build/Products/Release-iphoneos/App.app" Payload/
+          zip -qry "$GITHUB_WORKSPACE/running-dark-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: running-dark-iphone-unsigned
+          path: running-dark-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: running-dark-iphone-picture
+          path: smoke/
+          if-no-files-found: warn

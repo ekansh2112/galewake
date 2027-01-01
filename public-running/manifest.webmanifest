@@ -1,0 +1,21 @@
+{
+  "name": "Running Dark",
+  "short_name": "Running Dark",
+  "description": "Plan a tanker's route past satellites and patrols, then watch the plan hold.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#05221f",
+  "theme_color": "#05221f",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

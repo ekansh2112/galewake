@@ -10,7 +10,7 @@
     "atlas": "node scripts/build-ui-atlas.mjs",
     "dev:running": "vite -c vite.running.config.ts --port 5174",
     "build:running": "tsc --noEmit && vite build -c vite.running.config.ts",
-    "app:running": "npm run build:running && rm -rf running-app/www && cp -r dist-running running-app/www && mv running-app/www/running-dark.html running-app/www/index.html && cd running-app && npx cap sync android",
+    "app:running": "npm run build:running && rm -rf running-app/www && cp -r dist-running running-app/www && mv running-app/www/running-dark.html running-app/www/index.html && cd running-app && npx cap sync",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -34,6 +34,7 @@
     "@capacitor/android": "^8.7.2",
     "@capacitor/cli": "^8.7.2",
     "@capacitor/core": "^8.7.2",
+    "@capacitor/ios": "^8.7.2",
     "phaser": "^4.3.0"
   }
 }

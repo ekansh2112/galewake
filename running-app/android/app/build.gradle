@@ -16,8 +16,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // The store key comes from the build server's secrets. Without it, the release is signed with the
+    // test key: fine to install by hand, not accepted by Google Play.
+    def storeKey = System.getenv("RUNNING_DARK_KEYSTORE")
+    signingConfigs {
+        store {
+            if (storeKey) {
+                storeFile file(storeKey)
+                storePassword System.getenv("RUNNING_DARK_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("RUNNING_DARK_KEY_ALIAS")
+                keyPassword System.getenv("RUNNING_DARK_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig storeKey ? signingConfigs.store : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

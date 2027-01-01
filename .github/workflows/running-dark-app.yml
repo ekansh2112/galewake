@@ -1,5 +1,8 @@
 name: Running Dark test APK
 
+# For a build Google Play accepts, add two repository secrets: RUNNING_DARK_KEYSTORE_BASE64 (the upload
+# key file, base64) and RUNNING_DARK_KEYSTORE_PASSWORD. The key alias must be "upload".
+
 on:
   push:
     paths:
@@ -51,8 +54,29 @@ jobs:
           key: running-dark-test-key
       - name: Build the APK
         working-directory: running-app/android
-        run: ./gradlew assembleDebug --no-daemon
-      - run: cp running-app/android/app/build/outputs/apk/debug/app-debug.apk running-dark-test.apk
+        run: ./gradlew assembleRelease --no-daemon
+      - run: cp running-app/android/app/build/outputs/apk/release/app-release.apk running-dark-test.apk
+      - name: Build the bundle for Google Play
+        working-directory: running-app/android
+        env:
+          KEY: ${{ secrets.RUNNING_DARK_KEYSTORE_BASE64 }}
+          RUNNING_DARK_KEYSTORE_PASSWORD: ${{ secrets.RUNNING_DARK_KEYSTORE_PASSWORD }}
+          RUNNING_DARK_KEY_ALIAS: upload
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "$KEY" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            export RUNNING_DARK_KEYSTORE="$RUNNER_TEMP/upload.jks"
+            echo "Signed with the store key."
+          else
+            echo "::notice::No store key yet, so this bundle is only a trial: Google Play won't accept it."
+          fi
+          ./gradlew bundleRelease --no-daemon
+          rm -f "$RUNNER_TEMP/upload.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: running-dark-play-bundle
+          path: running-app/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: running-dark-test-apk

@@ -14,5 +14,9 @@
     "SystemBars": {
       "style": "DARK"
     }
+  },
+  "ios": {
+    "backgroundColor": "#05221f",
+    "contentInset": "never"
   }
 }

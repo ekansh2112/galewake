@@ -16,6 +16,10 @@ const SCALES: Record<SeaId, { root: number; notes: readonly number[] }> = {
 const BEAT = 0.62;
 let score: { sea: SeaId; place: Place } | null = null;
 let out: GainNode | null = null;
+/** Everything goes through here: loud enough for a phone speaker, and held back before it distorts. */
+let master: GainNode | null = null;
+const LOUD = 2.6;
+const MUSIC = 0.95;
 let nextBeat = 0;
 let beat = 0;
 let melody = 3;
@@ -32,7 +36,7 @@ export const sound = {
   /** Writes the next half second of music. */
   play(): void {
     if (!ctx || !out || !score || ctx.state !== "running") return;
-    out.gain.setTargetAtTime(this.on && !document.hidden ? 0.5 : 0, ctx.currentTime, 0.1);
+    out.gain.setTargetAtTime(this.on && !document.hidden ? MUSIC : 0, ctx.currentTime, 0.1);
     if (nextBeat < ctx.currentTime) nextBeat = ctx.currentTime + 0.05;
     while (nextBeat < ctx.currentTime + 0.5) {
       const { root, notes } = SCALES[score.sea];
@@ -41,7 +45,11 @@ export const sound = {
       const warm = score.place === "port";
       if (bar === 0) {
         const low = [0, 0, 2, 3][Math.floor(beat / 16) % 4]!;
-        for (const step of [low, (low + 2) % 7, (low + 4) % 7]) this.note(pitch(step), nextBeat, BEAT * 17, warm ? 0.07 : 0.05, "triangle", 2.5);
+        for (const step of [low, (low + 2) % 7, (low + 4) % 7]) {
+          this.note(pitch(step), nextBeat, BEAT * 17, warm ? 0.06 : 0.045, "triangle", 2.5);
+          // Phone speakers can't play the deep notes, so the same chord sounds again higher up
+          this.note(pitch(step, 4), nextBeat, BEAT * 17, warm ? 0.035 : 0.028, "triangle", 3);
+        }
         this.note(pitch(low) / 2, nextBeat, BEAT * 17, 0.1, "sine", 2);
       }
       const chance = warm ? 0.5 : score.place === "chart" ? 0.3 : 0.22;
@@ -51,6 +59,7 @@ export const sound = {
       }
       if (this.tension > 0) {
         this.note(root / 2, nextBeat, 0.22, 0.05 + this.tension * 0.13, "triangle", 0.01);
+        this.note(root * 3, nextBeat, 0.16, 0.02 + this.tension * 0.05, "triangle", 0.01);
         if (this.tension === 1) for (const half of [0.25, 0.5, 0.75]) this.note(root * (half === 0.5 ? 1.5 : 1), nextBeat + BEAT * half, 0.12, 0.09, "sawtooth", 0.01);
       }
       beat += 1;
@@ -74,19 +83,27 @@ export const sound = {
     try {
       if (!ctx) {
         ctx = new AudioContext();
+        master = ctx.createGain();
+        master.gain.value = LOUD;
+        const limit = ctx.createDynamicsCompressor();
+        limit.threshold.value = -12;
+        limit.ratio.value = 8;
+        limit.attack.value = 0.004;
+        limit.release.value = 0.2;
+        master.connect(limit).connect(ctx.destination);
         out = ctx.createGain();
-        out.gain.value = 0.5;
+        out.gain.value = MUSIC;
         const soft = ctx.createBiquadFilter();
         soft.type = "lowpass";
-        soft.frequency.value = 1500;
+        soft.frequency.value = 2600;
         // A long echo makes a few notes feel like a wide, empty sea.
         const echo = ctx.createDelay(2);
         const back = ctx.createGain();
         echo.delayTime.value = BEAT * 1.5;
         back.gain.value = 0.42;
-        out.connect(soft).connect(ctx.destination);
+        out.connect(soft).connect(master);
         soft.connect(echo).connect(back).connect(echo);
-        back.connect(ctx.destination);
+        back.connect(master);
         setInterval(() => this.play(), 200);
       }
       void ctx.resume();
@@ -105,7 +122,7 @@ export const sound = {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(volume, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-    o.connect(g).connect(ctx.destination);
+    o.connect(g).connect(master!);
     o.start(t);
     o.stop(t + seconds + 0.02);
   },
@@ -121,7 +138,7 @@ export const sound = {
     filter.type = "lowpass";
     filter.frequency.value = cutoff;
     g.gain.value = volume;
-    source.connect(filter).connect(g).connect(ctx.destination);
+    source.connect(filter).connect(g).connect(master!);
     source.start();
   },
   chord(notes: readonly number[], volume = 0.06): void {
