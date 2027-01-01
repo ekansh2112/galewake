@@ -18,7 +18,8 @@ const draw = (w, h, kind, title = "") =>
     const c = document.createElement("canvas");
     c.width = w;
     c.height = h;
-    const g = c.getContext("2d");
+    // Apple refuses pictures that could be see-through
+    const g = c.getContext("2d", { alpha: kind === "front" || kind === "round" });
     const s = Math.min(w, h);
     if (kind === "round") {
       g.beginPath();
