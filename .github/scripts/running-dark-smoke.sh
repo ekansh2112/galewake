@@ -69,6 +69,11 @@ tap "Start the job"; shot 3-cargo
 tap "Crude oil"; shot 4-chart
 for _ in 1 2 3 4; do tap "Hint" || break; sleep 4; done; shot 5-hint
 tap "Sail"; sleep 6; shot 6-at-sea
+# Back must not lose the night: the same game is there, paused, on return
+before=$(adb shell pidof "$app"); adb shell input keyevent 4; sleep 3
+adb shell am start -n "$app/.MainActivity" >/dev/null; sleep 3
+[ "$before" = "$(adb shell pidof "$app")" ] || { echo "Back closed the game"; exit 1; }
+tap "Keep going"; shot 6a-back-again
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 sleep 4; shot 7-sideways
@@ -80,7 +85,9 @@ if grep -qE "CRASH|NOT RESPONDING|aborted" smoke/monkey.txt; then grep -E -A12 "
 echo "Why the app has stopped before, if it has:"; adb shell dumpsys activity exit-info "$app" | grep -E "reason=|description=" | head || true
 adb shell dumpsys gfxinfo "$app" > smoke/frames.txt || true
 adb logcat -d > smoke/logcat.txt
-if grep -E "FATAL EXCEPTION|ANR in $app|Uncaught (Type|Reference|Syntax)Error" smoke/logcat.txt; then exit 1; fi
+if grep -E "Process: $app|ANR in $app|Uncaught (Type|Reference|Syntax)Error" smoke/logcat.txt; then exit 1; fi
+# Nothing may tie the app to another app's life
+if grep -aE "Killing .*$app.*depends on provider" smoke/logcat.txt; then exit 1; fi
 
 if ! adb shell pidof "$app"; then
   echo "The app is no longer running. The end of the phone's log:"
