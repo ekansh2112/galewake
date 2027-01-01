@@ -110,7 +110,7 @@ export function startVoyage(s: Setup): Voyage {
     fleets: [1010, 1560, 1840].slice(0, s.fleets).map((x, i) => ({ x, y: (south ? [1010, 1180, 980] : [500, 330, 300])[i]! })),
     ticks: 0, route: [], leg: 0, stopsDone: 0, loaded: 0, signal: true, ghost: null, ghostWait: 0, heat: 0, shield: 0, photos: 0, passes: 0, passMet: true, radarPing: 0, exitX: null,
     patrols,
-    traders: lanes.map(([x, dir, name]) => ({ x, y: laneY(x) + dir * 42, dir, name, speed: 34 + (x % 9), told: false })),
+    traders: lanes.map(([x, dir, name]) => ({ x, y: laneY(x) + dir * 62, dir, name, speed: 34 + (x % 9), told: false })),
   };
 }
 
@@ -324,7 +324,7 @@ export function tick(v: Voyage): SeaEvent[] {
     s.x += s.speed * s.dir * TICK;
     if (s.x > 2280) s.x = 330;
     if (s.x < 320) s.x = 2270;
-    s.y = laneY(s.x) + s.dir * 42;
+    s.y = laneY(s.x) + s.dir * 62;
     if (dark && !v.ghost && !s.told && dist(s, me) < 120) {
       s.told = true;
       v.heat = Math.min(100, v.heat + 18);

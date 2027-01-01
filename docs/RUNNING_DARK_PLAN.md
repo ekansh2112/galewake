@@ -1,6 +1,6 @@
 # Running Dark: game plan
 
-Status: the owner approved starting step 1 on 1 January 2027. Step 1 (the chase) is built in `prototypes/running-dark.html` (open it in a browser) and is waiting for the owner's verdict. Step 2 has not started.
+Status (1 January 2027): step 1 (the chase) approved by the owner. **Step 2 (the first sea) has started.** Done: the rules and eight nights (`src/running/core`, tests in `tests/running`). Waiting for the owner's approval: the sea screen in its final look (`npm run dev:running`, http://localhost:5174/running-dark.html). Not started: chart, orders, boarding and port screens, story text for eight nights, music and sound, engine faults and distress calls.
 
 ## The game in one sentence
 
@@ -105,6 +105,11 @@ About 120 news lines, 32 entries in Renn's log, 30 short port scenes and 5 endin
 Real countries, leaders or wars. Sword fights, shooting, online play, full 3D, ads that interrupt a run.
 
 ## How it's built
+
+- `src/running/core`: all rules, no graphics. `tick()` in `voyage.ts` is the only thing that moves time, for the live night and for every forecast, so the chart can't be wrong about patrols it knows.
+- `src/running/view`: the sea (Phaser) and the instruments over it (HTML). The sea is drawn at a half to a third of the screen's resolution and scaled up, which is the style and also keeps cheap phones fast.
+- `scripts/running-art.mjs` (`npm run art:running`) draws every picture: voxel ships lit by the moon in 48 directions, islands, harbours, clouds and water.
+- Checks: `npx vitest run tests/running` and `npm run test:e2e:running`.
 
 - In this repository, on the same engine (TypeScript, Phaser, Capacitor). Galewake stays as it is on its own branch.
 - **Kept from Galewake:** stacked 2.5D ships, sea rendering, day and night, sound engine, saves, touch handling, HUD parts, tests, Android build, web demo. Roughly a third of the code.
