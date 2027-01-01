@@ -51,3 +51,8 @@ h1,h2,button,.n{font-family:"Chakra Petch",system-ui,sans-serif}
 .chipsrow{display:flex;flex-wrap:wrap;gap:6px}.chipsrow button{background:#05221f;border-radius:10px;padding:5px 12px;font-size:15px;text-align:left}.chipsrow small{display:block;font:400 13px Barlow,sans-serif;opacity:.8}
 /* Tablets: cards big enough to read at arm's length */
 @media(min-width:800px) and (min-height:900px){.card{zoom:1.35}}
+/* A mistake that stays on screen until it's fixed */
+#warn{position:absolute;left:12px;right:12px;top:104px;margin:auto;width:fit-content;max-width:min(460px,calc(100% - 24px));background:#c8321f;color:#fff;border:3px solid #fff;border-radius:12px;padding:10px 16px;font:700 18px "Chakra Petch",sans-serif;text-align:center;pointer-events:none;z-index:4}
+#sig.alarm{animation:alarm .6s steps(2) infinite}
+@keyframes alarm{50%{background:#fff;color:#c8321f}}
+.guide{text-align:left;font-size:17px}.guide ol{margin:0;padding-left:0;list-style:none;display:grid;gap:10px}.guide li b{display:block;font:700 18px "Chakra Petch",sans-serif}

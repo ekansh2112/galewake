@@ -19,6 +19,8 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const money = (v: number): string => `$${Math.round(v).toLocaleString("en-US")}`;
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const SAVE = "running-dark.run";
+/** Set once the first-run guide has been read. */
+const SEEN = "running-dark.seen";
 /** How things stood when this sea began, to try it again after losing. */
 const SEA = "running-dark.sea";
 /** What outlives a run: endings seen, and the best of the other two modes. */
@@ -133,6 +135,16 @@ export class Game {
     this.fast = on;
     $("fast").setAttribute("aria-pressed", String(on));
   }
+  /** While the signal is on outside the lane, say so until it's off. */
+  private warning(): void {
+    const { v } = this.trip;
+    const me = shipAt(v);
+    const closed = v.signal && !v.ghost && me.stop === undefined && !inLane(v.sea, me);
+    const el = $("warn");
+    el.hidden = !closed;
+    if (closed) el.textContent = "SIGNAL ON IN CLOSED WATER. Turn it off now.";
+    $("sig").classList.toggle("alarm", closed);
+  }
   private showSound(): void {
     $("mute").innerHTML = sound.on ? ICON.on : ICON.off;
     $("mute").setAttribute("aria-label", sound.on ? "Turn sound off" : "Turn sound on");
@@ -187,10 +199,11 @@ export class Game {
     this.sheet(
       `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
       <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out. When you’re spotted, give the order.</p>
-      ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job</button>`}
-      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b></button><button class="alt" id="endless"><b>Endless nights</b></button></div>`,
+      ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job<small style="display:block;font:400 14px Barlow,sans-serif">The story: four seas, 32 nights, saved after each night</small></button>`}
+      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b><small>Start over from the first sea</small></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b><small>One chart a day, the same for everyone. One try.</small></button><button class="alt" id="endless"><b>Endless nights</b><small>Random seas, until your cargo is seized</small></button><button class="alt" id="howto"><b>How to play</b><small>The four rules, in order</small></button></div>`,
       {
         play: () => this.ease(),
+        howto: () => this.guide(() => this.title(), "Back"),
         cont: () => {
           sound.start();
           this.run = "story";
@@ -214,6 +227,19 @@ export class Game {
   private save(): void {
     if (this.run === "story") store.set(SAVE, this.c);
   }
+  /** The rules in four steps, shown on the first run and from the title. */
+  private guide(next: () => void, label: string): void {
+    this.portLook();
+    this.sheet(
+      `<div class="guide"><h2>How to play</h2><ol>
+        <li><b>1. Draw your route</b>Drag the white dots on the chart. The line is where your ship goes.</li>
+        <li><b>2. Check the plan</b>Red labels are trouble: a satellite or a patrol sees you. Press Hint for help, or Play to watch the time.</li>
+        <li><b>3. Signal</b>Keep it on inside the shipping lane, between the dashed lines. Turn it off in the closed water outside it, which is marked in red. Port radar near the harbours needs it on.</li>
+        <li><b>4. If you’re spotted</b>The ship slows and you pick an order. Each choice shows what happens before you pick it.</li>
+      </ol></div><button class="go" id="gotit">${label}</button>`,
+      { gotit: () => { store.set(SEEN, true); next(); } },
+    );
+  }
   private ease(): void {
     this.portLook();
     const pick = (ease: Ease) => (): void => {
@@ -222,7 +248,8 @@ export class Game {
       this.c = newCampaign(ease);
       store.set(SAVE, null);
       store.set(SEA, this.c);
-      this.cargo();
+      if (store.get<boolean>(SEEN)) this.cargo();
+      else this.guide(() => this.cargo(), "Start the job");
     };
     this.sheet(
       `<h2>How rough should it be?</h2><p>Four seas, eight nights each. Your progress is saved after every night.</p>
@@ -246,6 +273,7 @@ export class Game {
     return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, rescue: null, told: new Set(), slow: null };
   }
   private portLook(): void {
+    $("warn").hidden = true;
     this.mode = "port";
     this.look("port");
     this.say("");
@@ -377,6 +405,7 @@ export class Game {
 
   // ---------- Chart ----------
   plan(cargo: CargoId): void {
+    $("warn").hidden = true;
     const { c } = this;
     this.paused = false;
     const v = prepare(c, cargo);
@@ -461,6 +490,7 @@ export class Game {
     this.view.draw({ v: trip.v, part: this.mode === "sea" ? clamp(this.bank / TICK, 0, 1) : 1, seconds, scene: this.mode === "title" ? "title" : "sail", order: pick, slow: trip.slow !== null });
     if (this.mode === "sea") {
       this.showButtons();
+      this.warning();
       sound.tension = trip.v.patrols.some((p) => p.mode === "chase") ? 1 : trip.v.signal ? 0 : 0.5;
     }
   }

@@ -10,6 +10,10 @@ test.beforeEach(async ({ page }) => {
   errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  // Most tests have played before; the first-run guide is tested on its own with ?fresh.
+  await page.addInitScript(() => {
+    if (!location.search.includes("fresh")) localStorage.setItem("running-dark.seen", "1");
+  });
   await page.goto("/running-dark.html");
   await page.waitForSelector("html[data-ready]");
 });
@@ -337,4 +341,36 @@ test("endless nights move to another sea, and end when the cargo is seized", asy
   await page.locator("#next").click();
   await expect(page.locator("h1")).toHaveText("1 night");
   await expect(page.locator(".card")).toContainText("Your longest run so far");
+});
+
+test("the first run shows how to play, and it is not shown again", async ({ page }) => {
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("/running-dark.html?fresh");
+  await page.waitForSelector("html[data-ready]");
+  await page.locator("#play").click();
+  await page.locator("#fair").click();
+  await expect(page.locator(".guide")).toContainText("Draw your route");
+  await page.locator("#gotit").click();
+  await expect(page.locator(".card")).toContainText("What will you carry?");
+  await page.reload();
+  await page.locator("#play").click();
+  await page.locator("#fair").click();
+  await expect(page.locator(".card")).toContainText("What will you carry?");
+});
+
+test("signal on in closed water shows a warning until it is off", async ({ page }) => {
+  await toChart(page);
+  await page.locator("#sail").click();
+  await page.evaluate(() => {
+    const g = window.__running;
+    const v = g.trip.v;
+    v.signal = true;
+    v.route = [{ x: 1200, y: 200, a: 0, done: 0 }, { x: 1210, y: 200, a: 0, done: 0 }];
+    v.leg = 0;
+    g.frame(0.1);
+  });
+  await expect(page.locator("#warn")).toBeVisible();
+  await expect(page.locator("#warn")).toContainText("SIGNAL ON IN CLOSED WATER");
+  await page.locator("#sig").click();
+  await expect(page.locator("#warn")).toBeHidden();
 });

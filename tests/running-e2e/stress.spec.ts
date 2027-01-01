@@ -21,7 +21,11 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
         // Leaving the run would end the test early, so only when there is nothing else to press.
         const stay = all.filter((b) => !["quit", "back", "hint"].includes(b.id));
         const open = stay.length ? stay : all;
-        if (random() < 0.5 || game.mode !== "sea") open[Math.floor(random() * open.length)]?.click();
+        // A sheet on top (a boarding, the pause menu) must be answered, or the run would wait on it forever.
+        const sheet = document.getElementById("sheet")!;
+        const answers = [...sheet.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.id !== "quit" && b.id !== "back");
+        if (!sheet.hidden && answers.length && random() < 0.8) answers[Math.floor(random() * answers.length)]!.click();
+        else if (random() < 0.5 || game.mode !== "sea") open[Math.floor(random() * open.length)]?.click();
         if (game.mode === "chart" && random() < 0.3) {
           const dot = game.chart.dots()[Math.floor(random() * 4)];
           if (dot) {
