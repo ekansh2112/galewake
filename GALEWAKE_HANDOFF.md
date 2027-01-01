@@ -4,6 +4,10 @@ Owner: Ekansh Gupta (GitHub `ekansh2112`). Updated 31 Dec 2026, after the party 
 
 This file stands on its own. It is written for a new agent (Claude Code or any other) or a person picking the project up with no access to earlier chats. Read section 3 (the owner's rules) in full before the first job.
 
+## 0. New direction (1 January 2027)
+
+The owner has dropped the Galewake pirate concept and chosen a new game, **Running Dark**, which reuses this engine. Three ideas were prototyped as single web pages (`prototypes/`): Running Dark (chosen), Golden Hour (a bank fraud detective game, second choice) and Last Ballot (dropped). The plan is `docs/RUNNING_DARK_PLAN.md` and is waiting for the owner's approval; its step 1 comes first. Everything below describes Galewake, which stays as it is.
+
 ## 1. Start here
 
 **The latest work is not on `main`.** Start from the branch `claude/peaceful-goodall-jtal0c`:

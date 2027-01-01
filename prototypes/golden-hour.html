@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Golden Hour prototype</title>
+<meta name="claude:search" content="A playable detective game prototype set on a bank fraud desk. Each check of a phone, past payments or a call costs minutes while stolen money waits to move. The player links accounts with evidence, gives a reason for each freeze, and sees how the case worked afterwards. Two written cases. Pink money ribbons on pale ice blue.">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;touch-action:manipulation}
+button:disabled{opacity:.38;cursor:default}
+canvas{display:block;touch-action:none}
+#app{position:relative;height:100%;user-select:none;-webkit-user-select:none}
+.sheet{position:absolute;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;z-index:20}
+.sheet[hidden],[hidden]{display:none!important}
+#mute svg,#pause svg{display:block}
+
+body{color-scheme:light;background:#dff1f7;color:#06222e;font:16px/1.45 Inter,system-ui,sans-serif}
+h1,h2,h3,.num,button{font-family:"Space Grotesk",system-ui,sans-serif}
+#app{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
+#top{display:flex;align-items:center;gap:8px 18px;padding:8px 14px;background:#06222e;color:#dff1f7}
+#top button{background:#123b4b;border-radius:10px;padding:0 12px;min-height:40px;font-weight:500}
+#meter{flex:1 1 170px}#meter .bar{height:12px;border-radius:6px;background:#31596a;position:relative;overflow:hidden;margin-top:3px}
+#bar{position:absolute;inset:0 auto 0 0;background:#8fe6ff;width:0}#live{position:absolute;inset:0 0 0 auto;background:#ff2e7e;width:0}
+#goal{position:absolute;inset:0 auto 0 50%;width:3px;background:#fff}
+#meter div{font-size:14px}.num{font-weight:700}
+.sheet{place-items:center}#trust{display:flex;gap:4px;align-items:center;font-size:14px}#trust i{width:17px;height:20px;background:#8fe6ff;clip-path:polygon(50% 0,100% 18%,100% 58%,50% 100%,0 58%,0 18%)}#trust i.x{background:#31596a}
+#stage{position:relative;overflow:hidden}#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#say{position:absolute;left:12px;top:10px;max-width:min(330px,62%);background:#fff;border-radius:16px 16px 16px 4px;padding:9px 13px;font-size:15px;line-height:1.35;box-shadow:0 3px 0 #b6d6e2;pointer-events:none}
+#say b{display:block;font-size:13px}
+#file{background:#fff;padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px));display:grid;gap:8px;min-height:226px;align-content:start}
+#file h2{margin:0;font-size:20px;line-height:1.1}#file ul{margin:0;padding:0;list-style:none;display:grid;gap:3px;font-size:15px}
+#file li{padding-left:16px;position:relative}#file li:before{content:"";position:absolute;left:2px;top:9px;width:6px;height:6px;border-radius:3px;background:#06222e}
+.acts{display:flex;gap:8px;align-self:end}.acts button{flex:1;border-radius:12px;font-weight:700;padding:6px 8px;min-height:52px;line-height:1.15}
+.acts small{display:block;font:400 13px Inter,sans-serif}
+#hold{background:#cfe9f2}#freeze{background:#06222e;color:#fff}#freeze.hot{background:#0079a8}
+.sheet{background:#dff1f7e6}.t .sheet{background:none}.t #top,.t #file{display:none}.t #stage{grid-row:1/-1;grid-column:1/-1}.card{background:#fff;border-radius:22px;padding:24px;width:min(520px,100%);display:grid;gap:13px;box-shadow:0 10px 0 #b6d6e2}
+.card h1{font-size:clamp(38px,9vw,52px);line-height:1;margin:0}.card h2{font-size:30px;line-height:1.1;margin:0}.card p{margin:0}
+.card .go{background:#ff2e7e;color:#2b0014;font-weight:700;font-size:19px;border-radius:14px;min-height:56px}
+.card .alt{background:#cfe9f2;border-radius:14px;font-weight:700}
+.rows{display:grid;gap:8px}.rows div{display:flex;gap:12px;align-items:center}.rows svg{flex:none;width:40px;height:40px}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sum div{background:#dff1f7;border-radius:12px;padding:10px;font-size:14px}.sum b{display:block;font:700 22px "Space Grotesk",sans-serif}
+@media(max-width:600px){#trust{font-size:0}#top{gap:10px;padding:8px 10px}#meter div{font-size:13px}#top button{padding:0 9px}}
+@media(min-width:600px) and (min-aspect-ratio:1/1){#app{grid-template:auto minmax(0,1fr)/minmax(0,1fr) clamp(250px,32vw,330px)}#top{grid-column:1/-1}#file{align-content:start;padding:22px;gap:16px;font-size:17px}#file ul{gap:9px;font-size:17px}#file h2{font-size:26px}.acts{flex-direction:column}.acts button{flex:none;min-height:60px}}
+@media(min-width:600px) and (min-aspect-ratio:1/1) and (max-height:520px){#file{padding:10px 12px;gap:7px;overflow:auto;min-height:0}#file ul{font-size:14px;gap:2px}#file h2{font-size:18px}.acts button{min-height:46px}#say{font-size:13px;max-width:34%;padding:6px 10px}.card{padding:14px 18px;gap:8px}.card h1{font-size:32px}}
+
+#clock{font:700 25px/1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+#file{gap:7px;min-height:292px}#file .who{display:flex;justify-content:space-between;gap:10px;align-items:baseline}#file .who span{font-size:15px;white-space:nowrap}
+#file li.proof{font-weight:600}#file li.proof:before{background:#ff2e7e}#file li.clear:before{background:#57b894}
+.acts{flex-wrap:wrap}.acts button{background:#cfe9f2;flex:1 1 29%;min-height:50px;font-size:15px}.acts #freeze{flex:1 1 100%;background:#0079a8;color:#fff;font-size:17px;min-height:46px}.acts button.next{outline:4px solid #ff2e7e;outline-offset:1px}
+.why{display:grid;gap:6px}.why button{background:#cfe9f2;border-radius:12px;text-align:left;padding:8px 12px;font:600 15px/1.3 Inter,sans-serif}.why button.back{background:none;text-align:center;font-weight:400}
+#coach{background:#ff2e7e;color:#2b0014;font-weight:600;padding:9px 14px;font-size:16px;line-height:1.3}
+#app{grid-template-rows:auto auto minmax(0,1fr) auto}
+.how{display:grid;gap:8px}.how div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;font-size:15px;line-height:1.35}.how b{display:block}.how small{font-size:13px;border-radius:8px;padding:2px 7px;background:#cfe9f2;justify-self:start;display:inline-block}.how small.bad{background:#ffc1da}
+#coach{grid-row:2}#stage{grid-row:3}#file{grid-row:4}#clock{flex:none}.t #coach{display:none}
+@media(min-width:600px) and (min-aspect-ratio:1/1){#app{grid-template-rows:auto auto minmax(0,1fr)}#coach{grid-column:1/-1}#stage{grid-column:1}#file{grid-row:3;grid-column:2}.acts{flex-direction:row}.acts button{flex:1 1 29%}}
+</style></head><body>
+<div id="app">
+  <div id="top"><div id="clock">14:02</div><div id="meter"><div><span class="num" id="saved">$0</span> saved, need <span id="goalT"></span></div><div class="bar"><div id="live"></div><div id="bar"></div><div id="goal"></div></div></div><div id="trust" aria-label="Trust"></div><button id="mute"></button><button id="pause"></button></div>
+  <div id="coach" hidden></div>
+  <div id="stage"><canvas id="c"></canvas><div id="say" hidden></div></div>
+  <div id="file"></div>
+  <div class="sheet" id="sheet"></div>
+</div>
+<script>
+{
+const $ = (q) => document.querySelector(q);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const shuffle = (list) => list.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+const store = {
+  get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window */ } },
+};
+const sound = {
+  on: true, ctx: null,
+  start() { try { this.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume(); } catch { /* no audio */ } },
+  tone(freq, dur = 0.12, type = "sine", vol = 0.08, to = freq, delay = 0) {
+    if (!this.on || !this.ctx) return;
+    const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur = 0.2, vol = 0.06, freq = 900) {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, b = c.createBuffer(1, c.sampleRate * dur, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = b; f.type = "lowpass"; f.frequency.value = freq; g.gain.value = vol; s.connect(f).connect(g).connect(c.destination); s.start();
+  },
+  chord(notes, vol = 0.06) { notes.forEach((n, i) => this.tone(n, 0.5, "triangle", vol, n, i * 0.09)); },
+};
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ICONS = { on: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8q4 4 0 8M18.5 5.5q7 6.5 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', off: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 9l6 6m0-6l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', pause: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>' };
+function soundButton() { const b = $("#mute"); b.innerHTML = sound.on ? ICONS.on : ICONS.off; b.setAttribute("aria-label", sound.on ? "Turn sound off" : "Turn sound on"); }
+function setupButtons() { $("#pause").innerHTML = ICONS.pause; $("#pause").setAttribute("aria-label", "Pause"); soundButton(); $("#mute").onclick = () => { sound.on = !sound.on; soundButton(); }; }
+
+// ---------- Numbers to change ----------
+const COST = { phone: 2, history: 2, call: 5, proof: 1, refused: 3 };  // minutes
+const TIPPED = 3;                                                      // a thief you call runs in this many minutes
+// ---------- The cases ----------
+// kind: "proof" ties them to the theft, "weak" proves nothing, "clear" speaks for them
+const CASES = [
+  { title: "The man from the bank", start: 14 * 60 + 2, goal: 0.6, total: 38000,
+    who: "Edda Morrow, 71", job: "Retired teacher", face: [0, 2, 3], call: "A man from the bank rang. He said my savings weren’t safe and told me where to move them. It was all a lie, wasn’t it?",
+    good: "You stopped it? I have to sit down. Thank you.", bad: "That was thirty years of work. I feel so stupid.",
+    people: [
+      { id: "kofi", row: 1, name: "Kofi Vance", face: [2, 0, 1], amt: 38000, first: true, facts: [["Ordinary account for four years.", "clear"], ["Yesterday someone signed in on a new phone, ending 4471.", "proof"]], phoneNo: ["4471"],
+        role: "Used", how: "Thieves got into Kofi’s account with a new phone, 4471. He had no idea." },
+      { id: "maren", name: "Maren Lindt", face: [0, 1, 0], amt: 14000, leave: 16, type: "thief", note: "car deposit", phoneNo: ["4471"], phone: ["Uses the phone ending 4471, the one that broke into Kofi’s account.", "proof"], history: ["Opened 9 days ago. Nothing in or out until today.", "weak"],
+        role: "Thief", how: "Same phone as the break-in. That alone is proof." },
+      { id: "otto", name: "Otto Price", face: [3, 4, 2], amt: 900, leave: 26, type: "ok", note: "rent, June", phone: ["Same phone for three years, ending 0312.", "clear"], history: ["Gets $900 from Kofi on the 1st of every month.", "clear"], call: ["“That’s Kofi’s rent, like every month. Is he all right?”", "clear"],
+        role: "Ordinary", how: "He’s Kofi’s landlord. The rent went out by itself, as it always does." },
+      { id: "tess", name: "Tess Weller", face: [1, 3, 5], amt: 9500, leave: 30, type: "tricked", note: "invoice 212, paid too much", phone: ["Same phone for six years.", "clear"], history: ["A house painter. Kofi has never paid her before.", "weak"], call: ["“Kofi? Never met him. A man rang and said he’d overpaid me by mistake. I was just about to send it back, to a new account he gave me.” You tell her to leave it exactly where it is.", "clear"],
+        role: "Tricked", how: "A real painter. The thieves “overpaid” her so she’d send the money on for them. Only a call could reveal that." },
+      { id: "ivo", name: "Ivo Marsh", face: [4, 4, 4], amt: 13600, leave: 24, type: "thief", note: "savings", phoneNo: ["8820"], phone: ["A phone ending 8820. No match with anyone here.", "weak"], history: ["12 payments from strangers this week, each taken out as cash within ten minutes.", "proof"],
+        role: "Thief", how: "A cash-out account. Strangers’ money in, cash out, over and over." },
+    ] },
+  { title: "The flour invoice", start: 9 * 60 + 40, goal: 0.6, total: 64000,
+    who: "Tomas Bell", job: "Owner, Bell & Daughter Bakery", face: [1, 0, 3], call: "Our flour supplier, Norrland Mills, emailed new bank details. I paid them. The real Norrland says it wasn’t them. That money is Friday’s wages.",
+    good: "Everyone gets paid. Come by, the bread is free for life.", bad: "I don’t know how to tell eleven people there’s no payday.",
+    people: [
+      { id: "norr", row: 1, name: "“Norrland Mills”", face: [3, 1, 4], amt: 64000, first: true, facts: [["Opened three weeks ago by a Greta Novak. Not the real mill.", "proof"], ["Sent everything on within a minute.", "proof"]], role: "Thief", how: "A fake company, set up three weeks ago to look like the bakery’s real supplier." },
+      { id: "hugo", name: "Hugo Dune", face: [0, 0, 1], amt: 22000, leave: 17, type: "thief", to: "dario", note: "consulting", phoneNo: ["4471"], phone: ["Uses the phone ending 4471.", "proof"], history: ["Opened the same day as “Norrland Mills”, at the same branch.", "proof"],
+        role: "Thief", how: "Phone 4471 again. It’s the same ring that robbed Edda." },
+      { id: "yara", name: "Yara Iqbal", face: [1, 4, 0], amt: 17000, leave: 24, type: "mule", to: "dario", note: "client transfer", phone: ["Same phone for two years, on a student plan.", "clear"], history: ["A normal student account. Then three large payments this month, each sent on the same day.", "proof"], call: ["“Is something wrong? It’s my new job. I’m a payments assistant. Money comes in, I send it on, and I keep a little.” She has no idea.", "weak"],
+        role: "Used", how: "She answered a job advert. She’s moving stolen money and doesn’t know it." },
+      { id: "lena", name: "Lena Halloran", face: [3, 2, 2], amt: 1200, leave: 28, type: "ok", note: "office cleaning", phone: ["Same phone for five years.", "clear"], history: ["Cleans four offices. Norrland’s is one of them.", "clear"], call: ["“I clean their office at Pier 6. Funny place. One desk, one phone, nobody ever in.”", "clear"], clue: "Pier 6",
+        role: "Ordinary", how: "She really does clean their office, and she could tell you where it is." },
+      { id: "sato", name: "Sato Grain", face: [1, 0, 5], amt: 23800, leave: 34, type: "tricked", note: "flour order 3381", phone: ["An office line, the same one for 11 years.", "clear"], history: ["A real mill. First ever order from “Norrland Mills”. The truck is loading now.", "weak"], call: ["“Paid in full, so we’re loading. Forty tonnes to a yard at Pier 6.” You ask them to unload it and hold the money.", "clear"], clue: "Pier 6",
+        role: "Tricked", how: "Honest people. The thieves turned stolen money into flour they could sell. Only asking why a fake mill buys real flour gives it away." },
+      { id: "dario", row: 3, name: "Dario Ferro", face: [4, 3, 1], amt: 0, hidden: true, stay: 11, type: "thief", boss: true, note: "Pier 6 storage", phoneNo: ["4471", "8820"], phone: ["Uses two phones: 4471 and 8820. Both belong to the ring.", "proof"], history: ["Money from nine different accounts. It leaves as cash every evening.", "proof"],
+        role: "The collector", how: "Everything ends up with him. Edda’s money too, on Monday." },
+    ] },
+];
+const TIP = ["No answer. Then the phone goes dead. They know you’re looking.", "weak"];
+
+const cv = $("#c"), g = cv.getContext("2d");
+let W = 0, H = 0, wide = false, S = null, mode = "title", paused = false, time = 0, bits = [], shake = 0, run = { n: 0, trust: 3, results: [], clues: new Set() }, best = store.get("golden2.best") || 0;
+const money = (v) => "$" + Math.round(v).toLocaleString("en-US"), short = (v) => (v >= 1000 ? "$" + (v / 1000).toFixed(v % 1000 && v < 20000 ? 1 : 0) + "k" : "$" + v);
+const hhmm = (m) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+
+function startCase() {
+  const c = CASES[run.n], victim = { id: "victim", row: 0, kind: "victim", name: c.who, face: c.face, amt: c.total, state: "done", pop: 1, facts: [], seen: true };
+  const nodes = [victim, ...c.people.map((p) => ({ ...p, row: p.row ?? 2, facts: [...(p.facts || []), ...(p.note ? [["Payment note: “" + p.note + "”.", "weak"]] : [])], did: {}, state: p.first ? "done" : p.hidden ? "hidden" : "live", prog: p.hidden ? 0 : 1, pop: p.hidden ? 0 : 1, from: [] }))];
+  const by = Object.fromEntries(nodes.map((n) => [n.id, n])); nodes.forEach((n) => { if (n.row === 1) n.from = [victim]; if (n.row === 2) n.from = [nodes[1]]; });
+  S = { c, nodes, by, m: 0, shown: 0, saved: 0, lost: 0, sel: null, ask: false, msg: "", checks: 0, wrong: 0, over: 0, trap: false }; mode = "play"; paused = false; $("#sheet").hidden = true; $("#say").hidden = true; layout(); refresh();
+}
+const live = (n) => n && n.state === "live", left = (n) => n.leave - S.m;
+/** Time only passes when you do something. */
+function spend(min) {
+  for (let i = 0; i < min; i++) { S.m++; for (const n of S.nodes) if (live(n) && left(n) <= 0) move(n); }
+  if (!S.nodes.some((n) => live(n) && n.type !== "ok")) S.over = 1.5;
+}
+function move(n) {
+  if (n.type === "ok") { n.state = "safe"; return; }
+  if (n.to) { const d = S.by[n.to]; if (d.state === "frozen") { n.state = "frozen"; S.saved += n.amt; return; } n.state = "done"; send(n, d); return; }
+  n.state = "gone"; S.lost += n.amt; shake = 0.7; burst(n.x, n.y, "#ff2e7e", 20); sound.tone(190, 0.5, "sawtooth", 0.06, 60); S.msg = n.type === "tricked" ? `${n.name} sent ${money(n.amt)} on. Nobody had told them not to.` : `${n.name} took out ${money(n.amt)} in cash. It’s gone.`;
+}
+function send(n, d) { d.from.push(n); d.amt += n.amt; if (d.state === "hidden") { d.state = "live"; d.leave = S.m + d.stay; S.msg = `${n.name}’s money has moved to someone new: ${d.name}. It’s all being collected in one place.`; } d.prog = 0; sound.noise(0.3, 0.05, 1600); }
+function keep(n, state) { n.state = state; S.saved += n.amt; burst(n.x, n.y, "#ffffff", 22, 0.2); bits.push({ x: n.x, y: n.y - 20, vx: 0, vy: -36, t: 1.5, text: "+" + short(n.amt), color: "#0079a8", fall: 0 }); sound.chord([880, 1320, 1760], 0.045); }
+
+function check(what) {
+  const n = S.sel; if (mode !== "play" || paused || !live(n) || n.did[what]) return; n.did[what] = true; S.checks++; S.msg = ""; spend(COST[what]); sound.tone(620, 0.08, "triangle", 0.05);
+  if (n.state !== "live") { S.msg = S.msg || `You were too late. ${n.name}’s money has moved.`; return refresh(); }
+  if (what === "call" && !n.call) { n.facts.push(TIP); n.leave = Math.min(n.leave, S.m + TIPPED); S.msg = `That was a thief you just warned. ${left(n)} minutes until they run.`; sound.tone(300, 0.4, "square", 0.04, 120); return refresh(); }
+  n.facts.push(n[what]); if (n[what][1] === "proof") sound.chord([660, 990], 0.04); if (what === "call" && n.clue) run.clues.add(n.clue);
+  if (what === "call" && n.type === "tricked") { keep(n, "kept"); S.msg = `${money(n.amt)} stays put, and nobody had to be frozen.`; if (!S.nodes.some((q) => live(q) && q.type !== "ok")) S.over = 1.5; }
+  if (what === "call" && n.type === "mule") return yara(n); refresh();
+}
+function yara(n) {
+  refresh(); paused = true; sheet(`<p>On the phone with ${n.name}</p><h2>She wants to help</h2><p>She’s been told to send the money on in ${left(n)} minutes. You could stop her now. Or you could let her send it while you watch, and see who’s waiting at the other end.</p><button class="alt" id="ya" style="padding:12px">Tell her to stop. Her ${money(n.amt)} is safe.</button><button class="alt" id="yb" style="padding:12px">Let her send it, and follow the money</button>`);
+  const end = () => { paused = false; $("#sheet").hidden = true; if (!S.nodes.some((q) => live(q) && q.type !== "ok")) S.over = 1.5; refresh(); };
+  $("#ya").onclick = () => { keep(n, "kept"); S.msg = "She’s crying, but the money is safe."; end(); }; $("#yb").onclick = () => { S.trap = true; n.state = "done"; send(n, S.by[n.to]); S.sel = S.by[n.to]; S.msg = `There he is. ${S.by[n.to].name}. Prove it and freeze him before he takes it out.`; end(); };
+}
+function freeze(i) {
+  const n = S.sel; if (mode !== "play" || paused || !live(n)) return; const [, kind] = n.facts[i]; S.ask = false; S.msg = "";
+  // Only proof gets a freeze approved. Guessing wastes time and trust.
+  if (kind !== "proof") { run.trust--; S.wrong++; shake = 0.8; sound.tone(240, 0.3, "square", 0.05, 130); spend(COST.refused); S.msg = (kind === "clear" ? "“That’s a reason to trust them,” your manager says." : "“That doesn’t tie them to the theft,” your manager says.") + ` You lose ${COST.refused} minutes and some of her trust.`; if (run.trust <= 0) { refresh(); return setTimeout(report, 1400); } return refresh(); }
+  spend(COST.proof); if (n.state !== "live") { S.msg = "The approval came too late. " + S.msg; return refresh(); }
+  keep(n, "frozen"); S.msg = "“That’s proof,” your manager says. Approved in a minute."; if (n.boss) run.caught = true; if (!S.nodes.some((q) => live(q) && q.type !== "ok")) S.over = 1.5; refresh();
+}
+function choose(n) { if (mode !== "play" || paused || S.over) return; S.sel = n; S.ask = false; S.msg = ""; if (n) { n.seen = true; sound.tone(700, 0.05, "triangle", 0.05); } refresh(); }
+
+function coach() {
+  if (run.n === 1) return S.checks < 1 && !S.sel ? "Look for anything you recognise from Edda’s case." : "";
+  const k = S.by.kofi, m = S.by.maren, rest = ["otto", "tess", "ivo"].map((i) => S.by[i]).filter(live);
+  if (!k.seen) return "Edda’s $38,000 went to Kofi, and his account sent it on to four people. Tap Kofi.";
+  if (live(m) && !m.did.phone) return S.sel === m ? "Every check costs minutes. The number on each face is how long you have. Check which phone she uses." : "Whoever holds phone 4471 is a thief. Let’s see who else uses it. Tap Maren.";
+  if (live(m)) return S.ask ? "Pick the fact that ties her to the theft." : "Same phone as the break-in. That’s proof. Freeze her account.";
+  if (rest.length === 3) return "That’s the job: no proof, no freeze, and a bad reason costs trust. Of these three, one is a thief, one is ordinary and one is being tricked. Call a thief and they’ll run.";
+  return "";
+}
+function refresh() {
+  const f = $("#file"), n = S.sel, L = live(n); let h;
+  if (!n) h = `<div class="who"><h2>${S.nodes.filter(live).length} people have the money</h2></div><p style="margin:0">${S.msg || "Tap a face to open their file."}</p><div class="acts"><button id="close">Close the case<small>let the rest go</small></button></div>`;
+  else {
+    h = `<div class="who"><h2>${n.name}</h2><span>${n.amt ? money(n.amt) : ""}</span></div>${S.msg ? `<p style="margin:0;color:#0079a8;font-weight:600">${S.msg}</p>` : ""}`;
+    if (S.ask) h += `<p style="margin:0">Why should ${n.name.split(" ")[0]} be frozen? Your manager wants proof: one fact that ties them to the theft.</p><div class="why">${n.facts.map((q, i) => `<button id="w${i}">${q[0]}</button>`).join("")}<button class="back" id="wx">Not yet</button></div>`;
+    else { h += `<ul>${n.facts.map((q) => `<li class="${run.n ? "" : q[1]}">${q[0]}</li>`).join("") || "<li>The person who called you.</li>"}</ul>`;
+      if (L) { const nx = run.n === 0 && n.id === "maren" ? (n.did.phone ? "freeze" : "phone") : ""; h += `<div class="acts">${[["phone", "Phone used"], ["history", "Past payments"], ["call", "Call them"]].map(([k, t]) => `<button id="${k}" class="${nx === k ? "next" : ""}" ${n.did[k] ? "disabled" : ""}>${t}<small>${n.did[k] ? "done" : COST[k] + " min"}</small></button>`).join("")}<button id="freeze" class="${nx === "freeze" ? "next" : ""}">Freeze account</button></div>`; }
+      else if (!n.first && n.kind !== "victim") h += `<p style="margin:0">${{ frozen: "Frozen. The money can’t move.", kept: "Safe. They’re keeping it where it is.", gone: "The money is gone.", done: "The money has moved on.", safe: "An ordinary payment.", wronged: "You froze an innocent person." }[n.state]}</p>`; }
+  }
+  f.innerHTML = h; if ($("#close")) $("#close").onclick = () => { if (S.over) return; spend(40); S.over = Math.max(S.over, 1.5); refresh(); }; for (const k of ["phone", "history", "call"]) if ($("#" + k)) $("#" + k).onclick = () => check(k); if ($("#freeze")) $("#freeze").onclick = () => { S.ask = true; refresh(); }; if (S.ask) { n.facts.forEach((_, i) => ($("#w" + i).onclick = () => freeze(i))); $("#wx").onclick = () => { S.ask = false; refresh(); }; }
+  const c = coach(), co = $("#coach"), was = co.hidden; co.hidden = !c; co.textContent = c; hud(); layout();
+}
+function hud() { $("#clock").textContent = hhmm(S.c.start + Math.round(S.shown)); $("#saved").textContent = money(S.saved); $("#goalT").textContent = money(S.c.total * S.c.goal); const T = S.c.total; $("#bar").style.width = (S.saved / T) * 100 + "%"; $("#live").style.width = (S.lost / T) * 100 + "%"; $("#goal").style.left = S.c.goal * 100 + "%"; $("#trust").innerHTML = "Trust " + [0, 1, 2].map((i) => `<i class="${i < run.trust ? "" : "x"}"></i>`).join(""); }
+
+// ---------- Screens ----------
+function sheet(html) { const s = $("#sheet"); s.innerHTML = `<div class="card">${html}</div>`; s.hidden = false; s.scrollTop = 0; }
+function title() {
+  mode = "title"; $("#say").hidden = true; $("#app").classList.add("t"); layout();
+  sheet(`<h1>Golden Hour</h1><p>You work a bank’s fraud desk. Someone has just been robbed, and the money is sitting in other people’s accounts. In minutes it will be cash, and gone.</p><p><b>Find out who’s a thief, and prove it.</b> Check phones, past payments, or call them. Every check costs minutes, and time only passes when you act. Guessing won’t work.</p><button class="go" id="play">Take the first call</button><p style="font-size:14px">Two cases, about five minutes each. ${best ? "Best: " + money(best) + " saved." : "The first one shows you how."}</p>`);
+  $("#play").onclick = () => { sound.start(); run = { n: 0, trust: 3, results: [], clues: new Set() }; brief(); };
+}
+function brief() { const c = CASES[run.n]; mode = "brief"; $("#app").classList.remove("t"); $("#coach").hidden = true; layout(); sheet(`<p>${run.n ? "Thursday, " : "Monday, "}${hhmm(c.start)}</p><h2>${c.who}</h2><p>${c.job}</p><p style="font-size:19px">“${c.call}”</p><div class="sum" style="grid-template-columns:1fr 1fr"><div><b>${money(c.total)}</b>stolen</div><div><b>${money(c.total * c.goal)}</b>to save</div></div>${run.n ? `<p>From here on, nobody marks which facts are proof. You decide. In your notebook: the ring that robbed Edda uses a phone ending <b>4471</b>. Ivo, who cashed out for them, used <b>8820</b>.</p>` : ""}<button class="go" id="play">Open the case</button>`); $("#play").onclick = () => { sound.start(); sound.chord([523, 659, 784]); startCase(); }; }
+function report() {
+  if (mode !== "play") return; mode = "report"; if (S.nodes.some((n) => live(n))) for (const n of S.nodes) if (live(n) && n.type !== "ok") { n.state = "gone"; S.lost += n.amt; } const c = S.c, ok = S.saved >= c.total * c.goal && run.trust > 0; run.results[run.n] = { saved: S.saved, ok }; ok ? sound.chord([523, 659, 784, 1046]) : sound.chord([392, 370, 330]);
+  const mark = (n) => (n.first ? "" : n.state === "frozen" || n.state === "kept" ? "stopped" : n.state === "gone" || (n.state === "done" && S.by[n.to]?.state !== "frozen") ? "got away" : n.state === "done" ? "followed" : n.type === "ok" ? "left alone" : "");
+  sheet(`${run.trust <= 0 ? "<p>Your manager takes you off the case. Too many guesses.</p>" : ""}<h2>${money(S.saved)} saved${S.lost ? ", " + money(S.lost) + " lost" : ""}</h2><p style="font-size:18px">“${ok ? c.good : c.bad}”</p><h2 style="font-size:22px">How it worked</h2><div class="how">${S.nodes.filter((n) => n.how && n.state !== "hidden").map((n) => `<div><span><small class="${/away/.test(mark(n)) ? "bad" : ""}">${n.role}</small></span><span><b>${n.name}${mark(n) ? ", " + mark(n) : ""}</b>${n.how}</span></div>`).join("")}</div><p>It took you ${S.m} minutes, ${S.checks} checks${S.wrong ? " and " + S.wrong + (S.wrong === 1 ? " bad guess" : " bad guesses") : " and no bad guesses"}.</p><button class="go" id="play">${!ok ? "Try this case again" : run.n ? "Open the case board" : "Next case"}</button>`);
+  $("#play").onclick = () => { if (!ok) { run.trust = 3; run.caught = false; brief(); } else if (run.n) board(); else { run.n++; brief(); } };
+}
+function board() {
+  mode = "end"; const total = run.results.reduce((a, r) => a + r.saved, 0); if (total > best) { best = total; store.set("golden2.best", best); }
+  const pier = run.clues.has("Pier 6");
+  sheet(`<h2>${run.caught ? "You caught the collector" : "The ring is still out there"}</h2><p>${run.caught ? "Dario Ferro’s account is frozen, and the police want to talk to you. He’s not the one in charge, though. Somebody gave him those phones." : "You saved the money, but someone was collecting it, and you never saw who. Next time, try following the money instead of stopping it early."}</p>
+  <div class="how"><div><small>4471</small><span>Broke into Kofi’s account. Used by Maren and Hugo.</span></div><div><small>8820</small><span>Ivo’s cash-out phone.${run.caught ? " Dario had it too." : ""}</span></div><div><small class="${pier ? "" : "bad"}">${pier ? "Pier 6" : "Missing"}</small><span>${pier ? "An empty office with one desk and one phone. That’s where the next case starts." : "Somebody in the second case knew where the ring’s office is."}</span></div><div><small class="${run.caught ? "" : "bad"}">${run.caught ? "Dario" : "Missing"}</small><span>${run.caught ? "The collector. Nine accounts fed him." : "Who collects the money?"}</span></div></div>
+  <div class="sum"><div><b>${money(total)}</b>saved</div><div><b>${run.trust}/3</b>trust</div><div><b>${[1, 1, pier, run.caught].filter(Boolean).length}/4</b>clues</div></div><button class="go" id="play">Play both again</button>`); $("#play").onclick = title;
+}
+
+// ---------- Board ----------
+function layout() {
+  const r = $("#stage").getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); if (!r.width || r.height < 2) return;
+  if (W !== r.width || H !== r.height || cv.width !== Math.round(r.width * d)) { W = r.width; H = r.height; cv.width = Math.round(W * d); cv.height = Math.round(H * d); } g.setTransform(d, 0, 0, d, 0, 0); wide = W > H * 1.25; if (!S) return;
+  const rows = [0, 1, 2, 3].map((i) => S.nodes.filter((n) => n.row === i)), L = rows[3].length ? 4 : 3, end = wide ? 54 : 30; S.r = clamp(Math.min(wide ? H / 12 : W / 13, wide ? W / 20 : H / (L * 3.3)), 17, 36);
+  rows.forEach((row, i) => row.forEach((n, k) => { const a = (i + 0.48) / L, q = (k + 1) / (row.length + 1); if (wide) { n.x = a * (W - end); n.y = (row.length > 1 ? q : 0.48) * H; if (row.length > 3) n.y = H * (0.13 + (k * 0.72) / (row.length - 1)); } else { n.x = row.length > 1 ? W * (0.5 / row.length + k / row.length) : W / 2; n.y = a * (H - end) - 2; } }));
+}
+addEventListener("resize", layout);
+function burst(x, y, color, n, fall = 1) { if (calm) return; for (let i = 0; i < n; i++) { const a = rnd(6.28), s = rnd(40, 170); bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: rnd(0.4, 0.9), color, r: rnd(2, 5), fall }); } }
+function step(dt) {
+  time += dt; for (const b of bits) { b.t -= dt; b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 160 * dt * b.fall; } bits = bits.filter((b) => b.t > 0); shake = Math.max(0, shake - dt * 2.4); if (mode !== "play" || paused) return;
+  if (S.shown < S.m) { const was = Math.floor(S.shown); S.shown = Math.min(S.m, S.shown + dt * 9); if (Math.floor(S.shown) !== was) { sound.tone(1500, 0.02, "square", 0.02); $("#clock").textContent = hhmm(S.c.start + Math.floor(S.shown)); } }
+  for (const n of S.nodes) if (n.state !== "hidden") { n.pop = Math.min(1, n.pop + dt * 2.5); n.prog = Math.min(1, (n.prog ?? 1) + dt * 0.9); }
+  if (S.over > 0) { S.over -= dt; if (S.over <= 0) report(); }
+}
+// ---------- Drawing ----------
+const SKIN = ["#f6cda8", "#d99a6c", "#8d5a3a", "#f0b98d", "#5f3b28"], HAIR = ["#2b1a12", "#c8642b", "#d8d8d4", "#4a2c6b", "#101820"], SHIRT = ["#ff8a5c", "#3b7dd8", "#57b894", "#f2c230", "#a86bd1", "#e85d75"];
+function curve(a, b, t) { const c1 = wide ? [lerp(a.x, b.x, 0.5), a.y] : [a.x, lerp(a.y, b.y, 0.5)], c2 = wide ? [lerp(a.x, b.x, 0.5), b.y] : [b.x, lerp(a.y, b.y, 0.5)], q = 1 - t;
+  return [q ** 3 * a.x + 3 * q * q * t * c1[0] + 3 * q * t * t * c2[0] + t ** 3 * b.x, q ** 3 * a.y + 3 * q * q * t * c1[1] + 3 * q * t * t * c2[1] + t ** 3 * b.y]; }
+function ribbon(a, b, prog, width, color) { g.beginPath(); g.moveTo(a.x, a.y); for (let i = 1; i <= 26; i++) { const t = (i / 26) * prog, p = curve(a, b, t); g.lineTo(p[0], p[1]); } g.lineWidth = width; g.strokeStyle = color; g.stroke(); }
+function person(n, r) {
+  const [sk, ha, sh] = n.face; g.save(); g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = n.state === "frozen" ? "#bfeeff" : n.kind !== "victim" && !n.seen && !n.known ? "#9fc4d2" : "#fff"; g.fill(); g.clip();
+  g.fillStyle = SHIRT[sh]; g.beginPath(); g.ellipse(0, r * 1.02, r * 0.78, r * 0.62, 0, 0, 7); g.fill(); g.fillStyle = "#0002"; g.beginPath(); g.ellipse(r * 0.4, r * 1.05, r * 0.55, r * 0.6, 0, 0, 7); g.fill();
+  g.fillStyle = HAIR[ha]; g.beginPath(); g.arc(0, -r * 0.16, r * 0.53, 0, 7); g.fill(); if (ha % 2) g.fillRect(-r * 0.53, -r * 0.16, r * 1.06, r * 0.6);
+  g.fillStyle = SKIN[sk]; g.beginPath(); g.ellipse(0, r * 0.03, r * 0.4, r * 0.46, 0, 0, 7); g.fill(); g.fillStyle = HAIR[ha]; g.beginPath(); g.ellipse(-r * 0.1, -r * 0.4, r * 0.42, r * 0.2, -0.25, 0, 7); g.fill();
+  g.fillStyle = "#06222e"; const blink = (time + n.x) % 4 < 0.12 ? 0.02 : 0.07; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(s * r * 0.16, r * 0.04, r * 0.06, r * blink, 0, 0, 7); g.fill(); }
+  g.strokeStyle = "#06222e"; g.lineWidth = r * 0.06; g.beginPath(); const sad = n.state === "wronged" || n.kind === "victim"; g.arc(0, r * (sad ? 0.38 : 0.2), r * 0.13, sad ? 3.5 : 0.4, sad ? 5.9 : 2.7); g.stroke();
+  if (n.state === "frozen") { g.fillStyle = "#7fdcff88"; g.fillRect(-r, -r, r * 2, r * 2); } if (n.state === "gone" || n.state === "done") { g.fillStyle = "#dff1f7aa"; g.fillRect(-r, -r, r * 2, r * 2); } g.restore();
+}
+function ring(r, part, color, w) { g.beginPath(); g.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(part, 0, 1)); g.lineWidth = w; g.strokeStyle = color; g.stroke(); }
+
+function draw() {
+  g.save(); g.fillStyle = "#dff1f7"; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "middle"; if (mode === "title") { poster(); return g.restore(); } if (!S || mode === "brief") return g.restore();
+  const L = S.by.dario ? 4 : 3, end = wide ? 54 : 30; for (let i = 0; i < L; i += 2) { g.fillStyle = "#d2e9f1"; wide ? g.fillRect((i / L) * (W - end), 0, (W - end) / L, H) : g.fillRect(0, (i / L) * (H - end), W, (H - end) / L); }
+  g.fillStyle = "#06222e"; wide ? g.fillRect(W - end, 0, end, H) : g.fillRect(0, H - end, W, end); g.fillStyle = "#dff1f7"; g.font = '700 15px "Space Grotesk",sans-serif'; if (wide) { g.save(); g.translate(W - end / 2, H / 2); g.rotate(Math.PI / 2); g.fillText("Cash, gone for good", 0, 0); g.restore(); } else g.fillText("Cash, gone for good", W / 2, H - end / 2);
+  if (shake > 0 && !calm) g.translate(rnd(-5, 5) * shake, rnd(-5, 5) * shake); g.lineCap = "round"; const T = S.c.total, R = S.r, off = S.shown < S.m;
+  for (const n of S.nodes) for (const a of n.from || []) { if (n.state === "hidden") continue; const amt = n.boss ? a.amt : n.amt, w = 5 + (amt / T) * (wide ? 50 : 36), col = { frozen: "#56cdf5", kept: "#56cdf5", safe: "#a9cbd8", wronged: "#a9cbd8", done: "#f3a9c6", gone: "#f3a9c6" }[n.state] || "#ff2e7e", p = a === n.from[n.from.length - 1] ? n.prog : 1; ribbon(a, n, p, w + 5, "#06222e14"); ribbon(a, n, p, w, col);
+    if (live(n)) for (let k = 0; k < 4; k++) { const q = curve(a, n, ((time * (off ? 1.6 : 0.25) + k / 4) % 1) * p); g.fillStyle = "#ffc1da"; g.beginPath(); g.arc(q[0], q[1], Math.max(2, w * 0.18), 0, 7); g.fill(); } if (n.state === "gone") ribbon(n, wide ? { x: W - 8, y: n.y } : { x: n.x, y: H - 6 }, 1, w, "#f3a9c6"); }
+  // Lines between people you've shown to share a phone.
+  const tags = [], known = S.nodes.filter((n) => n.phoneNo && n.state !== "hidden" && (n.did?.phone || (n.first && n.seen))); for (let i = 0; i < known.length; i++) for (let j = i + 1; j < known.length; j++) { const a = known[i], b = known[j], no = a.phoneNo.find((q) => b.phoneNo.includes(q)); if (!no) continue; g.strokeStyle = "#06222e"; g.lineWidth = 3; g.setLineDash([3, 7]); const mx = (a.x + b.x) / 2 + (wide ? 0 : a.x === b.x ? 60 : -34 * Math.sign(b.x - a.x || 1) * -1), my = (a.y + b.y) / 2 - (wide ? 40 : 0); g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo(mx, my, b.x, b.y); g.stroke(); g.setLineDash([]); const lx = (a.x + 2 * mx + b.x) / 4, ly = (a.y + 2 * my + b.y) / 4; g.font = '700 13px "Space Grotesk",sans-serif'; const tx = "phone " + no, tw = g.measureText(tx).width + 14; tags.push([tx, clamp(lx, tw / 2 + 4, W - tw / 2 - 4), ly]); }
+  const pill = (text, x, y, bg, fg) => { g.font = '700 14px "Space Grotesk",sans-serif'; const w = g.measureText(text).width + 12; g.fillStyle = bg; g.beginPath(); g.roundRect(x - w / 2, y - 10, w, 20, 10); g.fill(); g.fillStyle = fg; g.fillText(text, x, y + 0.5); };
+  for (const n of S.nodes) { if (n.state === "hidden") continue; const r = R * (0.5 + 0.5 * n.pop) * (S.sel === n ? 1.14 : 1); g.save(); g.translate(n.x, n.y); g.fillStyle = "#06222e22"; g.beginPath(); g.ellipse(3, r * 0.3 + 5, r + 5, r + 2, 0, 0, 7); g.fill(); g.fillStyle = { wronged: "#ff2e7e", safe: "#57b894", kept: "#0079a8", frozen: "#0079a8" }[n.state] || "#06222e"; g.beginPath(); g.arc(0, 0, r + 4, 0, 7); g.fill(); person({ ...n, kind: n.kind || "", known: n.first }, r);
+    if (S.sel === n || (run.n === 0 && ((n.id === "kofi" && !n.seen) || (n.id === "maren" && live(n) && S.by.kofi.seen && S.sel !== n)))) { g.strokeStyle = S.sel === n ? "#0079a8" : "#ff2e7e"; g.lineWidth = 4; g.beginPath(); g.arc(0, 0, r + 10 + Math.sin(time * 6) * 2, 0, 7); g.stroke(); } if (n.state === "frozen") { g.strokeStyle = "#fff"; g.lineWidth = 3; for (let k = 0; k < 3; k++) { g.rotate(Math.PI / 3); g.beginPath(); g.moveTo(-r, 0); g.lineTo(r, 0); g.stroke(); } } g.restore();
+    const side = wide && n.row > 1, first = n.kind === "victim" ? n.name.split(",")[0].split(" ")[0] : n.name.split(" ")[0].replace("“", ""); pill(live(n) ? first + " " + short(n.amt) : first + ({ gone: " gone", frozen: " frozen", kept: " safe", wronged: " innocent", safe: " ok" }[n.state] || ""), side ? n.x + r + 52 : clamp(n.x, 42, W - 42), side ? n.y + 10 : n.y + r + 13, "#fff", "#06222e");
+    if (live(n)) { const m = Math.max(0, n.leave - Math.round(S.shown)); pill(m + " min", side ? n.x + r + 40 : clamp(n.x, 30, W - 30), side ? n.y - 12 : n.y - r - 9, m <= 6 ? "#ff2e7e" : "#06222e", m <= 6 ? "#2b0014" : "#fff"); } }
+  for (const [t, x, y] of tags) pill(t, x, y, "#8fe6ff", "#06222e");
+  for (const b of bits) { g.globalAlpha = clamp(b.t * 2, 0, 1); g.fillStyle = b.color; if (b.text) { g.font = '700 26px "Space Grotesk",sans-serif'; g.fillText(b.text, b.x, b.y); } else { g.beginPath(); g.arc(b.x, b.y, b.r, 0, 7); g.fill(); } } g.globalAlpha = 1; g.restore();
+}
+/** Title picture: the money pouring down through a crowd of faces. */
+const CROWD = Array.from({ length: 9 }, (_, i) => ({ face: [i % 5, (i * 3) % 5, i % 6], seen: true, kind: "", state: i % 4 === 1 ? "frozen" : "", amt: 1 }));
+function poster() {
+  const R = clamp(Math.min(W, H) * 0.085, 30, 66); g.lineCap = "round";
+  CROWD.forEach((n, i) => { const row = Math.floor((i + 1) / 2); n.x = W * (i === 0 ? 0.5 : i % 2 ? 0.5 - 0.075 * row - 0.15 : 0.5 + 0.075 * row + 0.15); n.y = i === 0 ? -R : H * (0.06 + 0.24 * row); });
+  CROWD.forEach((n, i) => { if (!i) return; const a = CROWD[Math.max(0, i - 2)], w = R * (1.5 - i * 0.1); ribbon(a, n, 1, w, n.state ? "#56cdf5" : "#ff2e7e"); for (let k = 0; k < 6; k++) { const t = (time * 0.35 + k / 6) % 1, q = [lerp(a.x, n.x, t), lerp(a.y, n.y, t)]; g.fillStyle = "#ffffff88"; g.beginPath(); g.arc(q[0], q[1], w * 0.1, 0, 7); g.fill(); } });
+  CROWD.forEach((n, i) => { if (!i) return; g.save(); g.translate(n.x, n.y); g.fillStyle = n.state ? "#0079a8" : "#06222e"; g.beginPath(); g.arc(0, 0, R + 6, 0, 7); g.fill(); person(n, R); g.restore(); });
+}
+
+
+// ---------- Input ----------
+cv.addEventListener("pointerdown", (e) => { if (mode !== "play") return; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let hit = null, near = S.r + 24; for (const n of S.nodes) { if (n.state === "hidden") continue; const d = Math.hypot(n.x - x, n.y - y); if (d < near) { near = d; hit = n; } } choose(hit); });
+function setPause(v) { if (mode !== "play" || (v && paused)) return; paused = v; if (v) { sheet(`<h2>Paused</h2><p>Nothing moves until you do, so there’s no hurry.</p><button class="go" id="play">Back to the case</button><button class="alt" id="quit">Start over</button>`); $("#play").onclick = () => setPause(false); $("#quit").onclick = title; } else $("#sheet").hidden = true; }
+$("#pause").onclick = () => setPause(true); setupButtons();
+addEventListener("keydown", (e) => { const k = e.key.toLowerCase(); if (k === "p") return setPause(true); if (mode !== "play" || paused) return; if (k.startsWith("arrow")) { const l = S.nodes.filter((n) => n.row > 0 && n.state !== "hidden"), i = l.indexOf(S.sel); choose(l[(i + (k === "arrowleft" || k === "arrowup" ? l.length - 1 : 1) + (i < 0 && k !== "arrowright" ? 1 : 0)) % l.length]); e.preventDefault(); } });
+let last = 0; function frame(t) { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; step(dt); draw(); requestAnimationFrame(frame); }
+window.__t = { get S() { return S; }, get run() { return run; }, get mode() { return mode; }, get paused() { return paused; }, choose, check, freeze, step: (s) => { for (let i = 0; i < s * 30; i++) step(1 / 30); } };
+title(); requestAnimationFrame(frame);
+}
+</script></body></html>

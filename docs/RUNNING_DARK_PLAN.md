@@ -1,0 +1,134 @@
+# Running Dark: game plan
+
+Status: proposal, waiting for the owner's approval. Playable prototype: `prototypes/running-dark.html` (open it in a browser).
+
+## The game in one sentence
+
+You're the captain of an indebted tanker: draw a route past satellites and patrols, watch it play out, and live with what you carried.
+
+## The four things every night must do
+
+1. **Plan.** Draw a line on the chart. This is the main skill.
+2. **Watch.** The ship sails the line by itself. Tension comes from seeing whether the plan holds.
+3. **Decide.** When something breaks the plan, time nearly stops and you give an order.
+4. **Read.** Afterwards the world answers: news, Captain Renn's log, people in port.
+
+Anything that serves none of these four stays out of the game.
+
+## Being chased: how it works now, and what replaces it
+
+**In the prototype.** A patrol sees what is inside its cone. Cloud more than halves how far it sees, and a ghost draws it away. If it still chases, it is faster than the tanker (76 against 64), so the player has to tap the sea to steer by hand, then press "Back to my route". Three problems:
+
+- The chart shows where patrols circle, but not where they'll be at a given moment, so nobody can plan around them.
+- Steering by hand throws the plan away: the ship is late for every satellite after that.
+- It is a different game (arcade steering) from the one that is fun (planning and watching).
+
+**The new rule: you never steer. You redraw.**
+
+- **Before sailing.** The chart shows patrol positions at any moment, with a time slider. Patrols become part of the puzzle, like satellites. Some are marked "last seen", with an uncertain area instead of a position, so the chart is never perfect.
+- **Standing orders.** Before leaving, pick what the crew does if the ship is seen: run for the nearest cloud, cast a ghost, cut the engines, or hold course. The ship does it by itself, so a prepared captain can keep watching.
+- **When a patrol spots you.** Time slows almost to a stop. The line ahead can be redrawn, or one order given. Every option shows its result before it is chosen: where the ship goes, and which satellites will now catch it.
+
+| Order | Good when | Price |
+|---|---|---|
+| Redraw the line | There is room to go round | The ship arrives later, so satellite times shift |
+| Run for cloud | Cloud is close and Renn has no drones yet | Leaves the line |
+| Cast a ghost | The patrol isn't Renn, or she hasn't learned yet | One per half minute, and she studies it |
+| Cut the engines | The patrol is looking the other way | Lose ten seconds |
+| Signal on, act innocent | The lane is close | They know where you are |
+| Let them board | The story holds up | Risk the cargo |
+
+Direct steering stays as an option in settings, off by default.
+
+**Where surprise comes from**, so a perfect plan still has drama: a patrol the chart didn't know about, cloud that drifts off the forecast, an engine fault, a distress call from another ship, Renn changing her mind. At most two a night.
+
+## One night, about six minutes
+
+1. **Port (1 to 2 min).** Read the news, talk to one person, choose a cargo, repair or upgrade.
+2. **Chart (1 to 2 min).** Draw the line, set standing orders.
+3. **Sail (1 to 2 min).** Watch, switch the signal, answer trouble.
+4. **Morning (under 1 min).** Pay, news, Renn's log.
+
+## The full game
+
+### Story: four seas, 32 nights
+
+Each sea adds one new planning rule, so the chart keeps being a new puzzle.
+
+| Sea | Nights | New rule | New danger |
+|---|---|---|---|
+| **The Strait** | 8 | Lane, signal, cloud, ghosts | Patrols, then Captain Renn |
+| **The Shallows** | 8 | Tides open and close channels. Crowds of ships to hide among, or borrow a name from | Harbour police, informers |
+| **The Ice** | 8 | No cloud. Channels freeze behind you, and broken ice shows where you went | Icebreakers that follow your track |
+| **The Ring** | 8 | The blockade closes in. Several buyers and ports in one night | Drones, and everything Renn has learned |
+
+About three to four hours for a first playthrough, and more than one playthrough to see every ending.
+
+### People
+
+- **Captain Renn** hunts you. She studies one habit at a time and writes about it. In later seas she starts to doubt the blockade.
+- **The broker** finds cargo and never says who it is for.
+- **The doctor in Port Sel** needs medicine and can't pay.
+- **The crew**, four people with a skill and a conscience: radio operator, engineer, forger, lookout. Carry what they can't live with, and they leave.
+
+Three sides remember you: Port Sel, the broker, and the blockade.
+
+**Five endings:** pay off the ship and go home; get rich; hand Renn the evidence that ends the blockade; the last medicine convoy; or lose the ship.
+
+### Cargo: eight kinds, each changes how you plan
+
+Medicine, crude oil, sealed crates, grain (heavy and slow), machine parts, people (no rough routes, no leaving them behind), cash (small, but everyone wants it), and an empty hold (a decoy for someone else).
+
+### The ship: twelve upgrades, each with a downside
+
+The three in the prototype, plus: second ghost, quiet engine, dark paint, better chart intelligence, forged papers, satellite timetable further ahead, ice hull, shallow hull, fake funnel. Four slots, so nobody can have everything.
+
+### After the story
+
+- **Daily run.** One chart a day, the same for everyone, made from the date. Works offline and needs no server. Share the result as a short text.
+- **Free nights.** Generated seas that get harder until you're caught.
+
+### How much there is to write and draw
+
+About 120 news lines, 32 entries in Renn's log, 30 short port scenes and 5 endings: 12,000 to 15,000 words. Four sea palettes, six ships, eight portraits, four ports. Five pieces of music.
+
+### Not in the game
+
+Real countries, leaders or wars. Sword fights, shooting, online play, full 3D, ads that interrupt a run.
+
+## How it's built
+
+- In this repository, on the same engine (TypeScript, Phaser, Capacitor). Galewake stays as it is on its own branch.
+- **Kept from Galewake:** stacked 2.5D ships, sea rendering, day and night, sound engine, saves, touch handling, HUD parts, tests, Android build, web demo. Roughly a third of the code.
+- **New:** chart, route and time prediction, patrol schedules, orders, Renn's memory, story and port screens. All rules are plain code without graphics, so they can be unit tested.
+- **Fair charts:** every night's layout is checked by a test that proves a clean route exists and that the chart's prediction matches the real trip.
+
+## Steps, each ending in a playable link
+
+Nothing starts until the step before it is approved.
+
+| Step | What you get | The question it answers |
+|---|---|---|
+| **1. The chase** | Prototype with patrol times on the chart, standing orders, slow time and redrawing | Is being chased as good as planning? |
+| **2. First sea** | The Strait, 8 nights, in the real engine with final art, sound and one port | Would a stranger finish it and want more? |
+| **3. Ship and people** | All upgrades, crew, the three sides, port scenes | Do choices feel like they matter? |
+| **4. The Shallows** | Second sea | Is the chart still a fresh puzzle? |
+| **5. The Ice and The Ring** | Third and fourth seas, all endings | Does the story land? |
+| **6. After the story** | Daily run, free nights, difficulty settings | Do people come back tomorrow? |
+| **7. Release** | Real phone testing, signing, debug hooks removed, store page | Only when the owner says so |
+
+If it has to be smaller, cut in this order: free nights, The Ice, crew. Steps 1, 2 and 3 with The Shallows would already be a complete small game.
+
+## Risks
+
+- **The chart gets solved.** If every night has one obvious line, planning dies. Answer: each sea adds a rule, and the chart is never fully certain.
+- **Sameness.** Thirty-two trips from left to right. Answer: different goals (two buyers, a rendezvous with a moving ship, a decoy run, an escort).
+- **Too much text on a phone.** Answer: no screen longer than about 60 words, and all of it can be skipped.
+- **Balance.** Bots can show that a plan pays better than no plan. Only people can show that it's fun.
+- **Real phones.** Nothing has been measured on one yet. Step 2 needs that before more seas are built.
+
+## Decisions for the owner
+
+1. Approve replacing hand steering with orders and redrawing.
+2. Approve the size: four seas and 32 nights, or the smaller version.
+3. Later, before release: how it earns money. Suggestion: first sea free, one payment for the rest, no ads.

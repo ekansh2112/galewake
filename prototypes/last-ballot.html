@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Last Ballot prototype</title>
+<meta name="claude:search" content="A playable game prototype about running an election. The player plans routes for vans, a boat, hill walkers and a helicopter so every village can vote, then adapts to floods, storms and hard choices before the boxes are due. Illustrated map of a river delta with violet ink. Logistics and route planning.">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;min-height:44px;touch-action:manipulation}
+button:disabled{opacity:.38;cursor:default}
+canvas{display:block;touch-action:none}
+#app{position:relative;height:100%;user-select:none;-webkit-user-select:none}
+.sheet{position:absolute;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;z-index:20}
+.sheet[hidden],[hidden]{display:none!important}
+#mute svg,#pause svg{display:block}
+
+body{color-scheme:light;background:#1c6a86;color:#25103b;font:16px/1.4 Archivo,system-ui,sans-serif}
+#app{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
+#top{display:flex;align-items:center;gap:6px 14px;padding:7px 12px;background:#4b1f78;color:#fff}
+#clock{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+#top p{margin:0;font-size:14px;line-height:1.25;flex:1}#top p b{font-size:16px}
+#top button{background:#6a3a9c;border-radius:10px;padding:0 11px;min-height:40px;font-weight:600}
+#stage{position:relative;overflow:hidden}#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#say{position:absolute;left:10px;right:10px;bottom:8px;margin:auto;width:fit-content;max-width:min(460px,calc(100% - 20px));background:#25103b;color:#fff;border-radius:12px;padding:8px 13px;font-size:15px;pointer-events:none;text-align:center}
+#desk{background:#fff;padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px));display:grid;gap:5px}
+.crew{display:grid;grid-template-columns:30px minmax(0,1fr) 44px;gap:0 9px;align-items:center;border-radius:12px;padding:3px 2px 3px 8px;background:#f1ebf7;text-align:left;min-height:46px;width:100%;position:relative}
+.crew.on{background:#25103b;color:#fff}.crew svg{width:30px;height:30px}
+.crew .t{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600;white-space:nowrap}.crew .t span:last-child{font-variant-numeric:tabular-nums}.late{color:#c8102e}.on .late{color:#ff9aa8}
+.line{height:10px;border-radius:5px;background:#d9cde6;position:relative;overflow:hidden;margin-top:3px}.on .line{background:#57407a}
+.line i{position:absolute;top:0;bottom:0;opacity:.45}.line i.v{opacity:1}.line u{position:absolute;top:0;bottom:0;width:2px;background:#c8102e}
+.crew .x{min-height:40px;border-radius:10px;background:#0000;font-size:14px;font-weight:600;padding:0;display:grid;place-items:center}
+#go{background:#4b1f78;color:#fff;border-radius:12px;font-weight:800;font-size:18px;min-height:50px}
+.sheet{background:#1c6a86cc}.t .sheet{background:none}.t #top,.t #desk{display:none}.t #stage{grid-row:1/-1;grid-column:1/-1}.card{background:#fff;border-radius:20px;padding:24px;width:min(540px,100%);display:grid;gap:13px;box-shadow:0 9px 0 #12475a}
+.card h1{font-size:clamp(40px,10vw,52px);line-height:1;margin:0;font-weight:800}.card h2{font-size:30px;line-height:1.08;margin:0}.card p,.card ol{margin:0}.card ol{padding-left:22px;display:grid;gap:6px}
+.card .go{background:#4b1f78;color:#fff;font-weight:800;font-size:19px;border-radius:13px;min-height:56px;padding:8px 14px}.card .alt{background:#e7dcf1;border-radius:13px;font-weight:600;padding:8px 14px;min-height:56px}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sum div{background:#f1ebf7;border-radius:12px;padding:10px;font-size:14px}.sum b{display:block;font-size:22px}
+.stamp{justify-self:start;border:4px solid;border-radius:10px;padding:4px 14px;font-weight:800;font-size:24px;transform:rotate(-3deg);color:#4b1f78}.stamp.bad{color:#c8102e}
+@media(min-width:600px) and (min-aspect-ratio:1/1){#app{grid-template:auto minmax(0,1fr)/minmax(0,1fr) clamp(250px,32vw,340px)}#top{grid-column:1/-1}#desk{align-content:start;padding:14px;gap:9px}.crew{min-height:62px}#desk{overflow:auto}}
+@media(min-width:600px) and (min-aspect-ratio:1/1) and (max-height:520px){#desk{padding:6px;gap:4px}.crew{min-height:44px;grid-template-columns:24px minmax(0,1fr) 40px;gap:0 6px}.crew svg{width:24px}.crew .t{font-size:13px}#go{min-height:44px;font-size:15px}.card{padding:14px 18px;gap:8px}.card h1{font-size:34px}}
+</style></head><body>
+<div id="app">
+  <div id="top"><div id="clock">06:00</div><p id="tally"></p><button id="mute"></button><button id="pause"></button></div>
+  <div id="stage"><canvas id="c"></canvas><div id="say" hidden></div></div>
+  <div id="desk"></div>
+  <div class="sheet" id="sheet"></div>
+</div>
+<script>
+{
+const $ = (q) => document.querySelector(q);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const shuffle = (list) => list.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+const store = {
+  get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window */ } },
+};
+const sound = {
+  on: true, ctx: null,
+  start() { try { this.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume(); } catch { /* no audio */ } },
+  tone(freq, dur = 0.12, type = "sine", vol = 0.08, to = freq, delay = 0) {
+    if (!this.on || !this.ctx) return;
+    const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise(dur = 0.2, vol = 0.06, freq = 900) {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, b = c.createBuffer(1, c.sampleRate * dur, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = b; f.type = "lowpass"; f.frequency.value = freq; g.gain.value = vol; s.connect(f).connect(g).connect(c.destination); s.start();
+  },
+  chord(notes, vol = 0.06) { notes.forEach((n, i) => this.tone(n, 0.5, "triangle", vol, n, i * 0.09)); },
+};
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ICONS = { on: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8q4 4 0 8M18.5 5.5q7 6.5 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', off: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 9l6 6m0-6l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', pause: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>' };
+function soundButton() { const b = $("#mute"); b.innerHTML = sound.on ? ICONS.on : ICONS.off; b.setAttribute("aria-label", sound.on ? "Turn sound off" : "Turn sound on"); }
+function setupButtons() { $("#pause").innerHTML = ICONS.pause; $("#pause").setAttribute("aria-label", "Pause"); soundButton(); $("#mute").onclick = () => { sound.on = !sound.on; soundButton(); }; }
+
+// ---------- Numbers to change ----------
+const START = 6, OPEN = 7, DUE = 18;      // boxes must be home by DUE
+const HOUR = 6.5;                          // real seconds per hour
+const voteTime = (people) => 0.4 + people / 450;
+const KINDS = {
+  van: { name: "Van", roads: ["road"], speed: 125, cap: 1200 },
+  boat: { name: "Boat", roads: ["water"], speed: 120, cap: 450 },
+  hill: { name: "Hill team", roads: ["trail", "road"], speed: 59, cap: 90 },
+  heli: { name: "Helicopter", roads: [], speed: 430, cap: 200, fuel: 1150 },
+};
+const PLACE = {
+  hq: [430, 415, 0, "Halden"], x: [410, 268, 0, ""], brack: [245, 480, 420, "Brack"], tamsin: [640, 225, 380, "Tamsin"], orrin: [185, 305, 210, "Orrin"],
+  fen: [655, 505, 160, "Fen Harbour"], merrow: [850, 400, 140, "Merrow"], skerry: [905, 615, 12, "Skerry Light"], pell: [735, 640, 90, "Pell Cove"],
+  cairn: [320, 135, 65, "High Cairn"], ridge: [120, 105, 1, "Lone Ridge"], sands: [880, 165, 180, "Long Sands"], quarry: [425, 600, 300, "The Quarry"],
+};
+const ROADS = [["hq", "brack", "road"], ["hq", "x", "road"], ["x", "orrin", "road"], ["brack", "orrin", "road"], ["hq", "fen", "road"], ["x", "tamsin", "road", "North Bridge"], ["fen", "tamsin", "road"], ["hq", "quarry", "road"], ["quarry", "brack", "road"],
+  ["fen", "merrow", "water"], ["merrow", "sands", "water"], ["fen", "pell", "water"], ["pell", "skerry", "water"], ["merrow", "skerry", "water"], ["orrin", "cairn", "trail"], ["x", "cairn", "trail"], ["cairn", "ridge", "trail"], ["orrin", "ridge", "trail"]];
+const CREWS = { a: ["van", "hq", "Van one", "#7a3fb0"], b: ["van", "hq", "Van two", "#e4572e"], s: ["boat", "fen", "Boat", "#0a84b5"], w: ["hill", "orrin", "Hill team", "#3d8b37"], h: ["heli", "hq", "Helicopter", "#d81e7a"] };
+const DAYS = [
+  { name: "Council vote", goal: 0.8, crews: "abs", places: ["brack", "tamsin", "orrin", "fen", "merrow"], text: "A small one to learn the roads. Five places, two vans, one boat." },
+  { name: "Regional vote", goal: 0.85, crews: "absw", places: ["brack", "tamsin", "orrin", "fen", "merrow", "quarry", "pell", "sands", "cairn"], text: "Nine places and four crews. It has rained all week and the river is high." },
+  { name: "National vote", goal: 0.9, crews: "abswh", places: ["brack", "tamsin", "orrin", "fen", "merrow", "quarry", "pell", "sands", "cairn", "skerry", "ridge"], text: "Everyone is watching. The law says every voter must be reached, even the one on Lone Ridge." },
+];
+
+const cv = $("#c"), g = cv.getContext("2d");
+let W = 0, H = 0, k = 1, ox = 0, oy = 0, flip = false, map = null, time = 0, bits = [], mode = "title", paused = false, best = store.get("ballot.best") || 0;
+let S = { n: 0, trust: 3, score: 0 }, D = null;
+
+const hhmm = (t) => { const m = Math.floor(t * 60 + 0.001); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+const at = (id) => { const p = PLACE[id]; return flip ? { x: ox + (700 - p[1]) * k, y: oy + p[0] * k } : { x: ox + p[0] * k, y: oy + p[1] * k }; };
+const pt = (x, y) => (flip ? [(700 - y) * k, x * k] : [x * k, y * k]);
+const dist = (a, b) => Math.hypot(PLACE[a][0] - PLACE[b][0], PLACE[a][1] - PLACE[b][1]);
+
+// ---------- Routes and schedule ----------
+function speedOf(c, kind, t) { const K = KINDS[c.kind]; return K.speed * (c.fast || 1) * (c.kind === "hill" && kind === "road" ? 1.3 : 1) * (c.kind === "boat" && D.storm && t < 14 ? 0.5 : 1); }
+function path(c, from, to, t) {
+  if (from === to) return []; if (c.kind === "heli") return [[from, to, "air"]];
+  const cost = { [from]: 0 }, via = {}, open = [from], seen = new Set();
+  while (open.length) { open.sort((a, b) => cost[a] - cost[b]); const n = open.shift(); if (n === to) break; if (seen.has(n)) continue; seen.add(n);
+    for (const [a, b, kind, name] of ROADS) { if (!KINDS[c.kind].roads.includes(kind) || (name && D.flood && name === "North Bridge")) continue; const m = a === n ? b : b === n ? a : null; if (!m) continue;
+      const q = cost[n] + dist(n, m) / speedOf(c, kind, t); if (cost[m] === undefined || q < cost[m]) { cost[m] = q; via[m] = [n, kind]; open.push(m); } } }
+  if (cost[to] === undefined) return null; const out = []; for (let n = to; n !== from; n = via[n][0]) out.unshift([via[n][0], n, via[n][1]]); return out;
+}
+/** Everything after this moment is worked out again from the stops still ahead. */
+function plan(c) {
+  const now = D.t; c.segs = c.segs.filter((s) => s.a <= now && !(s.a === now && !s.begun)); const cur = c.segs[c.segs.length - 1];
+  let node = cur ? cur.to : c.base, t = cur ? Math.max(cur.b, now) : now; if (c.wait && t < c.wait) t = c.wait;
+  const go = (to) => { const p = path(c, node, to, t); if (!p) return false; for (const [a, b, kind] of p) { const d = dist(a, b) / speedOf(c, kind, t); c.segs.push({ type: "go", from: a, to: b, a: t, b: t + d, kind }); t += d; } node = to; return true; };
+  c.stops = c.stops.filter((v) => { if (!go(v)) return false; const s = Math.max(t, OPEN); t = s + voteTime(D.v[v].voters); c.segs.push({ type: "vote", from: v, to: v, a: s, b: t }); return true; });
+  if (node !== c.base) go(c.base); c.eta = c.segs.length && (c.stops.length || t > now) ? t : 0;
+}
+const load = (c) => c.box + c.stops.reduce((n, v) => n + D.v[v].voters, 0) + (c.now ? D.v[c.now].voters : 0);
+const canReach = (c, v) => (c.kind === "heli" ? dist("hq", v) * 2 <= KINDS.heli.fuel : path(c, c.base, v, D.t) !== null);
+function fuel(c, stops) { let d = 0, n = c.base; for (const v of [...stops, c.base]) { d += dist(n, v); n = v; } return d; }
+
+function newGame() { S = { n: 0, trust: 3, score: 0, all: 0 }; brief(); }
+function startDay() {
+  const d = DAYS[S.n]; D = { d, t: START, v: {}, crews: [], counted: 0, flood: false, storm: false, done: new Set(), news: [], people: [] };
+  for (const id of d.places) D.v[id] = { voters: PLACE[id][2], state: "", by: null };
+  D.total = Object.values(D.v).reduce((n, v) => n + v.voters, 0);
+  for (const key of d.crews) { const [kind, base, name, color] = CREWS[key]; D.crews.push({ key, kind, base, name, color, stops: [], segs: [], box: 0, eta: 0, now: null }); }
+  D.sel = D.crews[0]; mode = "plan"; paused = false; $("#sheet").hidden = true; layout(); D.crews.forEach(plan); say("Pick a crew, then tap villages in the order to visit them."); desk();
+}
+function say(text, keep) { const s = $("#say"); s.textContent = text; s.hidden = false; clearTimeout(say.timer); if (!keep && mode === "run") say.timer = setTimeout(() => (s.hidden = true), 4200); }
+
+function tapPlace(id) {
+  if (!["plan", "run"].includes(mode) || paused || !D.v[id]) return; const c = D.sel, v = D.v[id]; if (v.state) return say(PLACE[id][3] + " has already voted.");
+  const owner = D.crews.find((q) => q.stops.includes(id));
+  if (owner) { owner.stops = owner.stops.filter((s) => s !== id); plan(owner); sound.tone(300, 0.08, "triangle", 0.05); if (owner === c) { desk(); return; } }
+  if (!canReach(c, id)) { desk(); return say(`${c.name} can’t get to ${PLACE[id][3]}.`); }
+  if (load(c) + v.voters > KINDS[c.kind].cap) { desk(); return say(`${c.name} carries ${KINDS[c.kind].cap} ballots at most.`); }
+  if (c.kind === "heli" && (c.flown || fuel(c, [...c.stops, id]) > KINDS.heli.fuel)) { desk(); return say(c.flown ? "The helicopter has fuel for one flight a day." : "Not enough fuel for that flight."); }
+  c.stops.push(id); plan(c); $("#say").hidden = true; sound.tone(520, 0.08, "triangle", 0.06, 700); desk();
+}
+
+// ---------- Running the day ----------
+function step(dt) {
+  time += dt; for (const b of bits) { b.t -= dt; b.y -= 26 * dt; } bits = bits.filter((b) => b.t > 0);
+  if (mode !== "run" || paused) return; const was = D.t; D.t = Math.min(DUE, D.t + dt / HOUR);
+  for (const c of D.crews) for (const s of c.segs) {
+    if (!s.begun && s.a <= D.t) { s.begun = true; if (c.kind === "heli") c.flown = true; if (s.type === "vote") { c.now = s.to; c.stops = c.stops.filter((v) => v !== s.to); D.v[s.to].state = "voting"; D.v[s.to].by = c; sound.tone(620, 0.1, "triangle", 0.05); } }
+    if (s.begun && !s.over && s.b <= D.t) { s.over = true; if (s.type === "vote") { const v = D.v[s.to]; v.state = "done"; c.box += v.voters; c.now = null; note(s.to, "+" + v.voters, c.color); sound.chord([659, 880], 0.05); if (s.to === "ridge") say("Ama Reyl, 81, voted. She had the kettle on."); trigger("voted", c, s); }
+      if (s.to === c.base && c.box && !c.segs.some((q) => !q.begun && q.type === "vote" && q.a <= s.b + 0.001)) { D.counted += c.box; note(c.base, c.box + " counted", "#25103b"); for (const v of Object.values(D.v)) if (v.by === c && v.state === "done") v.state = "counted"; c.box = 0; sound.chord([523, 659, 784], 0.06); } }
+  }
+  for (const e of EVENTS) if (e.day === S.n && e.at && was < e.at && D.t >= e.at && !D.done.has(e.id)) { D.done.add(e.id); fire(e); break; }
+  if (D.storm && was < 14 && D.t >= 14) { D.storm = false; D.crews.forEach((c) => { c.wait = 0; plan(c); }); say("The storm has passed."); }
+  tick(); const idle = D.crews.every((c) => !c.box && c.segs.every((s) => s.over));
+  if (D.t >= DUE || (idle && (D.counted >= D.total - (D.lost || 0) || D.t > 16.5))) finish();
+}
+function note(id, text, color) { const p = at(id); bits.push({ x: p.x, y: p.y - 34, text, color, t: 1.8 }); }
+function trigger(kind, c, seg) { for (const e of EVENTS) if (e.day === S.n && e.on === kind && !D.done.has(e.id) && (!e.where || e.where === seg.to)) { D.done.add(e.id); return fire(e, c, seg); } }
+const EVENTS = [
+  { id: "flood", day: 1, at: 9.3, head: "The North Bridge is under water", text: "No vehicle can cross to Tamsin that way until tomorrow. Crews will take the harbour road instead. Check who will now be late.", run() { D.flood = true; } },
+  { id: "queue", day: 1, on: "voted", where: "quarry", head: "80 people are still in line", text: "The Quarry’s night shift has just come up. Your crew is packing away.", a: ["Stay another 45 minutes", (c) => { const t = D.t; c.segs = c.segs.filter((s) => s.begun); c.segs.push({ type: "vote2", from: "quarry", to: "quarry", a: t, b: t + 0.75, begun: true }); }], b: ["Close on time, lose 80 votes", (c) => { c.box -= 80; D.lost = 80; S.trust--; }], after: "Turning people away costs trust." },
+  { id: "escort", day: 2, at: 8.4, head: "An offer from Voss’s people", text: "Candidate Voss’s team will escort Van one through the traffic. It would be much faster. It would also be photographed.", a: ["Accept, Van one drives 40% faster", () => { D.crews[0].fast = 1.4; S.trust--; }], b: ["Decline politely", () => {}], after: "An election has to look fair too." },
+  { id: "storm", day: 2, at: 10.5, head: "A storm is coming in from the sea", text: "Until 14:00 the boat runs at half speed, and the helicopter can’t take off if it’s still on the ground.", run() { D.storm = true; D.crews.forEach((c) => { if (c.kind === "heli" && !c.flown) c.wait = 14; }); } },
+  { id: "seal", day: 2, at: 14.4, head: "The seal on a box is broken", text: "Van two’s crew swear nobody touched it. 120 ballots are inside.", a: ["Report it and set 120 ballots aside", () => { D.lost = (D.lost || 0) + 120; D.counted -= 120; }], b: ["Put on a new seal, say nothing", () => { S.trust--; }], after: "If anyone finds out, the whole count is in doubt." },
+];
+function fire(e, c, seg) {
+  paused = true; sound.tone(330, 0.25, "square", 0.04, 250);
+  const end = (fn) => { fn?.(c, seg); D.crews.forEach(plan); paused = false; $("#sheet").hidden = true; desk(); if (S.trust <= 0) finish(); };
+  sheet(`<p>${hhmm(D.t)}, on the radio</p><h2>${e.head}</h2><p>${e.text}</p>${e.after ? `<p><b>${e.after}</b></p>` : ""}` + (e.a ? `<button class="alt" id="ea">${e.a[0]}</button><button class="alt" id="eb">${e.b[0]}</button>` : `<button class="go" id="ea">Back to the map</button>`));
+  $("#ea").onclick = () => end(e.a ? e.a[1] : e.run); if (e.b) $("#eb").onclick = () => end(e.b[1]);
+}
+function finish() {
+  if (mode !== "run") return; mode = "report"; const d = D.d, out = D.crews.reduce((n, c) => n + c.box, 0), missed = d.places.filter((id) => !D.v[id].state), pct = D.counted / D.total, ok = pct >= d.goal && S.trust > 0;
+  if (ok) S.score += Math.round(pct * 100); if (!missed.length) S.all++; ok ? sound.chord([523, 659, 784, 1046]) : sound.chord([392, 330, 262]);
+  const last = S.n === 2;
+  const text = S.trust <= 0 ? "Nobody believes the result any more. That matters more than the number." : missed.includes("ridge") ? "Ama Reyl waited by her door on Lone Ridge until dark. Nobody came." : missed.length ? "Never reached: " + missed.map((m) => PLACE[m][3]).join(", ") + "." : out ? "Everyone voted, but one box didn’t make it home in time." : "Every single village voted.";
+  sheet(`<div class="stamp ${ok ? "" : "bad"}">${ok ? "Result certified" : "Result challenged"}</div><h2>${Math.round(pct * 100)}% of votes counted</h2><p>${text}</p>
+  <div class="sum"><div><b>${D.counted}</b>counted</div><div><b>${out}</b>still on the road</div><div><b>${Math.max(0, S.trust)}/3</b>trust</div></div><p>You needed ${Math.round(d.goal * 100)}%.</p>
+  <button class="go" id="play">${!ok ? "Run this vote again" : last ? "See the verdict" : "Next election"}</button>`);
+  $("#play").onclick = () => { if (!ok) { S.trust = Math.max(2, S.trust); startDay(); } else if (last) verdict(); else { S.n++; brief(); } };
+}
+function verdict() {
+  mode = "end"; const score = Math.round(S.score / 3), rec = score > best; if (rec) { best = score; store.set("ballot.best", best); }
+  sheet(`<h1>${score}% turnout</h1><p>${S.all === 3 ? "Three elections and not one village left out. They’ll teach this one." : "Three results certified. In " + (3 - S.all) + (S.all === 2 ? " of them, someone" : " of them, people") + " never got the chance to vote."}</p><p>${S.trust === 3 ? "You never took a shortcut that had to be explained." : "People still ask about the decisions you made on the radio."}</p><p>${rec ? "Your best so far." : "Best: " + best + "%."}</p><button class="go" id="play">Run them again</button>`);
+  $("#play").onclick = newGame;
+}
+
+// ---------- Desk ----------
+const ICON = { van: "<path d='M3 9h15l6 7h3v8H3z'/><circle cx='9' cy='25' r='3.4' fill='#25103b' stroke='#fff'/><circle cx='21' cy='25' r='3.4' fill='#25103b' stroke='#fff'/>", boat: "<path d='M3 18h24l-5 8H8zM13 4v12H6zM15 7l7 9h-7z'/>", hill: "<circle cx='15' cy='6' r='4'/><path d='M12 11h6l2 9h-3l1 8h-3l-1-7-3 7H8l4-10z'/>", heli: "<path d='M2 6h22v2H2zM12 8h2v4h3a8 8 0 018 8H10l-2-5H2v-3h8z'/><path d='M8 24h18v2H8z'/>" };
+const pos = (t) => ((t - START) / (DUE - START)) * 100;
+function desk() {
+  const el = $("#desk"); el.innerHTML = "";
+  for (const c of D.crews) {
+    const b = document.createElement("button"), late = c.eta > DUE + 0.001; b.className = "crew" + (c === D.sel ? " on" : ""); b.id = "crew-" + c.key;
+    b.innerHTML = `<svg viewBox="0 0 30 30" fill="${c.color}">${ICON[c.kind]}</svg><div><div class="t"><span>${c.name} ${load(c)}/${KINDS[c.kind].cap}</span><span class="${late ? "late" : ""}">${c.eta ? "home " + (late && c.eta >= 24 ? "too late" : hhmm(c.eta)) : mode === "run" ? "waiting" : "no stops"}</span></div><div class="line">${c.segs.map((s) => `<i class="${s.type === "go" ? "" : "v"}" style="left:${pos(s.a)}%;width:${pos(s.b) - pos(s.a)}%;background:${c.color}"></i>`).join("")}<u style="left:${pos(D.t)}%"></u></div></div><span class="x" role="button">${c.stops.length ? "Undo" : ""}</span>`;
+    b.onclick = (e) => { if (paused) return; D.sel = c; if (e.target.className === "x" && c.stops.length) { c.stops.pop(); plan(c); } sound.tone(440, 0.05, "triangle", 0.05); desk(); }; el.append(b);
+  }
+  if (mode === "plan") { const b = document.createElement("button"); b.id = "go"; const left = D.d.places.filter((id) => !D.crews.some((c) => c.stops.includes(id))).length; b.textContent = left ? `Send them out (${left} not covered)` : "Send them out"; b.disabled = left === D.d.places.length; b.onclick = () => { mode = "run"; sound.chord([392, 523, 659]); say("You can still change any stop while they’re on the road."); desk(); layout(); }; el.append(b); }
+  tick();
+}
+function tick() { $("#clock").textContent = hhmm(D.t); $("#tally").innerHTML = `<b>${D.counted}</b> of ${D.total} counted<br>need ${Math.round(D.d.goal * 100)}%, trust ${Math.max(0, S.trust)}/3`; const p = pos(D.t) + "%"; document.querySelectorAll(".line u").forEach((u) => (u.style.left = p)); }
+function sheet(html) { const s = $("#sheet"); s.innerHTML = `<div class="card">${html}</div>`; s.hidden = false; }
+function title() {
+  mode = "title"; S.n = 2; startDay(); mode = "title"; $("#say").hidden = true; $("#app").classList.add("t"); layout();
+  sheet(`<h1>Last Ballot</h1><p>You run the election in a river country with one good bridge. Every voter must be reached, and every box must be home by 18:00.</p><ol><li>Pick a crew, then tap villages in the order to visit.</li><li>Watch each crew’s load and the time they’ll be home.</li><li>Send them out. When things go wrong, change the plan.</li></ol><button class="go" id="play">Take the job</button><p style="font-size:14px">${best ? "Best: " + best + "% turnout." : "Three elections, about five minutes."} Keys: 1 to 5 pick a crew, P pauses.</p>`);
+  $("#play").onclick = () => { sound.start(); newGame(); };
+}
+function brief() { const d = DAYS[S.n]; mode = "brief"; $("#app").classList.remove("t"); layout(); sheet(`<p>Election ${S.n + 1} of 3</p><h2>${d.name}</h2><p>${d.text}</p><div class="sum"><div><b>${d.places.length}</b>places</div><div><b>${d.crews.length}</b>crews</div><div><b>${Math.round(d.goal * 100)}%</b>votes needed</div></div><button class="go" id="play">Plan the routes</button>`); $("#play").onclick = () => { sound.start(); startDay(); }; }
+
+// ---------- Drawing ----------
+const LAND = [[-60, -60], [520, -60], [700, 30], [790, 110], [770, 250], [745, 330], [760, 430], [700, 500], [690, 560], [600, 640], [560, 780], [-60, 780]];
+const ISLES = [[[795, 350], [860, 335], [925, 375], [915, 440], [850, 465], [790, 430]], [[820, 110], [890, 95], [955, 145], [945, 205], [870, 225], [815, 180]], [[690, 605], [745, 590], [800, 630], [785, 685], [715, 690], [675, 650]], [[875, 590], [910, 575], [945, 605], [930, 645], [880, 645]]];
+const RIVER = [[500, -60], [520, 90], [500, 230], [560, 330], [650, 385], [780, 400]];
+function blob(c, pts) { c.beginPath(); pts.forEach((p, i) => { const n = pts[(i + 1) % pts.length], a = pt(...p), b = pt(...n), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; i ? c.quadraticCurveTo(a[0], a[1], m[0], m[1]) : c.moveTo(m[0], m[1]); }); const a = pt(...pts[0]), b = pt(...pts[1]); c.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); c.closePath(); }
+function smooth(c, pts) { c.beginPath(); pts.forEach((p, i) => { const a = pt(...p); if (!i) return c.moveTo(...a); const n = pts[i + 1]; if (!n) return c.lineTo(...a); const b = pt(...n); c.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); }); }
+function paintMap(d) {
+  map = document.createElement("canvas"); map.width = W * d; map.height = H * d; const c = map.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
+  c.fillStyle = "#1c6a86"; c.fillRect(0, 0, W, H); c.save(); c.translate(ox, oy); c.lineJoin = c.lineCap = "round";
+  const seed = new Math.seed(7), lands = [LAND, ...ISLES], z = Math.max(8, 15 * k);
+  for (const [w, col] of [[60, "#26809b"], [30, "#3b9bb1"], [12, "#d8f1ee"]]) for (const l of lands) { c.save(); c.translate(0, z); blob(c, l); c.lineWidth = w * k; c.strokeStyle = col; c.stroke(); c.restore(); }
+  for (const l of lands) { for (let i = Math.ceil(z); i > 0; i--) { c.save(); c.translate(0, i); blob(c, l); c.fillStyle = i > z * 0.55 ? "#8a5a34" : "#b07a45"; c.fill(); c.restore(); } blob(c, l); c.fillStyle = "#b8cb68"; c.fill(); c.lineWidth = 7 * k; c.strokeStyle = "#e9dc98"; c.stroke(); }
+  c.save(); blob(c, LAND); c.clip(); for (let i = 0; i < 46; i++) { const p = pt(seed() * 800, seed() * 720), r = (30 + seed() * 55) * k; c.fillStyle = ["#a9bf5a", "#c6d57a", "#d8cf74", "#9fb653"][i % 4]; c.beginPath(); c.ellipse(p[0], p[1], r * 1.5, r * 0.7, seed() * 3, 0, 7); c.fill(); } c.restore();
+  smooth(c, RIVER); c.lineWidth = 50 * k; c.strokeStyle = "#8a5a34"; c.stroke(); c.save(); c.translate(0, z * 0.35); smooth(c, RIVER); c.lineWidth = 40 * k; c.strokeStyle = "#26809b"; c.stroke(); smooth(c, RIVER); c.lineWidth = 15 * k; c.strokeStyle = "#3b9bb1"; c.stroke(); c.restore();
+  for (const [a, b, kind, name] of ROADS) { const A = pt(...PLACE[a]), B = pt(...PLACE[b]); c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.setLineDash(kind === "road" ? [] : kind === "trail" ? [3 * k, 11 * k] : [12 * k, 12 * k]); if (kind === "road") { c.lineWidth = 16 * k; c.strokeStyle = "#8d7a4f"; c.stroke(); } c.lineWidth = (kind === "road" ? 11 : kind === "trail" ? 7 : 3) * k; c.strokeStyle = kind === "road" ? "#f3e7bd" : kind === "trail" ? "#7a5a30" : "#9fd6e0"; c.stroke(); } c.setLineDash([]);
+  const things = []; const clear = (x, y, r) => Object.values(PLACE).every((p) => Math.hypot(p[0] - x, p[1] - y) > r) && ROADS.every(([a, b, kd]) => { const A = PLACE[a], B = PLACE[b], t = clamp(((x - A[0]) * (B[0] - A[0]) + (y - A[1]) * (B[1] - A[1])) / (dist(a, b) ** 2), 0, 1); return Math.hypot(A[0] + (B[0] - A[0]) * t - x, A[1] + (B[1] - A[1]) * t - y) > (kd === "water" ? 0 : 20); });
+  for (const [x, y, s] of [[215, 185, 1.25], [60, 190, 1.1], [215, 60, 1.35], [410, 55, 1.1], [40, 40, 1.2], [75, 400, 0.7], [620, 90, 0.8], [330, 215, 0.6]]) things.push([x, y, "peak", s]);
+  for (let i = 0; i < 420 && things.length < 125; i++) { const x = 15 + seed() * 715, y = 15 + seed() * 660; if (x > 600 && y > 560) continue; if (!clear(x, y, 62) || Math.abs(x - 520 - Math.max(0, y - 240) * 1.1) < 55 || things.some((q) => q[2] === "peak" && Math.hypot(q[0] - x, q[1] - y) < 62 * q[3])) continue; things.push([x, y, "tree", 0.8 + seed() * 0.6]); }
+  things.map((q) => [...pt(q[0], q[1]), q[2], q[3] * k]).sort((a, b) => a[1] - b[1]).forEach(([x, y, what, s]) => { c.save(); c.translate(x, y); c.scale(s, s);
+    if (what === "peak") { c.fillStyle = "#25103b2e"; c.beginPath(); c.ellipse(26, 6, 76, 20, 0, 0, 7); c.fill(); c.fillStyle = "#8f8a78"; c.beginPath(); c.moveTo(-62, 8); c.quadraticCurveTo(-30, -30, -6, -92); c.quadraticCurveTo(4, -102, 12, -86); c.quadraticCurveTo(34, -34, 62, 8); c.quadraticCurveTo(0, 24, -62, 8); c.fill(); c.fillStyle = "#6c6660"; c.beginPath(); c.moveTo(4, -96); c.quadraticCurveTo(34, -34, 62, 8); c.quadraticCurveTo(38, 16, 14, 15); c.quadraticCurveTo(20, -20, 4, -40); c.quadraticCurveTo(10, -66, 4, -96); c.fill(); c.fillStyle = "#fbfaf4"; c.beginPath(); c.moveTo(-20, -60); c.quadraticCurveTo(-4, -98, 4, -97); c.quadraticCurveTo(14, -90, 24, -58); c.lineTo(12, -66); c.lineTo(4, -50); c.lineTo(-7, -64); c.fill(); }
+    else { c.fillStyle = "#25103b2e"; c.beginPath(); c.ellipse(7, 1, 13, 5, 0, 0, 7); c.fill(); c.fillStyle = "#6b4526"; c.fillRect(-2, -9, 4, 9); c.fillStyle = "#4f8a3c"; c.beginPath(); c.arc(0, -17, 11, 0, 7); c.fill(); c.fillStyle = "#74ad4c"; c.beginPath(); c.arc(-3, -20, 7, 0, 7); c.fill(); } c.restore(); });
+  c.restore();
+}
+Math.seed = function (n) { let s = n; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
+function layout() {
+  const r = $("#stage").getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); if (!r.width || r.height < 2) return; W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+  const a = Math.min(W / 1000, H / 700), b = Math.min(W / 700, H / 1000); flip = innerHeight > innerWidth * 1.15; k = flip ? b : a; const mw = (flip ? 700 : 1000) * k, mh = (flip ? 1000 : 700) * k; ox = (W - mw) / 2; oy = (H - mh) / 2; paintMap(d);
+}
+addEventListener("resize", layout);
+
+function house(x, y, s, roof) { g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = "#25103b30"; g.fillRect(-6, -2, 24, 6); g.fillStyle = "#fff6e2"; g.fillRect(-8, -12, 11, 13); g.fillStyle = "#dcc9a6"; g.fillRect(3, -12, 7, 13); g.fillStyle = roof; g.beginPath(); g.moveTo(-10, -11); g.lineTo(-3, -21); g.lineTo(7, -21); g.lineTo(12, -11); g.fill(); g.fillStyle = "#25103b"; g.fillRect(-4, -6, 3, 7); g.restore(); }
+function where(c) { const s = [...c.segs].reverse().find((q) => q.a <= D.t && (q.begun || mode === "plan")) ; if (!s || (mode === "plan" && D.t <= START)) return { ...at(s ? s.to && c.base : c.base), still: true }; const A = at(s.from), B = at(s.to), t = clamp((D.t - s.a) / (s.b - s.a || 1), 0, 1); return { x: lerp(A.x, B.x, t), y: lerp(A.y, B.y, t), dx: B.x - A.x, still: s.type !== "go" || t >= 1 }; }
+function vehicle(c, p, i) {
+  const s = Math.max(0.62, k * 1.15), bob = p.still ? 0 : Math.sin(time * 12 + i) * 1.2; g.save(); g.translate(p.x + (p.still && c.now === null ? (i - 2) * 13 * s : 0), p.y + 4); if (p.dx < 0) g.scale(-1, 1); g.scale(s, s);
+  const air = c.kind === "heli" && !p.still ? -42 : 0; g.fillStyle = "#25103b44"; g.beginPath(); g.ellipse(4, 3, 19, 6, 0, 0, 7); g.fill(); g.translate(0, air + bob);
+  const box = () => { g.fillStyle = "#fff"; g.fillRect(-4, -5, 9, 8); g.fillStyle = "#4b1f78"; g.fillRect(-2, -4, 5, 2); };
+  if (c.kind === "van") { g.fillStyle = "#25103b"; for (const x of [-10, 10]) { g.beginPath(); g.arc(x, 0, 5, 0, 7); g.fill(); } g.fillStyle = c.color; g.beginPath(); g.roundRect(-18, -21, 27, 20, 3); g.fill(); g.beginPath(); g.roundRect(6, -15, 13, 14, 3); g.fill(); g.fillStyle = "#ffffff55"; g.fillRect(-18, -21, 27, 4); g.fillStyle = "#cfefff"; g.fillRect(10, -13, 7, 6); g.translate(-5, -8); box(); }
+  else if (c.kind === "boat") { g.fillStyle = "#7c4a26"; g.beginPath(); g.moveTo(-20, -8); g.lineTo(21, -8); g.quadraticCurveTo(15, 5, 8, 5); g.lineTo(-13, 5); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(0, -38); g.quadraticCurveTo(17, -24, 15, -11); g.lineTo(0, -11); g.fill(); g.fillStyle = c.color; g.beginPath(); g.moveTo(-3, -34); g.quadraticCurveTo(-15, -22, -14, -11); g.lineTo(-3, -11); g.fill(); g.fillStyle = "#4b2c14"; g.fillRect(-2, -40, 2, 32); }
+  else if (c.kind === "hill") for (const x of [-7, 6]) { g.fillStyle = "#3a2a1c"; const l = p.still ? 0 : Math.sin(time * 10 + x) * 3; g.fillRect(x - 3 + l, -7, 3, 8); g.fillRect(x + 1 - l, -7, 3, 8); g.fillStyle = c.color; g.beginPath(); g.roundRect(x - 5, -18, 10, 12, 3); g.fill(); g.fillStyle = "#e7b48a"; g.beginPath(); g.arc(x, -22, 4.5, 0, 7); g.fill(); g.fillStyle = "#4b1f78"; g.fillRect(x - 9, -17, 5, 8); }
+  else { g.fillStyle = c.color; g.beginPath(); g.ellipse(2, -12, 15, 10, 0, 0, 7); g.fill(); g.fillRect(-28, -16, 20, 5); g.fillRect(-30, -23, 4, 12); g.fillStyle = "#cfefff"; g.beginPath(); g.ellipse(9, -14, 7, 6, 0, 0, 7); g.fill(); g.strokeStyle = "#25103b"; g.lineWidth = 2.5; const w = air ? 27 * Math.cos(time * 30) : 27; g.beginPath(); g.moveTo(2 - w, -25); g.lineTo(2 + w, -25); g.moveTo(2, -22); g.lineTo(2, -25); g.moveTo(-9, 1); g.lineTo(14, 1); g.stroke(); }
+  g.restore();
+}
+function draw() {
+  if (!map || !D) return; g.drawImage(map, 0, 0, W, H);
+  g.fillStyle = "#ffffff66"; for (let i = 0; i < 26; i++) { const x = ((i * 137 + time * 7) % 260) + 770, y = (i * 83) % 720, p = pt(x, y); if (!ISLES.some((l) => Math.hypot(l.reduce((a, q) => a + q[0], 0) / l.length - x, l.reduce((a, q) => a + q[1], 0) / l.length - y) < 90)) g.fillRect(ox + p[0], oy + p[1], 12 * k + 2, 2); }
+  const A = at("x"), B = at("tamsin"), m = { x: lerp(A.x, B.x, 0.44), y: lerp(A.y, B.y, 0.44) }; g.save(); g.translate(m.x, m.y); g.rotate(Math.atan2(B.y - A.y, B.x - A.x)); g.scale(k, k); if (D.flood) { g.fillStyle = "#3b9bb1"; g.fillRect(-34, -17, 68, 34); g.fillStyle = "#c8102e"; g.fillRect(-32, -4, 64, 9); g.fillStyle = "#fff"; for (let i = -28; i < 30; i += 16) g.fillRect(i, -4, 8, 9); } else { g.fillStyle = "#6b4526"; g.fillRect(-36, -13, 72, 26); g.fillStyle = "#f3e7bd"; g.fillRect(-36, -8, 72, 16); } g.restore();
+  // Planned routes, the chosen crew's on top.
+  g.lineCap = "round"; for (const c of [...D.crews].sort((a, b) => (a === D.sel) - (b === D.sel))) { const on = c === D.sel; g.strokeStyle = c.color; g.globalAlpha = on ? 1 : 0.55; g.lineWidth = Math.max(2.5, (on ? 8 : 5) * k); g.setLineDash([10 * k + 3, 9 * k + 4]); g.lineDashOffset = -time * 24; for (const s of c.segs) { if (s.type !== "go" || s.over) continue; const a = at(s.from), b = at(s.to), o = (D.crews.indexOf(c) - 2) * 3 * k, n = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = (-(b.y - a.y) / n) * o, ny = ((b.x - a.x) / n) * o; g.beginPath(); g.moveTo(a.x + nx, a.y + ny); if (s.kind === "air") g.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 - 40 * k, b.x, b.y); else g.lineTo(b.x + nx, b.y + ny); g.stroke(); } } g.setLineDash([]); g.globalAlpha = 1;
+  const ids = ["hq", ...D.d.places].sort((a, b) => at(a).y - at(b).y), f = clamp(15 * k + 5, 12, 17);
+  for (const id of ids) { const p = at(id), v = D.v[id], n = id === "hq" ? 6 : v.voters < 5 ? 1 : v.voters < 100 ? 2 : v.voters < 250 ? 3 : 5, s = Math.max(0.6, k * 1.1);
+    const reach = mode !== "title" && v && !v.state && canReach(D.sel, id); if (reach) { g.strokeStyle = D.sel.color; g.lineWidth = 3; g.beginPath(); g.ellipse(p.x, p.y - 4, (34 + Math.sin(time * 4) * 2) * s, (22 + Math.sin(time * 4)) * s, 0, 0, 7); g.stroke(); }
+    for (let i = 0; i < n; i++) house(p.x + [0, -19, 18, -9, 12, -28][i] * s, p.y + [0, 3, 5, 12, 13, 12][i] * s - 6, s, id === "hq" ? "#4b1f78" : v.state === "done" || v.state === "counted" ? "#7a3fb0" : "#cf5b3a");
+    if (v?.state === "voting") { const c = v.by, sg = c.segs.find((q) => q.to === id && q.type === "vote"), left = Math.ceil((1 - (D.t - sg.a) / (sg.b - sg.a)) * Math.min(14, v.voters)); for (let i = 0; i < left; i++) { const x = p.x + (30 + i * 6) * s, y = p.y + 8 * s + Math.sin(i * 1.3) * 3; g.fillStyle = ["#e4572e", "#25103b", "#fff", "#2b7a9b"][i % 4]; g.fillRect(x - 2 * s, y - 7 * s, 4 * s, 8 * s); g.fillStyle = "#e7b48a"; g.beginPath(); g.arc(x, y - 10 * s, 2.8 * s, 0, 7); g.fill(); } }
+    const owner = v && D.crews.find((c) => c.stops.includes(id)), name = PLACE[id][3], full = W > 560 ? name + (v && !v.state ? " " + v.voters : "") : v && !v.state ? name.replace("Fen Harbour", "Fen").replace("The ", "").replace(" Light", "") + " " + v.voters : ""; g.font = `600 ${f}px Archivo,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; if (full) { const w = g.measureText(full).width + 12, y = p.y + 20 * s + f * 0.7; g.fillStyle = owner ? owner.color : id === "hq" ? "#4b1f78" : "#fffdf4"; g.beginPath(); g.roundRect(p.x - w / 2, y - f * 0.68, w, f * 1.36, 6); g.fill(); g.fillStyle = owner || id === "hq" ? "#fff" : "#25103b"; g.fillText(full, p.x, y + 1); }
+    if (owner) { g.fillStyle = owner.color; g.beginPath(); g.arc(p.x, p.y - 30 * s, 10, 0, 7); g.fill(); g.fillStyle = "#fff"; g.font = "800 13px Archivo,sans-serif"; g.fillText(owner.stops.indexOf(id) + 1, p.x, p.y - 29 * s); }
+    if (v?.state === "done" || v?.state === "counted") { g.strokeStyle = "#4b1f78"; g.fillStyle = v.state === "counted" ? "#4b1f78" : "#fff"; g.lineWidth = 3; g.beginPath(); g.arc(p.x, p.y - 32 * s, 9, 0, 7); g.fill(); g.stroke(); g.strokeStyle = v.state === "counted" ? "#fff" : "#4b1f78"; g.beginPath(); g.moveTo(p.x - 4, p.y - 32 * s); g.lineTo(p.x - 1, p.y - 32 * s + 4); g.lineTo(p.x + 5, p.y - 32 * s - 4); g.stroke(); } }
+  D.crews.map((c, i) => [c, where(c), i]).sort((a, b) => a[1].y - b[1].y).forEach(([c, p, i]) => vehicle(c, p, i));
+  if (D.storm) { g.fillStyle = "#25103b55"; g.fillRect(0, 0, W, H); g.strokeStyle = "#cfefff77"; g.lineWidth = 1.5; g.beginPath(); for (let i = 0; i < 90; i++) { const x = (i * 97 + time * 260) % (W + 60), y = (i * 53 + time * 700) % H; g.moveTo(x, y); g.lineTo(x - 5, y + 15); } g.stroke(); }
+  const t = D.t, dusk = t > 15.5 ? (t - 15.5) / 2.5 : t < 7.5 ? (7.5 - t) / 2.5 : 0; if (dusk) { g.fillStyle = t > 12 ? `rgba(116,32,120,${dusk * 0.34})` : `rgba(255,150,90,${dusk * 0.14})`; g.fillRect(0, 0, W, H); }
+  g.textAlign = "center"; for (const b of bits) { g.globalAlpha = clamp(b.t, 0, 1); g.font = "800 20px Archivo,sans-serif"; g.lineWidth = 5; g.strokeStyle = "#fff"; g.strokeText(b.text, b.x, b.y); g.fillStyle = b.color; g.fillText(b.text, b.x, b.y); } g.globalAlpha = 1;
+}
+
+// ---------- Input ----------
+cv.addEventListener("pointerdown", (e) => { if (!["plan", "run"].includes(mode) || paused) return; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let hit = null, near = 44; for (const id of D.d.places) { const p = at(id), d = Math.hypot(p.x - x, p.y - y); if (d < near) { near = d; hit = id; } } if (hit) tapPlace(hit); });
+function setPause(v) { if (!["plan", "run"].includes(mode) || (v && paused)) return; paused = v; if (v) { sheet(`<h2>Paused</h2><p>The whole district holds its breath.</p><button class="go" id="play">Keep going</button><button class="alt" id="quit">Start over</button>`); $("#play").onclick = () => setPause(false); $("#quit").onclick = title; } else $("#sheet").hidden = true; }
+$("#pause").onclick = () => setPause(true); document.addEventListener("visibilitychange", () => document.hidden && mode === "run" && setPause(true));
+setupButtons();
+addEventListener("keydown", (e) => { if (e.key === "p") setPause(true); const c = D?.crews[+e.key - 1]; if (c && !paused) { D.sel = c; desk(); } });
+let last = 0; function frame(t) { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; step(dt); draw(); requestAnimationFrame(frame); }
+window.__t = { get S() { return S; }, get D() { return D; }, get mode() { return mode; }, get paused() { return paused; }, step: (s) => { for (let i = 0; i < s * 30; i++) step(1 / 30); }, tapPlace, at, plan, canReach, load, KINDS, DAYS };
+title(); requestAnimationFrame(frame);
+}
+</script></body></html>
