@@ -28,7 +28,9 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
         // A sheet on top (a boarding, the pause menu) must be answered, or the run would wait on it forever.
         const sheet = document.getElementById("sheet")!;
         const answers = [...sheet.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.id !== "quit" && b.id !== "back");
-        if (!sheet.hidden && answers.length && random() < 0.8) answers[Math.floor(random() * answers.length)]!.click();
+        // A page with nothing but a way back is left by it
+        if (!sheet.hidden && !answers.length) document.getElementById("back")?.click();
+        else if (!sheet.hidden && answers.length && random() < 0.8) answers[Math.floor(random() * answers.length)]!.click();
         else if (random() < 0.5 || game.mode !== "sea") open[Math.floor(random() * open.length)]?.click();
         if (game.mode === "chart" && random() < 0.12) {
           const grips = [...game.chart.dots(), ...game.chart.handles()];
