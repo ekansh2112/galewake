@@ -1,8 +1,8 @@
 // The chart table: draw a line, slide the time, and see where everyone will be.
 import type { Standing } from "../core/campaign.ts";
 import { hint } from "../core/orders.ts";
-import { ISLES, LANE_HALF, PORT_A, PORT_B, RADAR, TICK, clamp, dist, laneY, type Pt, type Sample } from "../core/sea.ts";
-import { SIGHT, bandX, cloudX, forecast, now, routeOf, sightOf, stopAt, type Forecast, type Mark, type Meeting, type Voyage } from "../core/voyage.ts";
+import { LANE_HALF, TICK, clamp, dist, isDry, tideOver, type Pt, type Sample } from "../core/sea.ts";
+import { BERG_CORE, DRONE, SIGHT, bandX, cloudX, forecast, now, routeOf, sightOf, stopAt, type Forecast, type Mark, type Meeting, type Voyage } from "../core/voyage.ts";
 import type { SeaView } from "./seaView.ts";
 import { sound } from "./sound.ts";
 
@@ -17,6 +17,8 @@ export interface ChartOptions {
   title: string;
   /** Opened at sea, to redraw what's left of the line. */
   sea: boolean;
+  /** What's new tonight, said once above the time. */
+  note?: string;
   /** Explain the dots, for the very first chart. */
   teach: boolean;
   standing: Standing;
@@ -55,14 +57,14 @@ export class Chart {
     this.stuck = false;
     this.route = routeOf(this.v, this.marks);
     this.f = forecast(this.v, this.route);
-    const first = [...this.f.satellites.filter((s) => s.how === "open"), ...this.f.seen].sort((a, b) => a.t - b.t)[0];
+    const first = [...this.f.satellites.filter((s) => s.how === "open"), ...this.f.seen, ...this.f.ground, ...this.f.drones].sort((a, b) => a.t - b.t)[0];
     this.t = clamp(first?.t ?? now(this.v) + TICK, now(this.v), this.end);
     this.write();
   }
 
   private write(): void {
     const { f, options, v } = this;
-    const count = f.open + f.seen.length;
+    const count = f.open + f.seen.length + f.ground.length + f.drones.length;
     const mystery = v.patrols.some((p) => p.unknown);
     const title = this.stuck
       ? "No easy fix. Try moving two dots."
@@ -77,17 +79,19 @@ export class Chart {
               : mystery
                 ? "Clean, as far as you know"
                 : "A clean plan";
-    const note = options.teach && !this.moved ? "Drag the white dots. Slide the time to see where everyone will be." : v.night.stops.some((s) => s.vx) && !this.moved && !options.sea ? "A buyer is on the move. Your line meets her where she’ll be." : mystery && !options.sea ? "One patrol was last seen in the dashed circle. Nobody knows where it is now." : "";
+    const note = options.note && !this.moved ? options.note : options.teach && !this.moved ? "Drag the white dots. Slide the time to see where everyone will be." : v.night.stops.some((s) => s.vx) && !this.moved && !options.sea ? "A buyer is on the move. Your line meets her where she’ll be." : mystery && !options.sea ? "One patrol was last seen in the dashed circle. Nobody knows where it is now." : "";
     const moments = [
-      ...f.satellites.map((s) => ({ t: s.t, text: `Satellite, ${PASS[s.how]}`, bad: s.how === "open" })),
+      ...f.satellites.map((s) => ({ t: s.t, text: `Satellite, ${s.how === "cloud" && v.sea.bergs ? "behind ice" : PASS[s.how]}`, bad: s.how === "open" })),
       ...f.seen.map((s) => ({ t: s.t, text: `${s.renn ? "Renn" : "A patrol"} sees you`, bad: true })),
+      ...f.ground.map((s) => ({ t: s.t, text: v.sea.bergs ? "You hit an iceberg" : "You run aground", bad: true })),
+      ...f.drones.map((s) => ({ t: s.t, text: "A drone sees you", bad: true })),
       ...(f.boarded ? [{ t: f.boarded.t, text: "Boarded", bad: true }] : []),
     ].sort((a, b) => a.t - b.t);
     const go = f.rocks ? "Move your line off the rocks" : options.sea ? "Sail the new line" : count || f.radar ? "Sail anyway" : "Sail it";
     this.panel.innerHTML = `<h2>${title}</h2>${note ? `<p>${note}</p>` : ""}
       <div id="time"><button id="go">${this.playing ? "Stop" : "Play"}</button><input type="range" id="when" aria-label="Time" min="${now(v)}" max="${this.end}" step="0.1" value="${this.t}"><span id="whenT">${clockOf(this.t)}</span></div>
       <div id="chips">${moments.map((m, i) => `<button class="${m.bad ? "bad" : ""}" id="moment${i}">${clockOf(m.t)}<br>${m.text}</button>`).join("")}</div>
-      ${options.sea ? "" : `<div id="stand"><span>If we’re seen:</span>${(Object.keys(STANDING) as Standing[]).filter((s) => s !== "ghost" || v.night.ghost).map((s) => `<button id="stand-${s}" class="${options.standing === s ? "sel" : ""}">${STANDING[s]}</button>`).join("")}</div>`}
+      ${options.sea ? "" : `<div id="stand"><span>If we’re seen:</span>${(Object.keys(STANDING) as Standing[]).filter((s) => s !== "ghost" || v.night.ghost).map((s) => `<button id="stand-${s}" class="${options.standing === s ? "sel" : ""}">${s === "cloud" && v.sea.bergs ? "Run for ice" : STANDING[s]}</button>`).join("")}</div>`}
       <div id="end"><button class="alt" id="hint" ${count || f.radar || f.rocks ? "" : "disabled"}>Hint</button><button class="go" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
     const on = (id: string, act: () => void): void => {
       const b = document.getElementById(id);
@@ -234,7 +238,7 @@ export class Chart {
     const lane = (offset: number, back = false): void => {
       for (let i = 0; i <= 49; i += 1) {
         const x = 320 + (back ? 49 - i : i) * 40;
-        g.lineTo(X(x), Y(laneY(x) + offset));
+        g.lineTo(X(x), Y(v.sea.lane(x) + offset));
       }
     };
     g.fillStyle = "#2f7d7026";
@@ -251,18 +255,58 @@ export class Chart {
       g.stroke();
     }
     g.strokeStyle = "#8a6d2f";
-    for (const p of [PORT_A, PORT_B]) {
-      circle(X(p.x), Y(p.y), RADAR * k);
+    for (const p of [v.sea.from, v.sea.to]) {
+      circle(X(p.x), Y(p.y), v.sea.radar * k);
       g.stroke();
     }
     g.setLineDash([]);
     g.fillStyle = "#b9b08f";
-    for (const i of ISLES) {
+    for (const i of v.sea.isles) {
       g.beginPath();
       g.ellipse(X(i.x), Y(i.y), i.r * 1.1 * k, i.r * 0.95 * k, 0, 0, 7);
       g.fill();
     }
+    for (const i of v.sea.ice) {
+      g.fillStyle = "#ffffff88";
+      g.strokeStyle = "#8fa9b5";
+      g.setLineDash([2, 4]);
+      g.beginPath();
+      g.ellipse(X(i.x), Y(i.y), i.rx * k, i.ry * k, 0, 0, 7);
+      g.fill();
+      g.stroke();
+      g.setLineDash([]);
+      words("Ice", X(i.x), Y(i.y) + 4, "#5d7a88");
+    }
+    // Sandbanks fill in as the tide leaves them
+    for (const s of v.sea.shoals) {
+      const dry = isDry(s, t);
+      g.fillStyle = dry ? "#c9a25a" : "#c9a25a33";
+      g.strokeStyle = "#8a6420";
+      g.lineWidth = dry ? 2.5 : 1;
+      if (!dry) g.setLineDash([3, 4]);
+      circle(X(s.x), Y(s.y), s.r * k);
+      g.fill();
+      g.stroke();
+      g.setLineDash([]);
+      words(dry ? "Dry" : tideOver(s, t) > tideOver(s, t - 0.5) ? "Rising" : "Falling", X(s.x), Y(s.y) + 4, dry ? "#4a3208" : "#8a6420");
+    }
+    g.lineWidth = 1.5;
     for (const c of v.clouds) {
+      if (v.sea.bergs) {
+        g.fillStyle = "#5d86a02b";
+        g.strokeStyle = "#47708c";
+        g.beginPath();
+        g.ellipse(X(cloudX(c, t)), Y(c.y), 118 * c.size * k, 66 * c.size * k, 0, 0, 7);
+        g.fill();
+        g.stroke();
+        const core = Math.sqrt(BERG_CORE);
+        g.fillStyle = "#fff";
+        g.beginPath();
+        g.ellipse(X(cloudX(c, t)), Y(c.y), 118 * c.size * core * k, 66 * c.size * core * k, 0, 0, 7);
+        g.fill();
+        g.stroke();
+        continue;
+      }
       g.fillStyle = "#5d86a04d";
       g.strokeStyle = "#47708c";
       g.beginPath();
@@ -280,7 +324,7 @@ export class Chart {
       words("Boats", X(q.x), Y(q.y) + 4, "#1f5a50");
     }
     words("Port radar", X(640), Y(v.south ? 1180 : 410), "#8a6d2f", "left");
-    words("Shipping lane", X(1300), Y(laneY(1300)) + size * 0.35, "#1f5a50");
+    words("Shipping lane", X(1300), Y(v.sea.lane(1300)) + size * 0.35, "#1f5a50");
     const band = bandX(v, t);
     if (band !== null) {
       g.fillStyle = "#ffffffaa";
@@ -321,6 +365,24 @@ export class Chart {
       const spot = f.trace[index]?.[i];
       if (!spot) return;
       const [x, y, a, mode] = spot;
+      if (p.drone) {
+        g.strokeStyle = "#7a3fa855";
+        g.lineWidth = 1.5;
+        g.setLineDash([2, 5]);
+        g.beginPath();
+        for (let j = 0; j < p.beat.length; j += 5) g.lineTo(X(p.beat[j]!.x), Y(p.beat[j]!.y));
+        g.closePath();
+        g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = "#7a3fa833";
+        circle(X(x), Y(y), DRONE.range * k);
+        g.fill();
+        g.fillStyle = "#7a3fa8";
+        circle(X(x), Y(y), 5);
+        g.fill();
+        words("Drone", X(x), Y(y) - 10, "#7a3fa8");
+        return;
+      }
       g.strokeStyle = "#c8321f55";
       g.lineWidth = 1.5;
       g.setLineDash([4, 5]);
@@ -381,7 +443,7 @@ export class Chart {
       g.fillText(label, x, y - 17);
     };
     f.satellites.forEach((s, i) => pin(s.at, String(i + 1), s.how === "open"));
-    f.seen.forEach((s) => pin(s.at, "!", true));
+    for (const s of [...f.seen, ...f.ground, ...f.drones]) pin(s.at, "!", true);
     spots.forEach((m, i) => {
       g.fillStyle = m.fixed ? INK : "#fff";
       g.strokeStyle = RED;
@@ -391,7 +453,7 @@ export class Chart {
       if (!m.fixed) g.stroke();
       if (m.stop !== undefined) words(v.night.stops[m.stop]!.name, X(m.x), Y(m.y) + (v.south ? 26 : -14));
     });
-    const me = this.route[clamp(Math.round((t - now(v)) / TICK), 0, this.route.length - 1)]!;
+    const me = f.ship[index]!;
     g.save();
     g.translate(X(me.x), Y(me.y));
     g.rotate(me.a);
@@ -406,8 +468,8 @@ export class Chart {
     g.fill();
     g.stroke();
     g.restore();
-    if (!this.options.sea) words("From Aster", Math.max(8, X(PORT_A.x) - 12), Y(laneY(560)) + 30, INK, "left");
-    words("To Belmar", Math.min(V.w - 8, X(PORT_B.x) + 14), Y(laneY(2080)) + 34, INK, "right");
+    if (!this.options.sea) words(`From ${v.sea.from.name}`, Math.max(8, X(v.sea.from.x) - 12), Y(v.sea.lane(560)) + 30, INK, "left");
+    words(`To ${v.sea.to.name}`, Math.min(V.w - 8, X(v.sea.to.x) + 14), Y(v.sea.lane(2080)) + 34, INK, "right");
     g.font = '700 20px "Chakra Petch", sans-serif';
     g.textAlign = "left";
     g.fillStyle = INK;

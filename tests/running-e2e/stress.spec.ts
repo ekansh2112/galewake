@@ -1,0 +1,48 @@
+import { expect, test } from "@playwright/test";
+
+// Presses whatever it can reach, in any order, in every sea: nothing may break or get stuck.
+for (const sea of ["strait", "shallows", "ice", "ring"]) {
+  test(`random tapping in ${sea}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto("/running-dark.html");
+    await page.waitForSelector("html[data-ready]");
+    const seen = await page.evaluate(async (at) => {
+      let seed = at.length * 7919;
+      const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const game = window.__running;
+      game.startAt(at as never, 3);
+      const modes: Record<string, number> = {};
+      const until = performance.now() + 20_000;
+      let stuck = 0;
+      let last = "";
+      while (performance.now() < until) {
+        const open = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.offsetParent && !["quit", "back", "hint"].includes(b.id));
+        if (random() < 0.5 || game.mode !== "sea") open[Math.floor(random() * open.length)]?.click();
+        if (game.mode === "chart" && random() < 0.3) {
+          const dot = game.chart.dots()[Math.floor(random() * 4)];
+          if (dot) {
+            const canvas = document.getElementById("c")!;
+            const send = (type: string, x: number, y: number): void => void canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 1 }));
+            canvas.setPointerCapture = () => undefined;
+            send("pointerdown", dot.x, dot.y);
+            send("pointermove", dot.x + random() * 80 - 40, dot.y + random() * 80 - 40);
+            send("pointerup", 0, 0);
+          }
+        }
+        for (let i = 0; i < 6; i += 1) game.frame(0.1);
+        modes[game.mode] = (modes[game.mode] ?? 0) + 1;
+        const now = `${game.mode}${game.c.sea}${game.c.night}${game.trip.v.ticks}${document.getElementById("sheet")!.textContent}`;
+        stuck = now === last ? stuck + 1 : 0;
+        last = now;
+        if (stuck > 400) return { modes, stuck: now.slice(0, 200) };
+        if (Math.random() < 0.02) await new Promise((r) => setTimeout(r));
+      }
+      return { modes, stuck: "", nights: game.c.log.length };
+    }, sea);
+    expect(errors).toEqual([]);
+    expect(seen.stuck).toBe("");
+    expect(seen.modes["sea"]).toBeGreaterThan(20);
+    console.log(sea, JSON.stringify(seen));
+  });
+}

@@ -1,11 +1,17 @@
 // The run of the game: port, chart, sea, morning. Rules are in core/, pictures in view/.
-import { CARGO, DEBT, YARD, buy, finishNight, newCampaign, payFor, sail as prepare, type Campaign, type CargoId, type Standing, type UpgradeId } from "./core/campaign.ts";
+import {
+  CARGO, CREW, SLOTS, YARD, bribeShare, buy, canBuy, dueOf, finishNight, newCampaign, nextSea, nightNumber, nightOf, offers, payFor, sail as prepare, seaDone, settle, stock, strip,
+  type Campaign, type CargoId, type CrewId, type Ease, type FittingId, type Standing,
+} from "./core/campaign.ts";
+import { dailyRun, endlessNext, endlessStart, shareText } from "./core/modes.ts";
 import { STRAIT } from "./core/nights.ts";
-import { ordersFor, redrawn, type Order, type OrderId } from "./core/orders.ts";
-import { TICK, clamp, dist, inLane, inRadar } from "./core/sea.ts";
-import { BROKER, NEWS, ending, rennLog } from "./core/story.ts";
-import { bandX, castGhost, cloudX, firstLine, letGo, now, risk, setRoute, shipAt, startVoyage, tick, type SeaEvent, type Voyage } from "./core/voyage.ts";
-import { Chart, STANDING } from "./view/chart.ts";
+import { detour, offRocks, ordersFor, redrawn, type Order, type OrderId } from "./core/orders.ts";
+import { TICK, clamp, dist, inLane, inRadar, seeded } from "./core/sea.ts";
+import { BROKER, CROSSING, ENDINGS, GOODBYE, NEW, endingsOpen, newsFor, rennLog, sceneFor, type EndingId } from "./core/story.ts";
+import { ORDER, SEAS } from "./core/seas.ts";
+import type { SeaId } from "./core/sea.ts";
+import { bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, risk, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
+import { Chart, STANDING, clockOf } from "./view/chart.ts";
 import { SeaView } from "./view/seaView.ts";
 import { sound } from "./view/sound.ts";
 
@@ -13,7 +19,10 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const money = (v: number): string => `$${Math.round(v).toLocaleString("en-US")}`;
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const SAVE = "running-dark.run";
-const BEST = "running-dark.best";
+/** What outlives a run: endings seen, and the best of the other two modes. */
+const SHELF = "running-dark.shelf";
+interface Shelf { endings: EndingId[]; daily: Record<string, number>; endless: number }
+type Run = "story" | "daily" | "endless";
 const store = {
   get<T>(key: string): T | null {
     try {
@@ -39,6 +48,7 @@ interface Trip {
   used: { radio: boolean; weather: boolean };
   /** A hidden tank works once a night, and so does a kind sailor. */
   tank: boolean;
+  lune: boolean;
   mercy: boolean;
   darkFor: number;
   cloudsUsed: number;
@@ -46,9 +56,12 @@ interface Trip {
   /** Turn the signal on by itself on reaching the lane. */
   autoOn: boolean;
   told: Set<string>;
+  /** What you did about a distress call. */
+  helped: boolean;
+  passed: boolean;
   slow: { patrol: number | null; orders: Order[]; pick: OrderId | "board" } | null;
 }
-const ORDERS: Record<OrderId, string> = { cloud: "Run for cloud", ghost: "Cast a ghost", lane: "Run for the lane", still: "Cut the engines", hold: "Hold course" };
+const ORDERS: Record<OrderId, string> = { cloud: "Run for cloud", ghost: "Cast a ghost", lane: "Run for the lane", crowd: "Hide in the crowd", still: "Cut the engines", hold: "Hold course" };
 const ICON = {
   on: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8q4 4 0 8M18.5 5.5q7 6.5 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   off: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 9l6 6m0-6l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -59,6 +72,9 @@ export class Game {
   mode: "title" | "port" | "chart" | "sea" | "over" = "title";
   paused = false;
   c: Campaign = newCampaign();
+  run: Run = "story";
+  private nights = 0;
+  private day = "";
   trip!: Trip;
   readonly view = new SeaView($<HTMLCanvasElement>("c"));
   readonly chart = new Chart(this.view);
@@ -136,7 +152,9 @@ export class Game {
   // ---------- Port ----------
   title(): void {
     this.mode = "title";
+    this.run = "story";
     this.paused = false;
+    sound.music("strait", "port");
     this.look("t");
     $("plan").hidden = true;
     $("orders").hidden = true;
@@ -150,46 +168,94 @@ export class Game {
     Object.assign(v.patrols[0]!, { x: 1480, y: 560, a: -0.9 });
     this.trip = this.newTrip(v, "crude", 0);
     this.view.reset(v);
-    const saved = store.get<Campaign>(SAVE);
-    const best = store.get<number>(BEST);
-    const on = saved && saved.night > 0 && saved.night < STRAIT.length;
+    const saved = this.saved();
     this.sheet(
-      `<h1>Running Dark</h1><p>You owe ${money(DEBT)} on an old tanker, and have eight nights to earn it by running a blockade.</p>
-      <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out, with your signal on in the shipping lane and off everywhere else. When you’re spotted, give the order.</p>
-      ${on ? `<button class="go" id="cont">Continue, night ${saved.night + 1}</button><button class="alt" id="play"><b>Start again</b>Eight new nights.</button>` : `<button class="go" id="play">Take the job</button>`}
-      <p style="font-size:15px">${best ? `Best: ${money(best)}.` : "About forty minutes. Your progress is saved after each night."}</p>`,
+      `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
+      <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out. When you’re spotted, give the order.</p>
+      ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, night ${saved.night + 1}</button>` : `<button class="go" id="play">Take the job</button>`}
+      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b></button><button class="alt" id="endless"><b>Endless nights</b></button><button class="alt" id="jump"><b>Jump ahead</b></button></div>`,
       {
-        play: () => {
-          sound.start();
-          this.c = newCampaign();
-          store.set(SAVE, null);
-          this.cargo();
-        },
+        play: () => this.ease(),
         cont: () => {
           sound.start();
-          this.c = { ...newCampaign(), ...saved };
-          this.yard();
+          this.run = "story";
+          this.c = saved!;
+          this.ashore();
         },
+        daily: () => this.daily(),
+        endless: () => this.endless(),
+        jump: () => this.jump(),
       },
     );
   }
-  private newTrip(v: Voyage, cargo: CargoId, pay: number): Trip {
-    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.tank, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, told: new Set(), slow: null };
+  private saved(): Campaign | null {
+    const c = store.get<Campaign>(SAVE);
+    return c?.version === 2 && (c.night > 0 || c.sea !== "strait") ? { ...newCampaign(), ...c } : null;
   }
-  private owed(): string {
-    return `<div><div style="display:flex;justify-content:space-between;gap:10px;font-size:15px"><span>${money(this.c.money)} in the bank</span><span>${money(DEBT)} owed after night eight</span></div><div class="owe"><i style="width:${clamp(this.c.money / DEBT, 0, 1) * 100}%"></i></div></div>`;
+  private get shelf(): Shelf {
+    return { endings: [], daily: {}, endless: 0, ...store.get<Partial<Shelf>>(SHELF) };
+  }
+  private save(): void {
+    if (this.run === "story") store.set(SAVE, this.c);
+  }
+  private ease(): void {
+    this.portLook();
+    const pick = (ease: Ease) => (): void => {
+      sound.start();
+      this.run = "story";
+      this.c = newCampaign(ease);
+      store.set(SAVE, null);
+      this.cargo();
+    };
+    this.sheet(
+      `<h2>How rough should it be?</h2><p>Four seas, eight nights each. Your progress is saved after every night.</p>
+      <button class="alt" id="calm"><b>Calm</b>Patrols see less far, and photos cost you less.</button>
+      <button class="alt" id="fair"><b>Fair</b>The way it’s meant to be.</button>
+      <button class="alt" id="hard"><b>Rough</b>Patrols see farther. For people who read tide tables for fun.</button>`,
+      { calm: pick("calm"), fair: pick("fair"), hard: pick("hard") },
+    );
+  }
+  /** Start from any sea with a ship to match. Here so new parts can be tried without playing up to them. */
+  private jump(): void {
+    this.portLook();
+    this.sheet(
+      `<h2>Where to?</h2><p>You’ll start with money and a crew, as if you’d played up to there.</p>${ORDER.map((id) => `<button class="alt" id="sea-${id}"><b>${SEAS[id].name}</b>${SEAS[id].from.name} to ${SEAS[id].to.name}</button>`).join("")}<button class="alt" id="back"><b>Back</b></button>`,
+      { back: () => this.title(), ...Object.fromEntries(ORDER.map((id) => [`sea-${id}`, () => this.startAt(id, 0)])) },
+    );
+  }
+  startAt(sea: SeaId, night: number): void {
+    sound.start();
+    this.run = "story";
+    const n = ORDER.indexOf(sea);
+    this.c = { ...newCampaign(), sea, night, money: n * 30_000 + 20_000, crew: n ? { ines: 1, bako: 1, ...(n > 1 ? { lune: 1, tam: 1 } : {}) } : {}, fittings: n ? ["engine"] : [], sel: n * 2, navy: n, scenes: n ? ["ines", "doctor", "bako", "bank", "lune", "tam"] : [] };
+    this.cargo();
   }
 
-  private cargo(): void {
+  private newTrip(v: Voyage, cargo: CargoId, pay: number): Trip {
+    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, told: new Set(), slow: null };
+  }
+  private portLook(): void {
     this.mode = "port";
     this.look("port");
     this.say("");
-    const night = STRAIT[this.c.night]!;
-    const last = this.c.log[this.c.log.length - 1];
-    const ids = Object.keys(CARGO) as CargoId[];
+  }
+  private owed(): string {
+    if (this.run !== "story") return "";
+    const due = dueOf(this.c);
+    const left = 8 - this.c.night;
+    return `<div><div class="money"><span>${money(this.c.money)} in the bank</span><span>${money(due)} due in ${count(left, "night", "nights")}</span></div><div class="owe"><i style="width:${clamp(this.c.money / due, 0, 1) * 100}%"></i></div></div>`;
+  }
+
+  private cargo(): void {
+    this.portLook();
+    const { c } = this;
+    const night = nightOf(c);
+    const last = c.log[c.log.length - 1];
+    const ids = offers(c);
+    const where = this.run === "endless" ? `Endless night ${this.nights + 1}, ${SEAS[c.sea].name}` : `${SEAS[c.sea].name}, night ${c.night + 1} of 8`;
     this.sheet(
-      `<p>Night ${this.c.night + 1} of ${STRAIT.length}: ${night.title}. ${night.sky}.</p><p class="intro">${BROKER[this.c.night]}</p><h2>What will you carry?</h2>${this.owed()}
-      ${ids.map((id) => `<button class="alt" id="cargo-${id}"><b>${CARGO[id].name}, ${money(payFor(this.c, id))}</b>${last?.cargo === id && !last.seized ? "The market’s still full from last night, so it pays less. " : ""}${CARGO[id].note}</button>`).join("")}`,
+      `<p>${where}: ${night.title}. ${night.sky}.</p><p class="intro">${BROKER[c.sea][c.night]}</p><h2>What will you carry?</h2>${this.owed()}
+      ${ids.map((id) => `<button class="alt" id="cargo-${id}"><b>${CARGO[id].name}, ${money(payFor(c, id))}</b>${last?.cargo === id && !last.seized ? "The market’s still full from last night, so it pays less. " : ""}${CARGO[id].note}</button>`).join("")}`,
       Object.fromEntries(ids.map((id) => [`cargo-${id}`, () => {
         sound.start();
         this.plan(id);
@@ -197,44 +263,111 @@ export class Game {
     );
   }
 
+  /** In port: somebody may want a word before you get to the shipyard. */
+  private ashore(): void {
+    const { c } = this;
+    const scene = this.run === "story" ? sceneFor(c, nightNumber(c)) : null;
+    if (!scene) return this.yard();
+    this.portLook();
+    this.sheet(
+      `<p>${SEAS[c.sea].from.name}, in port</p><h2>${scene.who}</h2><p>${scene.text}</p>${scene.choices.map((x, i) => `<button class="alt" id="choice-${i}"><b>${x.say}</b>${x.note ?? ""}</button>`).join("")}`,
+      Object.fromEntries(scene.choices.map((x, i) => [`choice-${i}`, () => {
+        x.does?.(c);
+        c.scenes.push(scene.id);
+        this.save();
+        sound.chord([330, 392], 0.04);
+        if (!x.reply) return this.yard();
+        this.sheet(`<p>${x.reply}</p><button class="go" id="next">To the shipyard</button>`, { next: () => this.yard() });
+      }])),
+    );
+  }
+
   private yard(): void {
-    this.mode = "port";
-    this.look("port");
-    this.say("");
-    const { learned } = this.c;
-    const knows = [learned.ghost && "she checks ghosts", learned.cloud && "her drones see through cloud", learned.exitX !== null && this.c.night > 2 && "she knows where you leave the lane"].filter(Boolean);
-    const ids = Object.keys(YARD) as UpgradeId[];
+    this.portLook();
+    const { c } = this;
+    const { learned } = c;
+    const knows = [learned.ghost && "she checks ghosts", learned.cloud && (c.sea === "ice" ? "she looks behind icebergs" : "she sees through cloud"), learned.exitX !== null && "she knows where you leave the lane"].filter(Boolean);
+    const ids = stock(c);
+    const mood = (id: CrewId): string => ((c.crew[id] ?? 0) >= 3 ? "devoted" : (c.crew[id] ?? 0) >= 0 ? "content" : "unhappy");
+    const crew = (Object.keys(c.crew) as CrewId[]).map((id) => `${CREW[id].name} (${CREW[id].job}), ${mood(id)}`);
+    const full = c.fittings.length >= SLOTS;
     this.sheet(
       `<h2>The shipyard</h2>${this.owed()}
-      ${ids.map((id) => {
-        const own = id !== "name" && this.c[id];
-        const off = own || this.c.money < YARD[id].cost || (id === "name" && !knows.length);
-        return `<button class="alt" id="yard-${id}" ${off ? "disabled" : ""}><b>${YARD[id].name}, ${own ? "fitted" : money(YARD[id].cost)}</b>${YARD[id].up} <i>${YARD[id].down}</i></button>`;
-      }).join("")}
-      <p>${knows.length ? `What Renn knows: ${knows.join("; ")}.` : "Captain Renn knows nothing about you."}</p><button class="go" id="next">Find a cargo</button>`,
+      <p>${c.fittings.length ? `Fitted, ${c.fittings.length} of ${SLOTS} places:` : `Nothing fitted yet. There’s room for ${SLOTS} things.`}</p>
+      ${c.fittings.length ? `<div class="chipsrow">${c.fittings.map((id) => `<button id="strip-${id}">${YARD[id].name}<small>sell, ${money(YARD[id].cost / 2)}</small></button>`).join("")}</div>` : ""}
+      ${full ? "<p>The ship is full. Sell something to make room.</p>" : ""}
+      ${ids.map((id) => `<button class="alt" id="yard-${id}" ${canBuy(c, id) && (id !== "name" || knows.length) ? "" : "disabled"}><b>${YARD[id].name}, ${money(YARD[id].cost)}</b>${YARD[id].up} <i>${YARD[id].down}</i></button>`).join("")}
+      ${crew.length ? `<p>Aboard: ${crew.join("; ")}.</p>` : ""}<p>${knows.length ? `What Renn knows: ${knows.join("; ")}.` : "Captain Renn knows nothing about you."}</p><button class="go" id="next">Find a cargo</button>`,
       {
         next: () => this.cargo(),
         ...Object.fromEntries(ids.map((id) => [`yard-${id}`, () => {
-          if (!buy(this.c, id)) return;
+          if (!buy(c, id)) return;
           sound.chord([330, 440]);
-          store.set(SAVE, this.c);
+          this.save();
+          this.yard();
+        }])),
+        ...Object.fromEntries(c.fittings.map((id: FittingId) => [`strip-${id}`, () => {
+          strip(c, id);
+          sound.tone(300, 0.2, "triangle", 0.06, 200);
+          this.save();
           this.yard();
         }])),
       },
     );
   }
 
+  // ---------- The other two modes ----------
+  private daily(): void {
+    sound.start();
+    const run = dailyRun(new Date());
+    this.day = run.day;
+    const done = this.shelf.daily[run.day];
+    this.portLook();
+    this.sheet(
+      `<p>${run.day}</p><h2>Tonight’s run</h2><p>${SEAS[run.c.sea].name}, ${nightOf(run.c).title}. The same night for everyone, and one try at it. A new one comes tomorrow.</p>
+      ${done === undefined ? `<button class="go" id="start">Carry ${CARGO[run.cargo].name.toLowerCase()}</button>` : `<div class="sum"><div><b>${done}</b>out of 100</div></div><p>You’ve sailed tonight’s.</p>`}<button class="alt" id="back"><b>Back</b></button>`,
+      {
+        back: () => this.title(),
+        start: () => {
+          this.run = "daily";
+          this.c = run.c;
+          this.plan(run.cargo);
+        },
+      },
+    );
+  }
+  private endless(): void {
+    sound.start();
+    this.portLook();
+    const best = this.shelf.endless;
+    this.sheet(
+      `<h2>Endless nights</h2><p>A different sea every night, and Renn learns from all of them. It ends the first time your cargo is seized.</p>${best ? `<p>Your best: ${count(best, "night", "nights")}.</p>` : ""}<button class="go" id="start">Put to sea</button><button class="alt" id="back"><b>Back</b></button>`,
+      {
+        back: () => this.title(),
+        start: () => {
+          this.run = "endless";
+          this.nights = 0;
+          this.c = endlessStart(Math.random);
+          this.cargo();
+        },
+      },
+    );
+  }
+
   // ---------- Chart ----------
   plan(cargo: CargoId): void {
-    const v = prepare(this.c, cargo);
+    const { c } = this;
+    const v = prepare(c, cargo);
+    sound.music(c.sea, "chart");
     this.trip = this.newTrip(v, cargo, payFor(this.c, cargo));
     this.mode = "chart";
     this.look("ch");
     $("sheet").hidden = true;
-    this.chart.open(v, firstLine(v), {
-      title: `Night ${this.c.night + 1}: draw your route`,
+    this.chart.open(v, offRocks(v, firstLine(v), seeded(7)), {
+      title: this.run === "story" ? `Night ${nightNumber(c)}: draw your route` : "Draw your route",
+      note: NEW[c.sea]?.[c.night] ?? "",
       sea: false,
-      teach: this.c.night === 0,
+      teach: this.run === "story" && nightNumber(c) === 1,
       standing: this.c.standing === "ghost" && !v.night.ghost ? "ask" : this.c.standing,
       onStanding: (s: Standing) => (this.c.standing = s),
       onSail: (route) => {
@@ -250,6 +383,7 @@ export class Game {
   }
   private toSea(): void {
     this.mode = "sea";
+    sound.music(this.c.sea, "sea");
     this.look("");
     this.showButtons();
   }
@@ -302,7 +436,10 @@ export class Game {
     }
     const pick = trip.slow?.orders.find((o) => o.id === trip.slow!.pick) ?? null;
     this.view.draw({ v: trip.v, part: this.mode === "sea" ? clamp(this.bank / TICK, 0, 1) : 1, seconds, scene: this.mode === "title" ? "title" : "sail", order: pick, slow: trip.slow !== null });
-    if (this.mode === "sea") this.showButtons();
+    if (this.mode === "sea") {
+      this.showButtons();
+      sound.tension = trip.v.patrols.some((p) => p.mode === "chase") ? 1 : trip.v.signal ? 0 : 0.5;
+    }
   }
 
   /** One tick of the night, and what the crew makes of it. */
@@ -310,7 +447,7 @@ export class Game {
     const { trip } = this;
     const { v } = trip;
     const me = shipAt(v);
-    if (trip.autoOn && inLane(me) && !v.signal && !v.ghost) {
+    if (trip.autoOn && inLane(v.sea, me) && !v.signal && !v.ghost) {
       trip.autoOn = false;
       v.signal = true;
       sound.tone(880, 0.16, "sine", 0.08);
@@ -333,17 +470,17 @@ export class Game {
     if (left < 3.5 && left + TICK >= 3.5) {
       sound.tone(1180, 0.1, "square", 0.03);
       sound.tone(1180, 0.1, "square", 0.03, 1180, 0.18);
-      if (this.c.night < 2) this.tell("sat", "Satellite coming. Dark ships need to be under a cloud.", 5);
+      if (nightNumber(this.c) < 3) this.tell("sat", "Satellite coming. Dark ships need to be under a cloud.", 5);
     }
     if (v.signal && Math.floor(t / 2.4) !== Math.floor((t - TICK) / 2.4)) sound.tone(1400, 0.07, "sine", 0.025);
-    if (v.signal && !inLane(me) && me.stop === undefined) this.tell("offlane", "You’re broadcasting outside the lane. Turn your signal off.", 5);
+    if (v.signal && !inLane(v.sea, me) && me.stop === undefined) this.tell("offlane", "You’re broadcasting outside the lane. Turn your signal off.", 5);
     if (me.stop === v.stopsDone && v.signal) this.tell("quiet", "The buyer won’t come near a broadcasting ship. Go dark.", 4);
-    if (v.leg === v.route.length - 1 && !v.signal && v.stopsDone === v.night.stops.length) this.tell("portdark", "Belmar won’t open to a ship with no signal. Turn it on.", 6);
-    if (this.c.night === 0) {
+    if (v.leg === v.route.length - 1 && !v.signal && v.stopsDone === v.night.stops.length) this.tell("portdark", `${v.sea.to.name} won’t open to a ship with no signal. Turn it on.`, 6);
+    if (nightNumber(this.c) === 1) {
       if (t > 0.6) this.tell("steer", "The ship follows your line. Tap Orders if you want to change it.", 6);
-      if (me.x > 745 && !inRadar(me) && v.stopsDone === 0) this.tell("leave", "You’re clear of port radar. Turn your signal off before you leave the lane.", 7);
+      if (me.x > 745 && !inRadar(v.sea, me) && v.stopsDone === 0) this.tell("leave", "You’re clear of port radar. Turn your signal off before you leave the lane.", 7);
     }
-    if (this.c.night === 1 && t > 0.6) this.tell("ghost", "New: cast a ghost. Your signal sails on without you, and patrols chase it.", 7);
+    if (nightNumber(this.c) === 2 && t > 0.6) this.tell("ghost", "New: cast a ghost. Your signal sails on without you, and patrols chase it.", 7);
   }
 
   /** Returns true when the tick's remaining events no longer matter. */
@@ -358,7 +495,7 @@ export class Game {
           this.say("Photographed from orbit. A patrol is coming to look.", 4);
         } else if (e.how === "cloud") {
           trip.cloudsUsed += 1;
-          this.say("Nothing but cloud. They missed you.", 2.5);
+          this.say(v.sea.bergs ? "Just another iceberg. They missed you." : "Nothing but cloud. They missed you.", 2.5);
         } else if (e.how === "fleet") this.say("One more boat among the fishing fleet. They missed you.", 2.5);
         return false;
       case "radar":
@@ -383,13 +520,85 @@ export class Game {
       case "loaded": {
         sound.chord([392, 523, 659]);
         const more = v.night.stops[v.stopsDone];
-        this.say(more ? `Half sold. Now the ${more.name.toLowerCase()}.` : "Paid. Now get back in the lane, signal on, and into Belmar.", 6);
+        this.say(more ? `Half sold. Now the ${more.name.toLowerCase()}.` : `Paid. Now get back in the lane, signal on, and into ${v.sea.to.name}.`, 6);
         return false;
       }
       case "arrived":
         this.morning(false);
         return true;
+      case "drone":
+        sound.tone(980, 0.3, "sawtooth", 0.04, 700);
+        this.say("A drone has seen you. It’s calling a patrol.");
+        return false;
+      case "aground":
+        this.view.shake = 0.8;
+        sound.noise(0.6, 0.16, 300);
+        this.say(v.sea.bergs ? "Ice against the hull. We’re stopped." : "We’re aground. We’ll have to wait for water.", 5);
+        return false;
+      case "surprise":
+        return this.surprise(e.what);
     }
+  }
+
+  // ---------- Surprises ----------
+  private surprise(what: SurpriseKind): boolean {
+    const { trip } = this;
+    const { v } = trip;
+    const late = (route: readonly unknown[]): string => `${Math.max(0, Math.round((route.length - (v.route.length - v.leg)) * TICK))}s late`;
+    if (what === "wind") {
+      windUp(v, v.sea.bergs ? 1.6 : 2);
+      sound.noise(1.2, 0.07, 500);
+      this.say(v.sea.bergs ? "The current’s shifting. The ice is on the move." : "The wind’s up. Every cloud is moving faster than the chart said.", 5);
+      return false;
+    }
+    if (what === "stray") {
+      stray(v);
+      sound.tone(440, 0.4, "triangle", 0.05, 520);
+      this.say("Radio chatter ahead. A patrol that isn’t on the chart.", 5);
+      return false;
+    }
+    if (trip.slow) return false;
+    this.paused = true;
+    const on = (): void => {
+      this.paused = false;
+      $("sheet").hidden = true;
+    };
+    if (what === "engine") {
+      sound.noise(0.5, 0.1, 200);
+      if (this.c.crew.bako) {
+        this.paused = false;
+        this.say("The engine coughed. Bako hit something with a spanner, and it stopped coughing.", 5);
+        return false;
+      }
+      this.sheet(
+        `<p>From the engine room</p><h2>“She’s losing oil, captain.”</h2><p>Every satellite on your chart was timed for a healthy engine.</p>
+        <button class="alt" id="mend"><b>Stop and mend it</b>Dead in the water for 7 seconds, and quiet.</button><button class="alt" id="limp"><b>Nurse her home</b>Keep moving, but everything from here takes a quarter longer.</button>`,
+        { mend: () => { mend(v, 7); on(); }, limp: () => { limp(v); on(); } },
+      );
+      return true;
+    }
+    const me = shipAt(v);
+    const next = v.route[Math.min(v.leg + 45, v.route.length - 1)]!;
+    const spot = { x: next.x + 40, y: clamp(next.y + (v.south ? 130 : -130), 90, 1410) };
+    const route = detour(v, spot, 4);
+    this.sheet(
+      `<p>On the emergency channel</p><h2>“We’re taking on water. Anyone. Please.”</h2><p>A small boat, ${Math.round(dist(me, spot) / 10)} cables off your line. Nobody else has answered.</p>
+      <button class="alt" id="help"><b>Go to them</b>${late(route)}, and off your line.</button><button class="alt" id="pass"><b>Sail on</b>You were never here.</button>`,
+      {
+        help: () => {
+          if (!forecast(v, route, false, false).rocks) setRoute(v, route);
+          trip.helped = true;
+          on();
+          this.say("Coming about. They’ve put a lantern up.", 4);
+        },
+        pass: () => {
+          trip.passed = true;
+          on();
+          this.say("The channel goes quiet after a while.", 4);
+        },
+      },
+    );
+    return true;
   }
 
   // ---------- Orders ----------
@@ -423,6 +632,9 @@ export class Game {
     const first = !chased ? (f.seen.length ? "A patrol sees you" : "Nobody sees you") : f.chased ? "They keep after you" : f.seen.length ? "You lose them, then you’re seen again" : "You lose them";
     return [first, f.open ? count(f.open, "satellite sees you", "satellites see you") : "", o.late > 1 ? `${Math.round(o.late)}s late` : ""].filter(Boolean).join(", ");
   }
+  private orderName(id: OrderId): string {
+    return id === "cloud" && this.trip.v.sea.bergs ? "Run for an iceberg" : ORDERS[id];
+  }
   private showOrders(): void {
     const slow = this.trip.slow!;
     const { patrol, pick } = slow;
@@ -431,9 +643,9 @@ export class Game {
     const box = $("orders");
     box.hidden = false;
     box.innerHTML = `<h2>${who}</h2><div class="list">
-      ${order.map((o) => `<button id="order-${o.id}" class="${o.forecast.boarded || o.forecast.open ? "bad" : ""} ${pick === o.id ? "sel" : ""}"><b>${ORDERS[o.id]}</b>${this.outcome(o)}</button>`).join("")}
+      ${order.map((o) => `<button id="order-${o.id}" class="${o.forecast.boarded || o.forecast.open ? "bad" : ""} ${pick === o.id ? "sel" : ""}"><b>${this.orderName(o.id)}</b>${this.outcome(o)}</button>`).join("")}
       ${patrol === null ? "" : `<button id="order-board" class="${pick === "board" ? "sel" : ""}"><b>Let them board</b>Talk your way out of it</button>`}</div>
-      <div class="row"><button class="alt" id="redraw">Redraw the line</button><button class="go" id="give">${pick === "board" ? "Let them board" : ORDERS[pick]}</button></div>`;
+      <div class="row"><button class="alt" id="redraw">Redraw the line</button><button class="go" id="give">${pick === "board" ? "Let them board" : this.orderName(pick)}</button></div>`;
     for (const id of [...order.map((o) => o.id), "board" as const]) {
       const b = document.getElementById(`order-${id}`);
       if (b) b.onclick = () => {
@@ -457,12 +669,13 @@ export class Game {
   }
   private give(o: Order): void {
     const { trip } = this;
-    setRoute(trip.v, o.route);
+    const { v } = trip;
+    setRoute(v, o.route);
     trip.autoOn = o.id === "lane";
     if (o.id === "cloud") trip.cloudsUsed += 1;
     sound.chord([330, 440], 0.05);
     if (o.id === "ghost") this.ghost();
-    else this.say({ cloud: "Hard over. Making for the cloud.", lane: "Back to the lane. Signal on as soon as we’re in it.", still: "Engines stopped. Nobody speaks.", hold: "Steady as she goes." }[o.id], 3);
+    else this.say({ cloud: v.sea.bergs ? "Hard over. Making for the iceberg." : "Hard over. Making for the cloud.", crowd: "Slipping in among the boats.", lane: "Back to the lane. Signal on as soon as we’re in it.", still: "Engines stopped. Nobody speaks.", hold: "Steady as she goes." }[o.id], 3);
   }
 
   // ---------- Boarded ----------
@@ -475,7 +688,7 @@ export class Game {
     const renn = v.patrols[patrol]!.renn;
     const me = shipAt(v);
     const cloudy = v.clouds.some((q) => dist({ x: cloudX(q, now(v)), y: q.y }, me) < 300);
-    const cost = Math.round(trip.pay * (trip.cargo === "crates" ? 0.4 : 0.22));
+    const cost = Math.round(trip.pay * bribeShare(trip.cargo));
     const old = (k: "radio" | "weather"): boolean => trip.used[k] || (renn && c.heard[k]);
     const end = (ok: boolean, text: string): void => {
       if (ok) sound.chord([392, 523], 0.05);
@@ -504,16 +717,21 @@ export class Game {
     this.sheet(
       `<p>${renn ? "Captain Renn comes aboard herself" : "A patrol officer comes aboard"}</p><h2>“Your signal dropped for ${Math.round(trip.darkFor)} seconds. Explain.”</h2>
       <p>They have <b>${v.photos ? `${count(v.photos, "satellite photo", "satellite photos")} of you` : "no photos of you"}</b>. The sky here is <b>${cloudy ? "cloudy" : "clear"}</b>.${renn && (c.heard.radio || c.heard.weather) ? " Renn has read every report about you." : ""}</p>
-      <button class="alt" id="say-radio"><b>“The radio is broken.”</b>${known("radio", "Works if they have no photo.")}</button>
-      <button class="alt" id="say-weather"><b>“We went round the weather.”</b>${known("weather", "Works if there’s cloud nearby.")}</button>
+      <button class="alt" id="say-radio"><b>“The radio is broken.”</b>${known("radio", !renn && c.fittings.includes("papers") ? "Your forged logbook backs you up." : "Works if they have no photo.")}</button>
+      <button class="alt" id="say-weather"><b>“We went round the weather.”</b>${known("weather", trip.cargo === "people" ? "Not with eleven people below." : v.sea.bergs ? "Works if there’s ice nearby." : "Works if there’s cloud nearby.")}</button>
       ${trip.tank ? `<button class="alt" id="say-search"><b>“Search the ship.”</b>Your hidden tank will hold. Once a night.</button>` : ""}
+      ${trip.lune ? `<button class="alt" id="say-lune"><b>Let Lune show her papers</b>Once a night.</button>` : ""}
       <button class="alt" id="say-pay"><b>Leave ${money(cost)} on the chart table</b>Always works.</button>`,
       {
-        "say-radio": excuse("radio", v.photos === 0, "A tap on the radio. It crackles. “Get it fixed.”", "The photograph goes on the table. It’s a good photograph."),
-        "say-weather": excuse("weather", cloudy, "A long look up at the cloud. “Fine. Stay in the lane.”", "A long look at the stars. All of them are visible."),
+        "say-radio": excuse("radio", v.photos === 0 || (!renn && c.fittings.includes("papers")), "A tap on the radio. It crackles. “Get it fixed.”", "The photograph goes on the table. It’s a good photograph."),
+        "say-weather": excuse("weather", cloudy && trip.cargo !== "people", "A long look up at the cloud. “Fine. Stay in the lane.”", trip.cargo === "people" ? "Somebody coughs, below. Nobody aboard is supposed to have a cough." : "A long look at the stars. All of them are visible."),
         "say-search": () => {
           trip.tank = false;
           end(true, `Every hatch is opened. ${renn ? "Captain Renn" : "The officer"} knocks on the tank and hears sea water.`);
+        },
+        "say-lune": () => {
+          trip.lune = false;
+          end(true, "Lune produces eleven documents and a stamp. By the sixth, they’re apologising to her.");
         },
         "say-pay": () => {
           trip.pay -= cost;
@@ -527,39 +745,108 @@ export class Game {
   private morning(seized: boolean): void {
     const { trip, c } = this;
     const { v, cargo } = trip;
-    const night = c.night;
-    this.mode = "port";
+    const { sea, night } = c;
     this.paused = false;
     if (trip.slow) this.closeOrders();
-    this.look("port");
-    this.say("");
-    const done = finishNight(c, { cargo, seized, pay: trip.pay, photos: v.photos, heat: v.heat, cloudsUsed: trip.cloudsUsed, ghostsUsed: trip.ghostsUsed, exitX: v.exitX });
-    const log = rennLog(c, night, done, seized);
-    const last = c.night >= STRAIT.length;
-    store.set(SAVE, last ? null : c);
+    this.portLook();
+    sound.music(sea, "port");
+    const done = finishNight(c, { cargo, seized, pay: trip.pay, photos: v.photos, heat: v.heat, cloudsUsed: trip.cloudsUsed, ghostsUsed: trip.ghostsUsed, exitX: v.exitX, helped: trip.helped, passed: trip.passed });
+    this.nights += 1;
+    if (this.run === "daily") return this.dailyDone(seized);
+    const log = rennLog(c, sea, night, done, seized);
+    this.save();
     if (!seized) sound.chord([523, 659, 784, 1046]);
+    const over = this.run === "endless" && seized;
+    const bill = this.run === "story" && seaDone(c);
     this.sheet(
-      `<h2>${seized ? "They kept the cargo" : "Docked at Belmar"}</h2>${seized ? "<p>You get the ship back in the morning, and nothing else.</p>" : `<div class="news">${NEWS[cargo][night]}</div>`}
+      `<h2>${seized ? "They kept the cargo" : `Docked at ${v.sea.to.name}`}</h2>${seized ? "<p>You get the ship back in the morning, and nothing else.</p>" : `<div class="news">${newsFor(c, sea, night, cargo)}</div>`}
       <div class="sum"><div><b>${money(done.paid)}</b>paid</div><div><b>${v.photos}</b>${v.photos === 1 ? "photo" : "photos"} of you</div><div><b>${money(c.money)}</b>in the bank</div></div>
       ${done.bonus ? `<p>No photos, low heat. The broker added ${money(done.bonus)}.</p>` : done.cut ? `<p>Photos make buyers nervous. They cost you ${money(done.cut)}.</p>` : ""}
+      ${trip.helped ? "<p>Two fishermen and a dog are asleep in your mess room.</p>" : ""}
+      ${done.gone.map((id) => `<p>${GOODBYE[id]}</p>`).join("")}
       ${log ? `<div class="log"><b>From Captain Renn’s log</b>${log}</div>` : ""}
-      <button class="go" id="next">${last ? "Meet the bank" : "To the shipyard"}</button>`,
-      { next: () => (last ? this.finish() : this.yard()) },
+      <button class="go" id="next">${over ? "That’s the run" : bill ? "Meet the bank" : this.run === "endless" ? "To the shipyard" : "Go ashore"}</button>`,
+      { next: () => (over ? this.endlessDone() : bill ? this.payBank() : this.onward()) },
     );
   }
-  private finish(): void {
+  private onward(): void {
+    if (this.run === "endless") {
+      endlessNext(this.c, this.nights, Math.random);
+      return this.yard();
+    }
+    this.ashore();
+  }
+
+  /** The end of a sea: pay, and sail on to the next one. */
+  private payBank(): void {
+    const { c } = this;
+    const bill = settle(c);
+    if (bill.lost) return this.ending("lost");
+    if (c.sea === "ring") return this.choose();
+    const cross = CROSSING[c.sea]!;
+    nextSea(c);
+    this.save();
+    sound.music(c.sea, "port");
+    sound.chord([262, 330, 392, 523], 0.05);
+    this.sheet(
+      `<h2>${cross.title}</h2><p>${bill.paid ? `The man from the bank counts ${money(bill.due)} twice, and seems disappointed that it’s all there.` : `You can’t cover ${money(bill.due)}. The man from the bank takes what you have and will wait one more sea, for a price: ${money(c.overdue)} on top of the next payment. He won’t wait twice.`}</p><p>${cross.text}</p><button class="go" id="next">${SEAS[c.sea].name}</button>`,
+      { next: () => this.ashore() },
+    );
+  }
+  private choose(): void {
+    const open = endingsOpen(this.c);
+    this.sheet(
+      `<p>Port Sel, morning</p><h2>The ship is paid for. What now?</h2>${open.map((id) => `<button class="alt" id="end-${id}"><b>${ENDINGS[id].choice}</b>${ENDINGS[id].note}</button>`).join("")}`,
+      Object.fromEntries(open.map((id) => [`end-${id}`, () => this.ending(id)])),
+    );
+  }
+  private ending(id: EndingId): void {
     this.mode = "over";
-    const e = ending(this.c, DEBT);
-    const best = store.get<number>(BEST) ?? 0;
-    const record = this.c.money > best;
-    if (record) store.set(BEST, this.c.money);
-    this.sheet(`<h1>${e.title}</h1><p>${e.text}</p><div class="log"><b>From Captain Renn’s log</b>${e.log}</div><p>${record ? "Your best run so far." : `Best run: ${money(best)}.`}</p><button class="go" id="next">Start again</button>`, { next: () => this.title() });
+    this.look("port");
+    const e = ENDINGS[id];
+    const shelf = this.shelf;
+    if (!shelf.endings.includes(id)) shelf.endings.push(id);
+    store.set(SHELF, shelf);
+    store.set(SAVE, null);
+    sound.chord(id === "lost" ? [262, 220, 196, 165] : [262, 330, 392, 523, 659], 0.06);
+    this.sheet(
+      `<h1>${e.title}</h1><p>${e.text}</p><div class="log"><b>From Captain Renn’s log</b>${e.log}</div><p>${shelf.endings.length} of ${Object.keys(ENDINGS).length} endings seen.</p><button class="go" id="next">Back to the title</button>`,
+      { next: () => this.title() },
+    );
+  }
+
+  private dailyDone(seized: boolean): void {
+    const { v } = this.trip;
+    const run = { seized, photos: v.photos, heat: v.heat, seconds: now(v), paid: this.trip.pay / payFor({ ...this.c, log: [] }, this.trip.cargo) };
+    const { score, text } = shareText(this.day, v.sea.name, run);
+    const shelf = this.shelf;
+    shelf.daily = { [this.day]: score };
+    store.set(SHELF, shelf);
+    this.sheet(
+      `<h2>${seized ? "They kept the cargo" : `Docked at ${v.sea.to.name}`}</h2><div class="sum"><div><b>${score}</b>out of 100</div><div><b>${v.photos}</b>${v.photos === 1 ? "photo" : "photos"}</div><div><b>${clockOf(now(v))}</b>at sea</div></div>
+      <div class="log" id="share">${text.replaceAll("\n", "<br>")}</div><button class="go" id="copy">Copy result</button><button class="alt" id="back"><b>Back to the title</b></button>`,
+      {
+        back: () => this.title(),
+        copy: () => void navigator.clipboard?.writeText(text).then(() => ($("copy").textContent = "Copied"), () => ($("copy").textContent = "Select the text above to copy it")),
+      },
+    );
+  }
+  private endlessDone(): void {
+    const survived = this.nights - 1;
+    const shelf = this.shelf;
+    const record = survived > shelf.endless;
+    if (record) store.set(SHELF, { ...shelf, endless: survived });
+    this.mode = "over";
+    this.sheet(
+      `<h1>${count(survived, "night", "nights")}</h1><p>${record ? "Your longest run so far." : `Your longest is ${count(shelf.endless, "night", "nights")}.`} You finished with ${money(this.c.money)}.</p><button class="go" id="again">Put to sea again</button><button class="alt" id="back"><b>Back to the title</b></button>`,
+      { back: () => this.title(), again: () => this.endless() },
+    );
   }
 
   pause(): void {
     if (!this.free) return;
     this.paused = true;
-    this.sheet(`<h2>Paused</h2><p>Engines idle. The satellites wait too.</p><button class="go" id="next">Keep going</button><button class="alt" id="quit"><b>Back to the title</b>You’ll start this night again.</button>`, {
+    this.sheet(`<h2>Paused</h2><p>Engines idle. The satellites wait too.</p><button class="go" id="next">Keep going</button><button class="alt" id="quit"><b>Back to the title</b>${this.run === "daily" ? "Tonight’s run will start over." : "You’ll start this night again."}</button>`, {
       next: () => {
         this.paused = false;
         $("sheet").hidden = true;

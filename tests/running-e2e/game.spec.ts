@@ -25,7 +25,7 @@ const sailOn = (page: Page, seconds = 90): Promise<string> =>
       if (game.trip.slow) return "orders";
       const { v } = game.trip;
       const next = v.route[Math.min(v.leg + 1, v.route.length - 1)]!;
-      const laneAt = 770 + Math.sin(next.x / 420) * 46;
+      const laneAt = v.sea.lane(next.x);
       const lane = (Math.abs(next.y - laneAt) < 92 || next.x < 330 || next.x > 2270) && next.stop === undefined;
       if (!v.ghost && v.signal !== lane) game.toggleSignal();
       game.frame(0.1);
@@ -35,6 +35,7 @@ const sailOn = (page: Page, seconds = 90): Promise<string> =>
 
 async function toChart(page: Page, cargo = "crude"): Promise<void> {
   await page.locator("#play").click();
+  await page.locator("#fair").click();
   await page.locator(`#cargo-${cargo}`).click();
   await expect(page.locator("#plan")).toBeVisible();
 }
@@ -54,14 +55,20 @@ test("plan a clean route, sail it, dock, and carry on after a reload", async ({ 
   await expect(page.locator(".card h2")).toHaveText("Docked at Belmar");
   await expect(page.locator(".sum")).toContainText("$48,300");
   await page.locator("#next").click();
+  await expect(page.locator(".card h2")).toHaveText("A woman with headphones round her neck");
+  await page.locator("#choice-0").click();
+  await page.locator("#next").click();
   await expect(page.locator(".card h2")).toHaveText("The shipyard");
+  await expect(page.locator(".card")).toContainText("Ines (radio), content");
   await page.locator("#yard-engine").click();
-  await expect(page.locator("#yard-engine")).toContainText("fitted");
+  await expect(page.locator("#strip-engine")).toBeVisible();
   await page.reload();
   await page.locator("#cont").click();
-  await expect(page.locator("#yard-engine")).toContainText("fitted");
+  await expect(page.locator("#strip-engine")).toBeVisible();
+  await page.locator("#strip-engine").click();
+  await expect(page.locator("#yard-engine")).toBeVisible();
   await page.locator("#next").click();
-  await expect(page.locator(".card")).toContainText("Night 2 of 8");
+  await expect(page.locator(".card")).toContainText("night 2 of 8");
 });
 
 test("dragging a dot changes the line, and sliding the time moves everyone", async ({ page }) => {
@@ -148,7 +155,7 @@ test("everything stays on the screen at each step", async ({ page }) => {
   };
   await toChart(page);
   await page.evaluate(() => {
-    window.__running.c.night = 7;
+    window.__running.startAt("ring", 7);
     window.__running.c.fleets = 2;
     window.__running.plan("crates");
   });
@@ -161,35 +168,110 @@ test("everything stays on the screen at each step", async ({ page }) => {
   await fits(["#give", "#redraw", "#orders h2"]);
 });
 
-test("all eight nights can be played to an ending", async ({ page }) => {
-  test.setTimeout(150_000);
-  await page.locator("#play").click();
-  const cargo = ["crude", "medicine", "crates", "crude", "crates", "crude", "crates", "crude"];
-  for (let night = 0; night < 8; night += 1) {
-    await expect(page.locator(".card")).toContainText(`Night ${night + 1} of 8`);
-    await expect(page.locator(".intro")).not.toBeEmpty();
-    await page.locator(`#cargo-${cargo[night]}`).click();
-    for (let i = 0; i < 5 && (await page.locator("#hint").isEnabled()); i += 1) await page.locator("#hint").click();
-    if (!(await page.locator("#sail").isEnabled())) await page.evaluate(() => window.__running.plan("crude"));
-    await page.locator("#sail").click();
-    for (let turn = 0; turn < 40; turn += 1) {
-      const what = await sailOn(page);
-      if (what === "port") break;
-      expect(what).not.toBe("time");
-      if (what === "orders") await page.locator("#give").click();
-      if (what === "boarded") {
-        await page.locator("#say-pay").click();
+/** Plays one night from the cargo page to the morning report, the way a decent player would. */
+async function playNight(page: Page, pick: number): Promise<void> {
+  await expect(page.locator(".intro")).not.toBeEmpty();
+  await page.locator('[id^="cargo-"]').nth(pick).click();
+  for (let i = 0; i < 4 && (await page.locator("#hint").isEnabled()); i += 1) await page.locator("#hint").click();
+  await page.locator("#sail").click();
+  for (let turn = 0; turn < 60; turn += 1) {
+    const what = await sailOn(page);
+    if (what === "port") return;
+    expect(what).not.toBe("time");
+    if (what === "orders") await page.locator("#give").click();
+    if (what === "boarded") await page.locator("#mend, #help, #say-pay").first().click();
+    if (what === "boarded" && (await page.locator("#next").isVisible())) await page.locator("#next").click();
+  }
+  throw new Error("the night never ended");
+}
+
+for (const [sea, name] of [["strait", "The Strait"], ["shallows", "The Shallows"], ["ice", "The Ice"], ["ring", "The Ring"]] as const) {
+  test(`${name}: eight nights, from the first cargo to the bank`, async ({ page }, info) => {
+    test.setTimeout(170_000);
+    await page.locator("#jump").click();
+    await page.locator(`#sea-${sea}`).click();
+    for (let night = 0; night < 8; night += 1) {
+      await expect(page.locator(".card")).toContainText(`${name}, night ${night + 1} of 8`);
+      await playNight(page, night % 3);
+      await expect(page.locator(".card h2")).toHaveText(/Docked at|They kept the cargo/);
+      await page.locator("#next").click();
+      if (night === 7) break;
+      while (await page.locator("#choice-0").isVisible()) {
+        await page.locator("#choice-0").click();
         await page.locator("#next").click();
       }
-    }
-    await expect(page.locator(".news")).not.toBeEmpty();
-    if (night >= 1 && night < 7) await expect(page.locator(".log")).not.toBeEmpty();
-    await page.locator("#next").click();
-    if (night < 7) {
       await expect(page.locator(".card h2")).toHaveText("The shipyard");
       await page.locator("#next").click();
     }
+    const end = (await page.locator(".card h1, .card h2").first().textContent())!;
+    expect(end).toMatch(sea === "ring" ? /paid for|bank takes/ : sea === "strait" ? /Out of the Strait/ : sea === "shallows" ? /last buoy/ : /Turning south/);
+    console.log(info.project.name, name, end, JSON.stringify(await page.evaluate(() => window.__running.c.log.map((r) => [r.paid, r.photos, r.seized ? "seized" : ""].join(" ")))));
+  });
+}
+
+test("the last choice leads to an ending that is remembered", async ({ page }) => {
+  await page.evaluate(() => {
+    const g = window.__running;
+    g.startAt("ring", 7);
+    Object.assign(g.c, { money: 900_000, sel: 12, navy: 6, broker: 5 });
+  });
+  await playNight(page, 1);
+  await page.locator("#next").click();
+  await expect(page.locator('[id^="end-"]')).toHaveCount(4);
+  await page.locator("#end-convoy").click();
+  await expect(page.locator("h1")).toHaveText("Every light in the harbour");
+  await expect(page.locator(".card")).toContainText("1 of 5 endings seen");
+  await page.locator("#next").click();
+  await expect(page.locator("#play")).toBeVisible();
+});
+
+test("surprises stop the night and ask", async ({ page }) => {
+  await page.evaluate(() => window.__running.startAt("strait", 0));
+  await page.evaluate(() => {
+    const g = window.__running;
+    g.plan("crude");
+    g.trip.v.surprises = [{ at: 1, kind: "engine" }, { at: 2, kind: "distress" }, { at: 3, kind: "wind" }, { at: 4, kind: "stray" }];
+  });
+  await page.locator("#sail").click();
+  await sailOn(page);
+  await expect(page.locator(".card h2")).toContainText("losing oil");
+  await page.locator("#limp").click();
+  await sailOn(page);
+  await expect(page.locator(".card h2")).toContainText("taking on water");
+  await page.locator("#help").click();
+  const patrols = await page.evaluate(() => window.__running.trip.v.patrols.length);
+  await sailOn(page, 4);
+  expect(await page.evaluate(() => window.__running.trip.v.patrols.length)).toBe(patrols + 1);
+  expect(await page.evaluate(() => window.__running.trip.helped)).toBe(true);
+});
+
+test("the daily run is one try, and can be shared", async ({ page }) => {
+  await page.locator("#daily").click();
+  await page.locator("#start").click();
+  for (let i = 0; i < 6 && (await page.locator("#hint").isEnabled()); i += 1) await page.locator("#hint").click();
+  await page.locator("#sail").click();
+  for (let turn = 0; turn < 60 && (await page.locator("#share").count()) === 0; turn += 1) {
+    await sailOn(page);
+    for (const id of ["#give", "#mend", "#help", "#say-pay", "#next"]) if (await page.locator(id).isVisible()) await page.locator(id).click();
   }
-  await expect(page.locator("h1")).toHaveText(/The ship is yours|The bank takes the ship/);
-  console.log("ended with", await page.evaluate(() => window.__running.c.money), await page.locator("h1").textContent());
+  await expect(page.locator("#share")).toContainText("Running Dark, ");
+  await page.locator("#back").click();
+  await page.locator("#daily").click();
+  await expect(page.locator(".card")).toContainText("You’ve sailed tonight’s.");
+  await expect(page.locator("#start")).toHaveCount(0);
+});
+
+test("endless nights move to another sea, and end when the cargo is seized", async ({ page }) => {
+  await page.locator("#endless").click();
+  await page.locator("#start").click();
+  const first = await page.evaluate(() => window.__running.c.sea);
+  await playNight(page, 0);
+  await page.locator("#next").click();
+  await page.locator("#next").click();
+  expect(await page.evaluate(() => window.__running.c.sea)).not.toBe(first);
+  await page.locator('[id^="cargo-"]').nth(0).click();
+  await page.evaluate(() => (window.__running as unknown as { morning(seized: boolean): void }).morning(true));
+  await page.locator("#next").click();
+  await expect(page.locator("h1")).toHaveText("1 night");
+  await expect(page.locator(".card")).toContainText("Your longest run so far");
 });

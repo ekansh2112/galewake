@@ -43,3 +43,7 @@ h1,h2,button,.n{font-family:"Chakra Petch",system-ui,sans-serif}
 @media(min-width:700px) and (min-aspect-ratio:1/1){#orders{left:auto;right:12px;bottom:12px;width:430px;border-radius:16px}#plan{max-height:none;left:auto;top:0;width:330px;align-content:start;overflow:auto}}@media(min-width:700px) and (min-height:521px) and (min-aspect-ratio:1/1){#chips{flex-direction:column}}
 .t #top,.t #acts,.t #say{display:none}.port #top,.port #acts{display:none}.t .sheet{background:none;place-items:end center;padding-bottom:5vh}.t .card{background:#05221fe6}
 @media(max-height:520px){.card{padding:16px 20px;gap:9px}.t .card h1{font-size:36px}}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two .alt{text-align:center;min-height:48px;display:grid;place-items:center}
+.two .alt:last-child:nth-child(odd){grid-column:1/-1}
+.money{display:flex;justify-content:space-between;gap:10px;font-size:15px}
+.chipsrow{display:flex;flex-wrap:wrap;gap:6px}.chipsrow button{background:#05221f;border-radius:10px;padding:5px 12px;font-size:15px;text-align:left}.chipsrow small{display:block;font:400 13px Barlow,sans-serif;opacity:.8}

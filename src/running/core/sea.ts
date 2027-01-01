@@ -1,20 +1,9 @@
-// The Strait: fixed geography and the small geometry helpers every rule uses.
+// Geography as data, and the small geometry helpers every rule uses.
 // World units are the same as on screen at zoom 1. Time runs in ticks of a tenth of a second.
 
 export const TICK = 0.1;
 export const WORLD = { w: 2600, h: 1500 } as const;
-export const PORT_A = { x: 270, y: 790 } as const;
-export const PORT_B = { x: 2330, y: 740 } as const;
-/** Ports spot any ship with no signal inside this range. */
-export const RADAR = 560;
 export const LANE_HALF = 92;
-export const ISLES = [
-  { x: 760, y: 420, r: 74 },
-  { x: 1740, y: 480, r: 88 },
-  { x: 860, y: 1130, r: 82 },
-  { x: 1690, y: 1160, r: 66 },
-  { x: 1230, y: 590, r: 40 },
-] as const;
 
 export interface Pt {
   x: number;
@@ -50,13 +39,47 @@ export const angleTo = (a: number, b: number): number => {
 };
 export const turn = (a: number, b: number, max: number): number => a + clamp(angleTo(a, b), -max, max);
 
-export const laneY = (x: number): number => 770 + Math.sin(x / 420) * 46;
-export const inLane = (p: Pt): boolean => Math.abs(p.y - laneY(p.x)) < LANE_HALF || p.x < 330 || p.x > 2270;
-export const inRadar = (p: Pt): boolean => dist(p, PORT_A) < RADAR || dist(p, PORT_B) < RADAR;
-export const onRocks = (p: Pt): boolean => ISLES.some((i) => dist(p, i) < i.r + 27);
+export interface Port extends Pt { name: string }
+/** A sandbank: you can cross it at high water and run aground at low water. */
+export interface Shoal extends Pt { r: number; phase: number }
+/** Pack ice: half speed, and the broken water behind you can be followed. */
+export interface Ice extends Pt { rx: number; ry: number }
+export type SeaId = "strait" | "shallows" | "ice" | "ring";
+export interface Sea {
+  id: SeaId;
+  name: string;
+  isles: ReadonlyArray<Pt & { r: number }>;
+  /** Middle of the shipping lane at x. */
+  lane(x: number): number;
+  from: Port;
+  to: Port;
+  /** Ports spot any ship with no signal inside this range. */
+  radar: number;
+  /** How close honest ships must be to report you. */
+  gossip: number;
+  shoals: readonly Shoal[];
+  ice: readonly Ice[];
+  /** Crowds of boats that hide a dark ship. */
+  crowds: readonly Pt[];
+  /** Icebergs hide you like cloud does, but are solid in the middle. */
+  bergs: boolean;
+}
 
-/** Rounds the corners of a drawn line (Chaikin), then walks it at a steady speed, one point per tick. */
-export function walk(points: readonly Pt[], speed: number, closed = false): Array<Pt & { a: number }> {
+export const TIDE = 36;
+/** Water over a sandbank, from -1 (dry) to 1. */
+export const tideOver = (s: Shoal, t: number): number => Math.sin((t / TIDE + s.phase) * Math.PI * 2);
+export const isDry = (s: Shoal, t: number): boolean => tideOver(s, t) < -0.1;
+export const aground = (sea: Sea, p: Pt, t: number): boolean => sea.shoals.some((s) => isDry(s, t) && dist(s, p) < s.r);
+export const inIce = (sea: Sea, p: Pt): boolean => sea.ice.some((i) => ((p.x - i.x) / i.rx) ** 2 + ((p.y - i.y) / i.ry) ** 2 < 1);
+export const inLane = (sea: Sea, p: Pt): boolean => Math.abs(p.y - sea.lane(p.x)) < LANE_HALF || p.x < sea.from.x + 60 || p.x > sea.to.x - 60;
+export const inRadar = (sea: Sea, p: Pt): boolean => dist(p, sea.from) < sea.radar || dist(p, sea.to) < sea.radar;
+export const onRocks = (sea: Sea, p: Pt): boolean => sea.isles.some((i) => dist(p, i) < i.r + 27);
+
+/**
+ * Rounds the corners of a drawn line (Chaikin), then walks it, one point per tick. pace slows
+ * the ship down in places.
+ */
+export function walk(points: readonly Pt[], speed: number, closed = false, pace?: (p: Pt) => number): Array<Pt & { a: number }> {
   let line = [...points];
   for (let pass = 0; pass < 3; pass += 1) {
     const cut: Pt[] = [];
@@ -79,7 +102,11 @@ export function walk(points: readonly Pt[], speed: number, closed = false): Arra
     if (len === 0) continue;
     const face = heading(a, b);
     let u = over;
-    for (; u < len; u += stride) out.push({ x: lerp(a.x, b.x, u / len), y: lerp(a.y, b.y, u / len), a: face });
+    while (u < len) {
+      const p = { x: lerp(a.x, b.x, u / len), y: lerp(a.y, b.y, u / len), a: face };
+      out.push(p);
+      u += pace ? stride * pace(p) : stride;
+    }
     over = u - len;
   }
   return out;

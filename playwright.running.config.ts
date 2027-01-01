@@ -4,6 +4,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "tests/running-e2e",
   timeout: 60_000,
+  fullyParallel: true,
   use: {
     baseURL: "http://127.0.0.1:4176",
     launchOptions: process.env["CHROMIUM"] ? { executablePath: process.env["CHROMIUM"] } : {},

@@ -1,8 +1,8 @@
 // What the captain can order when the plan breaks, each with its outcome worked out in advance.
-import { TICK, onRocks, clamp, dist, inLane, laneY, walk, type Pt, type Sample } from "./sea.ts";
-import { cloudX, forecast, isClean, now, risk, routeOf, shipAt, type Forecast, type Mark, type Voyage } from "./voyage.ts";
+import { TICK, clamp, dist, inLane, onRocks, walk, type Pt, type Sample } from "./sea.ts";
+import { BERG_CORE, cloudX, forecast, isClean, now, paceOf, risk, routeOf, shipAt, type Forecast, type Mark, type Voyage } from "./voyage.ts";
 
-export type OrderId = "cloud" | "ghost" | "lane" | "still" | "hold";
+export type OrderId = "cloud" | "crowd" | "ghost" | "lane" | "still" | "hold";
 export interface Order { id: OrderId; route: readonly Sample[]; forecast: Forecast; late: number }
 
 const wait = (at: Pt, seconds: number, like: Sample, quiet = false): Sample[] =>
@@ -31,7 +31,7 @@ function onward(v: Voyage, from: Pt, startTicks: number): Sample[][] {
         const next: Mark[] = [{ x: end.x, y: end.y, fixed: true }];
         for (let i = done + 1; i < v.night.stops.length; i += 1) next.push({ x: v.night.stops[i]!.x, y: v.night.stops[i]!.y, stop: i, fixed: true });
         const last = tail[tail.length - 1]!;
-        next.push({ x: clamp(end.x + 320, 600, 2000), y: laneY(clamp(end.x + 320, 600, 2000)) }, { x: last.x, y: last.y, fixed: true });
+        next.push({ x: clamp(end.x + 320, 600, 2000), y: v.sea.lane(clamp(end.x + 320, 600, 2000)) }, { x: last.x, y: last.y, fixed: true });
         ways.push([...there, ...routeOf({ ...later, ticks: later.ticks + there.length, stopsDone: done + 1, loaded: 0 }, next)]);
       }
     }
@@ -40,7 +40,7 @@ function onward(v: Voyage, from: Pt, startTicks: number): Sample[][] {
   let join = rest.findIndex((s) => s.x > from.x + 150);
   if (join < 0) join = rest.length - 1;
   const meet = rest[join]!;
-  return [[...walk([from, meet], v.speed).map((s) => ({ ...s, done })), ...rest.slice(join + 1)]];
+  return [[...walk([from, meet], v.speed, false, paceOf(v)).map((s) => ({ ...s, done })), ...rest.slice(join + 1)]];
 }
 
 function best(v: Voyage, routes: readonly Sample[][]): { route: Sample[]; forecast: Forecast } | null {
@@ -64,37 +64,42 @@ export function ordersFor(v: Voyage): Order[] {
     if (found) out.push({ id, ...found, late: (found.route.length - rest.length) * TICK });
   };
   const via = (to: Pt, seconds: number): Sample[][] => {
-    const go: Sample[] = walk([me, to], v.speed).map((s) => ({ ...s, done }));
+    const go: Sample[] = walk([me, to], v.speed, false, paceOf(v)).map((s) => ({ ...s, done }));
     const stay = wait(to, seconds, go[go.length - 1] ?? me);
     return onward(v, to, go.length + stay.length).map((rest2) => [...go, ...stay, ...rest2]);
   };
   const clouds = v.clouds
     .map((c) => {
       const eta = dist({ x: cloudX(c, t), y: c.y }, me) / v.speed;
-      return { eta, to: { x: cloudX(c, t + eta), y: c.y } };
+      // Beside an iceberg, not into it
+      const side = v.sea.bergs ? 66 * c.size * Math.sqrt((BERG_CORE + 1) / 2) * (Math.sign(me.y - c.y) || 1) : 0;
+      return { eta, to: { x: cloudX(c, t + eta), y: c.y + side } };
     })
     .filter((c) => c.eta < 8 && c.to.x > 250 && c.to.x < 2350)
     .sort((a, b) => a.eta - b.eta)
     .slice(0, 5);
   add("cloud", best(v, clouds.flatMap((c) => [1, 5, 9].flatMap((s) => via(c.to, s)))));
   if (v.night.ghost && !v.ghost && v.ghostWait <= 0) add("ghost", { route: rest, forecast: forecast(v, rest, true) });
-  if (!inLane(me)) {
+  if (!inLane(v.sea, me)) {
     add("lane", best(v, [30, 150, 290].flatMap((dx) => {
       const x = clamp(me.x + dx, 860, 2200);
-      return [0, 4].flatMap((s) => via({ x, y: laneY(x) + Math.sign(me.y - laneY(x)) * 50 }, s));
+      return [0, 4].flatMap((s) => via({ x, y: v.sea.lane(x) + Math.sign(me.y - v.sea.lane(x)) * 50 }, s));
     })));
   }
+  const crowds = v.fleets.map((f) => ({ eta: dist(f, me) / v.speed, to: f })).filter((f) => f.eta < 8).sort((a, b) => a.eta - b.eta).slice(0, 2);
+  if (crowds.length) add("crowd", best(v, crowds.flatMap((c) => [1, 5, 9].flatMap((s) => via(c.to, s)))));
   add("still", best(v, [4, 8].map((s) => [...wait(me, s, me, true), ...rest])));
   add("hold", { route: rest, forecast: forecast(v, rest) });
   return out;
 }
 
-/** The line to start from when it's redrawn at sea, kept off the rocks. */
-export function redrawn(v: Voyage, random: () => number): Mark[] {
-  const marks = marksFromHere(v);
+/** Nudges a line off the rocks, so nobody starts from one that can't be sailed. */
+export function offRocks(v: Voyage, marks: Mark[], random: () => number): Mark[] {
   return onRock(v, marks) ? (oneChange(v, marks, random, 400) ?? marks) : marks;
 }
-const onRock = (v: Voyage, marks: readonly Mark[]): boolean => routeOf(v, marks).some(onRocks);
+/** The line to start from when it's redrawn at sea. */
+export const redrawn = (v: Voyage, random: () => number): Mark[] => offRocks(v, marksFromHere(v), random);
+const onRock = (v: Voyage, marks: readonly Mark[]): boolean => routeOf(v, marks).some((s) => onRocks(v.sea, s));
 
 /** The marks to drag when the line is redrawn at sea. */
 export function marksFromHere(v: Voyage): Mark[] {
@@ -169,3 +174,12 @@ export function solve(v: Voyage, marks: readonly Mark[], random: () => number, t
   return isClean(f) ? { marks: now2, steps: tries } : null;
 }
 
+
+/** A detour to a place and back to the plan, staying a while: for answering a distress call. */
+export function detour(v: Voyage, to: Pt, seconds: number): Sample[] {
+  const me = shipAt(v);
+  const go: Sample[] = walk([me, to], v.speed, false, paceOf(v)).map((s) => ({ ...s, done: v.stopsDone }));
+  const stay = wait(to, seconds, go[go.length - 1] ?? me);
+  const on = onward(v, to, go.length + stay.length)[0]!;
+  return [...go, ...stay, ...on];
+}
