@@ -36,6 +36,7 @@ export class SeaView {
   private baseZoom = 1;
   private time = 0;
   private flash = 0;
+  private shipOn: Pt = { x: 0, y: 0 };
   private snapped = 0;
   private limit = 2;
   private cam: Pt = { x: 0, y: 0 };
@@ -77,6 +78,11 @@ export class SeaView {
     this.from = { me: copy(shipAt(v)), patrols: v.patrols.map(copy), traders: v.traders.map((t) => ({ x: t.x, y: t.y, a: 0 })), ghost: v.ghost && copy(v.ghost) };
   }
 
+  /** Where your ship is on the page, with a little sea around it. */
+  shipArea(): DOMRect {
+    const box = this.canvas.getBoundingClientRect();
+    return new DOMRect(box.left + this.shipOn.x - 85, box.top + this.shipOn.y - 75, 170, 150);
+  }
   photo(count: number, limit: number): void {
     this.flash = 1;
     this.limit = limit;
@@ -236,6 +242,7 @@ export class SeaView {
       g.fillStyle = shade;
       g.fillRect(0, 0, W, H);
     }
+    this.shipOn = { x: sx + (me.x - this.cam.x) * z, y: sy + (me.y - this.cam.y) * z };
     if (this.snapped) this.polaroid(v, sx + (me.x - this.cam.x) * z, sy + (me.y - this.cam.y) * z);
     if (this.flash > 0) {
       g.globalAlpha = this.flash * 0.8;

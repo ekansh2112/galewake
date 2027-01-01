@@ -62,13 +62,15 @@ PY
   echo "No button called $1"; shot missing; return 1
 }
 shot 1-title
-tap "Take the job"; shot 2-how-rough
-tap "Calm"; shot 3-guide
-# A fresh emulator has never played, so the first-run card always shows
-tap "Start the job"; shot 3-cargo
+# A fresh emulator has never played, so the practice night starts by itself
+tap "Take the job"; shot 2-practice
+tap "Next"; shot 2b-practice
+adb shell am force-stop "$app"; adb shell am start -n "$app/.MainActivity" >/dev/null; sleep 8
+tap "Take the job"; tap "I’ve played"; shot 3-how-rough
+tap "Calm"; shot 3-cargo
 tap "Crude oil"; shot 4-chart
 for _ in 1 2 3 4; do tap "Hint" || break; sleep 4; done; shot 5-hint
-tap "Sail"; sleep 6; shot 6-at-sea
+tap "Set sail"; sleep 6; shot 6-at-sea
 # Back must not lose the night: the same game is there, paused, on return
 before=$(adb shell pidof "$app"); adb shell input keyevent 4; sleep 3
 adb shell am start -n "$app/.MainActivity" >/dev/null; sleep 3

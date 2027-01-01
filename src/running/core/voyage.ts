@@ -14,7 +14,7 @@ export const DRONE = { range: 105, speed: 90, rest: 7 } as const;
 const ICE_PACE = 0.68;
 const TRACK_SECONDS = 16;
 const AGROUND_SECONDS = 7;
-const GHOST = { seconds: 13, wait: 24 } as const;
+export const GHOST = { seconds: 13, wait: 24 } as const;
 const BAND_SPEED = 760;
 const BAND_START = -200;
 

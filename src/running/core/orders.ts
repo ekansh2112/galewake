@@ -1,6 +1,6 @@
 // What the captain can order when the plan breaks, each with its outcome worked out in advance.
-import { TICK, clamp, dist, inLane, onRocks, walk, type Pt, type Sample } from "./sea.ts";
-import { BERG_CORE, cloudX, forecast, isClean, now, paceOf, risk, routeOf, shipAt, type Forecast, type Mark, type Voyage } from "./voyage.ts";
+import { TICK, seeded, clamp, dist, inLane, onRocks, walk, type Pt, type Sample } from "./sea.ts";
+import { BERG_CORE, cloudX, firstLine, forecast, isClean, now, paceOf, risk, routeOf, shipAt, type Forecast, type Mark, type Voyage } from "./voyage.ts";
 
 export type OrderId = "cloud" | "crowd" | "ghost" | "lane" | "still" | "hold";
 export interface Order { id: OrderId; route: readonly Sample[]; forecast: Forecast; late: number }
@@ -143,6 +143,15 @@ export function* hinting(v: Voyage, marks: readonly Mark[], random: () => number
   // A hopeless tangle: forget the bends and start again along the lane
   const fresh = withBends(v, marks.filter((m) => m.fixed));
   return (yield* newLine(v, fresh, random, 700)) ?? (yield* newLine(v, fresh, random, 700)) ?? (onRock(v, marks) ? yield* oneChange(v, fresh, random, 400) : null);
+}
+/** A whole clean line along the lane, for the practice night. */
+export function* finishing(v: Voyage): Thinking {
+  const bare = firstLine(v);
+  for (let seed = 1; seed < 9; seed += 1) {
+    const line = yield* newLine(v, withBends(v, bare), seeded(seed), 900);
+    if (line) return line;
+  }
+  return null;
 }
 /** Gives every bare stretch dots to bend it by: along the lane near a port, in the middle elsewhere. */
 export function withBends(v: Voyage, marks: readonly Mark[]): Mark[] {

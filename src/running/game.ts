@@ -6,12 +6,14 @@ import {
 import { dailyRun, endlessNext, endlessStart, shareText } from "./core/modes.ts";
 import { STRAIT } from "./core/nights.ts";
 import { detour, ordersFor, redrawn, type Order, type OrderId } from "./core/orders.ts";
-import { TICK, clamp, dist, inLane, inRadar } from "./core/sea.ts";
+import { TICK, clamp, dist, inLane } from "./core/sea.ts";
 import { BROKER, CROSSING, ENDINGS, GOODBYE, NEW, endingsOpen, newsFor, rennLog, sceneFor, type EndingId } from "./core/story.ts";
 import { ORDER, SEAS } from "./core/seas.ts";
 import type { Pt, SeaId } from "./core/sea.ts";
-import { DAWN, bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
+import { DAWN, GHOST, bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
 import { Chart, type ChartOptions, STANDING, clockOf } from "./view/chart.ts";
+import { practice } from "./practice.ts";
+import { Pointer, type Step } from "./view/pointer.ts";
 import { SeaView } from "./view/seaView.ts";
 import { sound } from "./view/sound.ts";
 
@@ -19,8 +21,10 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const money = (v: number): string => `$${Math.round(v).toLocaleString("en-US")}`;
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const SAVE = "running-dark.run";
-/** Set once the first-run guide has been read. */
+/** Set once the practice night has been played or passed over. */
 const SEEN = "running-dark.seen";
+/** Things explained once, when they first turned up. */
+const LESSONS = "running-dark.lessons";
 /** Set once the map has been zoomed, so the tip about it goes. */
 const ZOOMED = "running-dark.zoomed";
 /** How things stood when this sea began, to try it again after losing. */
@@ -28,7 +32,7 @@ const SEA = "running-dark.sea";
 /** What outlives a run: endings seen, and the best of the other two modes. */
 const SHELF = "running-dark.shelf";
 interface Shelf { endings: EndingId[]; daily: Record<string, number>; endless: number }
-type Run = "story" | "daily" | "endless";
+type Run = "practice" | "story" | "daily" | "endless";
 const store = {
   get<T>(key: string): T | null {
     try {
@@ -97,6 +101,7 @@ export class Game {
   trip!: Trip;
   readonly view = new SeaView($<HTMLCanvasElement>("c"));
   readonly chart = new Chart(this.view);
+  readonly pointer = new Pointer();
   private bank = 0;
   private sayFor = 0;
   private buttons = "";
@@ -137,6 +142,7 @@ export class Game {
     $("pause").innerHTML = ICON.pause;
     $("pause").setAttribute("aria-label", "Pause");
     $("pause").onclick = () => this.pause();
+    $("key").onclick = () => this.mapKey();
     $("fast").innerHTML = ICON.fast;
     $("fast").setAttribute("aria-label", "Fast forward");
     $("fast").onclick = () => this.setFast(!this.fast);
@@ -145,6 +151,8 @@ export class Game {
     $("ask").onclick = () => this.openOrders(null);
     $("mute").onclick = () => {
       sound.on = !sound.on;
+      sound.start();
+      localStorage.setItem("running-dark.sound", sound.on ? "on" : "off");
       this.showSound();
     };
     this.showSound();
@@ -209,6 +217,7 @@ export class Game {
 
   // ---------- Port ----------
   title(): void {
+    this.stopLesson();
     this.mode = "title";
     this.run = "story";
     this.paused = false;
@@ -230,11 +239,11 @@ export class Game {
     this.sheet(
       `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
       <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out. When you’re spotted, give the order.</p>
-      ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job<small style="display:block;font:400 14px Barlow,sans-serif">The story: four seas, 32 nights, saved after each night</small></button>`}
-      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b><small>Start over from the first sea</small></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b><small>One chart a day, the same for everyone. One try.</small></button><button class="alt" id="endless"><b>Endless nights</b><small>Random seas, until your cargo is seized</small></button><button class="alt" id="howto"><b>How to play</b><small>The four rules, in order</small></button></div>`,
+      ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job<small style="display:block;font:400 14px Barlow,sans-serif">The story: 32 nights, saved as you go</small></button>`}
+      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b><small>Start over from the first sea</small></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b><small>One chart a day, the same for everyone. One try.</small></button><button class="alt" id="endless"><b>Endless nights</b><small>Random seas, until your cargo is seized</small></button><button class="alt" id="howto"><b>Practice night</b><small>Learn the game by playing it, in two minutes</small></button></div>`,
       {
-        play: () => this.ease(),
-        howto: () => this.guide(() => this.title(), "Back"),
+        play: () => (store.get<boolean>(SEEN) ? this.ease() : this.teach(() => this.ease())),
+        howto: () => this.teach(() => this.title()),
         cont: () => {
           sound.start();
           this.run = "story";
@@ -256,21 +265,90 @@ export class Game {
     return { endings: [], daily: {}, endless: 0, ...store.get<Partial<Shelf>>(SHELF) };
   }
   private save(): void {
-    if (this.run === "story") store.set(SAVE, this.c);
+    if (this.run !== "story") return;
+    store.set(SAVE, this.c);
+    // Asks the browser not to clear the save when it runs short of room
+    void navigator.storage?.persist?.().catch(() => undefined);
   }
-  /** The rules in four steps, shown on the first run and from the title. */
-  private guide(next: () => void, label: string): void {
+  // ---------- Learning ----------
+  /** Time stands still while something is being explained. */
+  hold = false;
+  private lesson = 0;
+  private waiting: { ready(): boolean; go(): void } | null = null;
+  /** Resolves once something is true. Looked at every frame. */
+  until(ready: () => boolean): Promise<void> {
+    return new Promise((go) => (this.waiting = { ready, go }));
+  }
+  private learn(): void {
+    this.pointer.place();
+    const { waiting } = this;
+    if (!waiting?.ready()) return;
+    this.waiting = null;
+    waiting.go();
+  }
+  private stopLesson(): void {
+    this.lesson += 1;
+    this.hold = false;
+    this.waiting = null;
+    this.chart.goal = null;
+    this.pointer.hide();
+  }
+  /** Sets up the practice night. The answer says whether that lesson is still the one going on. */
+  startPractice(): () => boolean {
+    this.stopLesson();
+    sound.start();
+    this.run = "practice";
+    this.c = newCampaign();
+    this.plan("crude");
+    const mine = this.lesson;
+    return () => mine === this.lesson;
+  }
+  endPractice(done: () => void): void {
+    store.set(SEEN, true);
     this.portLook();
+    sound.chord([523, 659, 784, 1046]);
     this.sheet(
-      `<div class="guide"><h2>How to play</h2><ol>
-        <li><b>1. Bend the line</b>The chart starts with a straight line, and that gets you caught. Pull it into a better route. Tap a dot to take a bend out.</li>
-        <li><b>2. Beat the satellites</b>Be under a cloud or in the lane each time one passes. ${photoLimit(this.c) === 3 ? "Each photo costs a third of your pay, and three end the night." : "One photo costs half your pay, and two end the night."} Captain Renn keeps every one.</li>
-        <li><b>3. Signal</b>Keep it on inside the shipping lane, between the dashed lines. Turn it off in the closed water outside it, which is marked in red. Port radar near the harbours needs it on.</li>
-        <li><b>4. If you’re spotted</b>The ship slows and you pick an order. Each choice shows what happens before you pick it.</li>
-      </ol></div><button class="go" id="gotit">${label}</button>`,
-      { gotit: () => { store.set(SEEN, true); next(); } },
+      `<h2>That’s a night’s work</h2><p>Real nights add <b>patrols</b>, and Captain Renn, who remembers every photo of you. You start from a straight line and find your own way.</p>
+      <p><b>Between nights</b> you’re in port. You’ll read what your cargo did, talk to people whose answers change the next night, and fix up the ship.</p>
+      <p><b>Your progress is saved on this device</b> after every night, so you can close the game and come back tomorrow.</p><button class="go" id="next">Start the story</button>`,
+      { next: done },
     );
   }
+  private teach(next: () => void): void {
+    const go = (): void => {
+      store.set(SEEN, true);
+      this.stopLesson();
+      next();
+    };
+    void practice(this, go, go);
+  }
+  /** Explains something the first time it turns up, and never again. */
+  private first(id: string, step: Step): void {
+    const known_ = store.get<string[]>(LESSONS) ?? [];
+    if (known_.includes(id) || known_.includes("all") || this.pointer.open) return;
+    store.set(LESSONS, [...known_, id]);
+    this.hold = true;
+    void this.pointer.show({ button: "Got it", ...step }).then(() => (this.hold = false));
+  }
+  /** What the marks on the chart mean. */
+  private mapKey(): void {
+    const row = (art: string, text: string): string => `<svg viewBox="0 0 44 30">${art}</svg><span>${text}</span>`;
+    this.sheet(
+      `<h2>What’s on the map</h2><div class="key">
+      ${row('<path d="M4 24L20 8L40 18" fill="none" stroke="#c8321f" stroke-width="3"/><circle cx="20" cy="8" r="4.5" fill="#fff" stroke="#c8321f" stroke-width="2.5"/>', "<b>Your route.</b> Pull it to bend it. Tap a white dot to take the bend out.")}
+      ${row('<path d="M0 9Q22 3 44 9M0 23Q22 17 44 23" fill="none" stroke="#2f7d70" stroke-width="1.6" stroke-dasharray="3 3"/><path d="M0 9Q22 3 44 9V23Q22 17 0 23Z" fill="#2f7d7033"/>', "<b>Shipping lane.</b> With your signal on, you’re one ship among many here.")}
+      ${row('<rect x="17" width="10" height="30" fill="#fff"/><path d="M22 0V30" stroke="#1d2a33" stroke-width="1.8"/>', "<b>Satellite.</b> It sweeps across on a timetable and photographs any dark ship in the open.")}
+      ${row('<ellipse cx="22" cy="15" rx="17" ry="10" fill="#5d86a04d" stroke="#47708c"/>', this.trip.v.sea.bergs ? "<b>Iceberg.</b> Close beside it you’re hidden. The white middle is solid." : "<b>Cloud.</b> Under it, satellites can’t see you.")}
+      ${row('<ellipse cx="22" cy="15" rx="18" ry="10" fill="none" stroke="#c8321f88" stroke-width="1.5" stroke-dasharray="4 4"/><path d="M22 5l14-4v11z" fill="#c8321f44"/><path d="M28 5l-9-4v8z" fill="#c8321f"/>', "<b>Patrol.</b> The dotted loop is the path it repeats all night. The pink cone is what it can see. Slide the time to see where it will be.")}
+      ${row('<circle cx="22" cy="15" r="12" fill="none" stroke="#c8321f" stroke-width="2" stroke-dasharray="6 5"/>', "<b>Last seen here.</b> A patrol somewhere in this circle. Nobody knows where.")}
+      ${row('<path d="M36 0A30 30 0 0136 30" fill="none" stroke="#8a6d2f" stroke-width="2" stroke-dasharray="3 4"/>', "<b>Port radar.</b> Inside it, a ship with no signal is noticed.")}
+      ${row('<path d="M10 2h12v6l-6 7-6-7z" fill="#1f6b5c"/><path d="M26 2h12v6l-6 7-6-7z" fill="#c8321f"/>', "<b>Pins.</b> Where you’ll be when something passes. Green is safe, red is trouble.")}
+      ${row('<circle cx="22" cy="15" r="10" fill="#b9b08f"/>', "<b>Islands.</b> Your line can’t cross them.")}
+      </div><button class="go" id="next">Back to the chart</button>`,
+      { next: () => ($("sheet").hidden = true) },
+    );
+  }
+
   private ease(): void {
     this.portLook();
     const pick = (ease: Ease) => (): void => {
@@ -279,8 +357,7 @@ export class Game {
       this.c = newCampaign(ease);
       store.set(SAVE, null);
       store.set(SEA, this.c);
-      if (store.get<boolean>(SEEN)) this.cargo();
-      else this.guide(() => this.cargo(), "Start the job");
+      this.cargo();
     };
     this.sheet(
       `<h2>How rough should it be?</h2><p>Four seas, eight nights each. Your progress is saved after every night.</p>
@@ -340,7 +417,7 @@ export class Game {
     if (!scene) return this.yard();
     this.portLook();
     this.sheet(
-      `<p>${SEAS[c.sea].from.name}, in port</p><h2>${scene.who}</h2><p>${scene.text}</p>${scene.choices.map((x, i) => `<button class="alt" id="choice-${i}"><b>${x.say}</b>${x.note ?? ""}</button>`).join("")}`,
+      `<p>${SEAS[c.sea].from.name}, in port between nights. Someone wants a word, and your answer changes something.</p><h2>${scene.who}</h2><p>${scene.text}</p>${scene.choices.map((x, i) => `<button class="alt" id="choice-${i}"><b>${x.say}</b>${x.note ?? ""}</button>`).join("")}`,
       Object.fromEntries(scene.choices.map((x, i) => [`choice-${i}`, () => {
         const before = structuredClone(c);
         x.does(c);
@@ -440,6 +517,7 @@ export class Game {
     const { c } = this;
     this.paused = false;
     const v = prepare(c, cargo);
+    if (this.run === "practice") Object.assign(v, { patrols: [], surprises: [] });
     sound.music(c.sea, "chart");
     this.trip = this.newTrip(v, cargo, payFor(this.c, cargo));
     this.mode = "chart";
@@ -448,7 +526,7 @@ export class Game {
     if (this.run === "story" && nightNumber(c) === 1) this.trip.before = structuredClone(c);
     this.chart.open(v, firstLine(v), {
       ...this.help(),
-      title: this.run === "story" ? `Night ${nightNumber(c)}: draw your route` : "Draw your route",
+      title: this.run === "story" ? `Night ${nightNumber(c)}: draw your route` : this.run === "practice" ? "Practice night" : "Draw your route",
       note: NEW[c.sea]?.[c.night] ?? "",
       sea: false,
       teach: this.run === "story" && nightNumber(c) === 1,
@@ -466,9 +544,9 @@ export class Game {
     });
   }
   /** What the chart needs to know about photos and the mate's help. */
-  private help(): Pick<ChartOptions, "tip" | "onZoom" | "limit" | "photos" | "hints" | "whole" | "onHint"> {
+  private help(): Pick<ChartOptions, "tip" | "onZoom" | "lesson" | "limit" | "photos" | "hints" | "whole" | "onHint"> {
     const { trip, c } = this;
-    return { tip: !store.get<boolean>(ZOOMED), onZoom: () => store.set(ZOOMED, true), limit: photoLimit(c), photos: trip.v.photos, hints: trip.hints, whole: c.ease === "calm", onHint: () => (trip.hints -= 1) };
+    return { tip: this.run !== "practice" && !store.get<boolean>(ZOOMED), onZoom: () => store.set(ZOOMED, true), limit: photoLimit(c), photos: trip.v.photos, lesson: this.run === "practice", hints: trip.hints, whole: c.ease === "calm", onHint: () => (trip.hints -= 1) };
   }
   private toSea(): void {
     this.mode = "sea";
@@ -515,6 +593,7 @@ export class Game {
   }
 
   frame(seconds: number): void {
+    this.learn();
     if (this.mode === "chart") return this.chart.draw(seconds);
     const { trip } = this;
     if (trip.caught > 0 && this.mode === "sea") {
@@ -523,8 +602,8 @@ export class Game {
       if (trip.caught <= 0) return this.morning(true);
     }
     if (this.mode === "sea" && !this.paused) {
-      if (!trip.slow && (this.sayFor -= seconds) <= 0) $("say").hidden = true;
-      this.bank += seconds * (trip.slow ? 0.02 : this.fast ? 3 : 1);
+      if (!trip.slow && !this.hold && (this.sayFor -= seconds) <= 0) $("say").hidden = true;
+      this.bank += seconds * (this.hold ? 0 : trip.slow ? 0.02 : this.fast ? 3 : 1);
       while (this.bank >= TICK && this.mode === "sea" && !this.paused) {
         this.bank -= TICK;
         this.step();
@@ -585,15 +664,12 @@ export class Game {
     if (left < 3.5 && left + TICK >= 3.5) {
       sound.tone(1180, 0.1, "square", 0.03);
       sound.tone(1180, 0.1, "square", 0.03, 1180, 0.18);
-      if (nightNumber(this.c) < 3) this.tell("sat", "Satellite coming. Dark ships need to be under a cloud.", 5);
+      if (this.run !== "practice" && nightNumber(this.c) < 3) this.tell("sat", "Satellite coming. Dark ships need to be under a cloud.", 5);
     }
     if (v.signal && Math.floor(t / 2.4) !== Math.floor((t - TICK) / 2.4)) sound.tone(1400, 0.07, "sine", 0.025);
     if (v.signal && !inLane(v.sea, me) && me.stop === undefined) this.tell("offlane", "You’re broadcasting outside the lane. Turn your signal off.", 5);
-    if (nightNumber(this.c) === 1) {
-      if (t > 0.6) this.tell("steer", "The ship follows your line. Tap Orders if you want to change it.", 6);
-      if (me.x > 745 && !inRadar(v.sea, me) && v.stopsDone === 0) this.tell("leave", "You’re clear of port radar. Turn your signal off before you leave the lane.", 7);
-    }
-    if (nightNumber(this.c) === 2 && t > 0.6) this.tell("ghost", "New: cast a ghost. Your signal sails on without you, and patrols chase it.", 7);
+    if (this.run !== "practice" && v.night.ghost && t > 0.6)
+      this.first("ghost", { title: "New: cast a ghost", text: `It sends out a fake copy of your ship. Your own signal goes dark, and patrols chase the fake for about ${GHOST.seconds} seconds while you slip away. Then it needs time to recharge.`, at: () => $("ghost").getBoundingClientRect() });
   }
 
   /** Returns true when the tick's remaining events no longer matter. */
@@ -758,6 +834,7 @@ export class Game {
     const orders = ordersFor(this.trip.v);
     // Nothing is chosen for you: reading the options is the decision.
     this.trip.slow = { patrol, orders, pick: null };
+    if (patrol !== null) this.first("orders", { title: "They’ve seen you", text: "Time has almost stopped. Each button says what will happen if you pick it: red ends badly, green gets you away. Pick one, then confirm it below.", at: () => $("orders").getBoundingClientRect() });
     this.look("sl");
     sound.tone(220, 0.9, "sine", 0.09, 70);
     this.showOrders();
@@ -883,6 +960,11 @@ export class Game {
 
   // ---------- Morning ----------
   private morning(seized: boolean): void {
+    if (this.run === "practice") {
+      // The lesson notices, and ends it
+      this.mode = "port";
+      return;
+    }
     const { trip, c } = this;
     const { v, cargo } = trip;
     const { sea, night } = c;
@@ -909,7 +991,7 @@ export class Game {
       ${trip.helped ? "<p>Two fishermen and a dog are asleep in your mess room.</p>" : trip.rescue ? "<p>You said you were coming. You didn’t.</p>" : ""}
       ${done.gone.map((id) => `<p>${GOODBYE[id]}</p>`).join("")}
       ${log ? `<div class="log"><b>From Captain Renn’s log</b>${log}</div>` : ""}
-      ${trip.before && v.photos ? `<button class="alt" id="practice"><b>Sail this night again</b>The first one’s practice. Nobody has to know.</button>` : ""}<button class="go" id="next">${over ? "That’s the run" : bill ? "Meet the bank" : this.run === "endless" ? "To the shipyard" : "Go ashore"}</button>`,
+      ${trip.before && v.photos ? `<button class="alt" id="practice"><b>Sail this night again</b>The first one’s practice. Nobody has to know.</button>` : ""}${this.run === "story" ? `<p class="saved">Saved on this device. You can close the game here.</p>` : ""}<button class="go" id="next">${over ? "That’s the run" : bill ? "Meet the bank" : this.run === "endless" ? "To the shipyard" : "Go ashore"}</button>`,
       {
         practice: () => {
           this.c = trip.before!;
@@ -918,6 +1000,7 @@ export class Game {
         },
         next: () => (over ? this.endlessDone() : bill ? this.payBank() : this.onward()) },
     );
+    if (log && this.run === "story") this.first("log", { title: "The morning after", text: "The paper shows what your cargo did. Captain Renn hunts you, and her log tells you what she has learned about you. Plan around it.", at: () => document.querySelector(".log")?.getBoundingClientRect() ?? null });
   }
   /** What the photos mean from now on. */
   private fileLine(): string {

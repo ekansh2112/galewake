@@ -10,9 +10,10 @@ test.beforeEach(async ({ page }) => {
   errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
-  // Most tests have played before; the first-run guide is tested on its own with ?fresh.
+  // Most tests have played before; the practice night is tested on its own with ?fresh.
   await page.addInitScript(() => {
     if (!location.search.includes("fresh")) localStorage.setItem("running-dark.seen", "1");
+    if (!location.search.includes("fresh")) localStorage.setItem("running-dark.lessons", '["all"]');
   });
   await page.goto("/running-dark.html");
   await page.waitForSelector("html[data-ready]");
@@ -392,19 +393,140 @@ test("endless nights move to another sea, and end when the cargo is seized", asy
   await expect(page.locator(".card")).toContainText("Your longest run so far");
 });
 
-test("the first run shows how to play, and it is not shown again", async ({ page }) => {
+/** Opens the game as somebody who has never played. */
+async function newPlayer(page: Page): Promise<void> {
   await page.evaluate(() => localStorage.clear());
   await page.goto("/running-dark.html?fresh");
   await page.waitForSelector("html[data-ready]");
+}
+
+test("a new player learns by playing: the practice night leads into the story", async ({ page }) => {
+  test.setTimeout(120_000);
+  await newPlayer(page);
   await page.locator("#play").click();
+  const bubble = page.locator("#bubble");
+  for (const title of ["This is your chart", "Satellites take photos", "Two places to hide"]) {
+    await expect(bubble).toContainText(title);
+    await page.locator("#bubbleGo").click();
+  }
+  // Nothing but the thing being taught can be pressed
+  await expect(bubble).toContainText("Bend the line");
+  expect(await page.evaluate(() => {
+    const box = document.getElementById("hint")!.getBoundingClientRect();
+    return document.elementFromPoint(box.x + 5, box.y + 5)?.id;
+  })).toBe("veil");
+  const way = await page.evaluate(() => {
+    const c = window.__running.chart;
+    const area = c.goalArea()!;
+    const from = c.handles()[0]!;
+    return { from, to: { x: from.x < area.x + area.width / 2 ? area.right - 34 : area.left + 34, y: area.bottom - 34 } };
+  });
+  await page.mouse.move(way.from.x, way.from.y);
+  await page.mouse.down();
+  await page.mouse.move(way.to.x, way.to.y, { steps: 6 });
+  await page.mouse.up();
+  await expect(bubble).toContainText("Ask the mate");
+  await page.locator("#hint").click();
+  await expect(bubble).toContainText("All green", { timeout: 20_000 });
+  await page.locator("#bubbleGo").click();
+  await expect(page.locator("#go")).toHaveText("Preview");
+  await page.locator("#go").click();
+  await expect(page.locator("#plan")).toContainText("only a rehearsal");
+  await expect(bubble).toContainText("Now do it for real", { timeout: 20_000 });
+  await expect(page.locator("#sail")).toHaveText("Set sail");
+  await page.locator("#sail").click();
+  await expect(bubble).toContainText("The real night");
+  await page.locator("#bubbleGo").click();
+  const seen = new Set<string>();
+  for (let i = 0; i < 30; i += 1) {
+    await page.waitForFunction(() => {
+      const g = window.__running;
+      // Hurry the sailing along between lessons
+      for (let k = 0; k < 20 && g.mode === "sea" && !g.pointer.open; k += 1) g.frame(0.1);
+      return g.mode === "port" || g.pointer.open;
+    });
+    if (await page.evaluate(() => window.__running.mode === "port")) break;
+    seen.add((await page.locator("#bubble b").textContent())!);
+    if (await page.locator("#bubbleGo").isVisible()) await page.locator("#bubbleGo").click();
+    else await page.locator("#sig").click();
+  }
+  expect([...seen].sort()).toEqual(["If things go wrong", "It missed you", "The buyer", "Turn your signal off", "Turn your signal on"]);
+  await expect(page.locator(".card")).toContainText("saved on this device");
+  expect(await page.evaluate(() => window.__running.trip.v.photos)).toBe(0);
+  await page.locator("#next").click();
   await page.locator("#fair").click();
-  await expect(page.locator(".guide")).toContainText("Bend the line");
-  await page.locator("#gotit").click();
-  await expect(page.locator(".card")).toContainText("What will you carry?");
+  await expect(page.locator(".card")).toContainText("The Strait, night 1 of 8");
+  // Only once
   await page.reload();
   await page.locator("#play").click();
-  await page.locator("#fair").click();
-  await expect(page.locator(".card")).toContainText("What will you carry?");
+  await expect(page.locator("#fair")).toBeVisible();
+});
+
+test("someone who knows the game can pass over the practice night, and leaving it is safe", async ({ page }) => {
+  await newPlayer(page);
+  await page.locator("#play").click();
+  await page.locator("#bubbleSkip").click();
+  await expect(page.locator("#fair")).toBeVisible();
+  await expect(page.locator("#veil")).toBeHidden();
+  await page.evaluate(() => window.__running.title());
+  await page.locator("#howto").click();
+  await expect(page.locator("#bubble")).toContainText("This is your chart");
+  await page.evaluate(() => window.__running.title());
+  await expect(page.locator("#bubble")).toBeHidden();
+  await expect(page.locator("h1")).toHaveText("Running Dark");
+});
+
+test("the ghost and the orders are explained the first time, once", async ({ page }) => {
+  await newPlayer(page);
+  await page.evaluate(() => {
+    window.__running.startAt("strait", 2);
+    window.__running.plan("crude");
+  });
+  await setSail(page);
+  await expect(page.locator("#bubble")).toContainText("New: cast a ghost");
+  await expect(page.locator("#bubble")).toContainText("fake copy of your ship");
+  const ticks = await page.evaluate(() => window.__running.trip.v.ticks);
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.__running.trip.v.ticks)).toBe(ticks);
+  await page.locator("#bubbleGo").click();
+  await page.evaluate(() => window.__running.openOrders(0));
+  await expect(page.locator("#bubble")).toContainText("They’ve seen you");
+  await page.locator("#bubbleGo").click();
+  await page.evaluate(() => {
+    window.__running.trip.slow = null;
+    window.__running.openOrders(0);
+  });
+  await expect(page.locator("#bubble")).toBeHidden();
+});
+
+test("reset clears the line, undo brings it back, and the key explains the map", async ({ page }) => {
+  await toChart(page);
+  await expect(page.locator("#reset")).toBeDisabled();
+  await askHint(page);
+  const dots = await page.evaluate(() => window.__running.chart.dots().length);
+  expect(dots).toBeGreaterThan(2);
+  await page.locator("#reset").click();
+  expect(await page.evaluate(() => window.__running.chart.dots().length)).toBe(0);
+  await page.locator("#undo").click();
+  expect(await page.evaluate(() => window.__running.chart.dots().length)).toBe(dots);
+  await page.locator("#key").click();
+  await expect(page.locator(".card")).toContainText("The dotted loop is the path it repeats all night");
+  await page.locator("#next").click();
+  await expect(page.locator("#plan")).toBeVisible();
+});
+
+test("sound can be turned off on every screen, and stays off", async ({ page }) => {
+  await expect(page.locator("#mute")).toBeVisible();
+  await page.locator("#mute").click();
+  await expect(page.locator("#mute")).toHaveAttribute("aria-label", "Turn sound on");
+  await page.reload();
+  await expect(page.locator("#mute")).toHaveAttribute("aria-label", "Turn sound on");
+  await page.locator("#play").click();
+  await expect(page.locator("#mute")).toBeVisible();
+  await page.locator("#calm").click();
+  await page.locator("#cargo-crude").click();
+  await page.locator("#mute").click();
+  await expect(page.locator("#mute")).toHaveAttribute("aria-label", "Turn sound off");
 });
 
 test("signal on in closed water shows a warning until it is off", async ({ page }) => {

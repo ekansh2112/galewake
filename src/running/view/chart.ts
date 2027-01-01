@@ -1,6 +1,6 @@
 // The chart table: draw a line, slide the time, and see where everyone will be.
 import type { Standing } from "../core/campaign.ts";
-import { hinting, type Thinking } from "../core/orders.ts";
+import { finishing, hinting, type Thinking } from "../core/orders.ts";
 import { LANE_HALF, TICK, clamp, dist, isDry, tideOver, type Pt, type Sample } from "../core/sea.ts";
 import { BERG_CORE, DAWN, DRONE, SIGHT, bandX, cloudX, forecast, now, routeOf, sightOf, stopAt, type Forecast, type Mark, type Meeting, type Voyage } from "../core/voyage.ts";
 import type { SeaView } from "./seaView.ts";
@@ -22,6 +22,8 @@ export interface ChartOptions {
   title: string;
   /** Opened at sea, to redraw what's left of the line. */
   sea: boolean;
+  /** The practice night: one hint finishes the whole line. */
+  lesson?: boolean;
   /** What's new tonight, said once above the time. */
   note?: string;
   /** Whether to explain zooming, and what to do once it has been used. */
@@ -67,6 +69,10 @@ export class Chart {
   /** Explain zooming until it's been used once. */
   private tip = false;
   private small = false;
+  /** A preview has just run to its end: say that it wasn't the real thing. */
+  private rehearsed = false;
+  /** Where the practice night asks for a bend. */
+  goal: { from: Pt; to: Pt } | null = null;
   /** The mate, working on a hint. */
   thinking: Thinking | null = null;
   private readonly panel = document.getElementById("plan")!;
@@ -82,6 +88,13 @@ export class Chart {
     });
     press("zoomOut", () => this.zoomBy(1 / 1.5));
     press("fit", () => this.fit());
+    press("reset", () => {
+      if (!this.marks.some((m) => !m.fixed)) return;
+      this.remember();
+      this.marks = this.marks.filter((m) => m.fixed);
+      sound.tone(300, 0.14, "triangle", 0.05, 200);
+      this.judge();
+    });
     press("undo", () => {
       const before = this.past.pop();
       if (!before) return;
@@ -137,6 +150,8 @@ export class Chart {
     this.small = false;
     this.layout();
     this.fit();
+    this.goal = null;
+    this.rehearsed = false;
     this.judge();
   }
 
@@ -193,12 +208,12 @@ export class Chart {
           : f.boarded || f.seen.length || f.drones.length || f.radar
             ? "No photos, but you’ll have to talk or run your way out."
             : "";
-    const go = f.rocks ? "Move your line off the rocks" : options.sea ? "Sail the new line" : count || f.radar ? "Sail it anyway" : "Sail it";
-    this.panel.innerHTML = `<h2>${title}</h2>${verdict ? `<p id="verdict" class="${shots >= options.limit ? "bad" : ""}">${verdict}</p>` : ""}${note ? `<p>${note}</p>` : ""}
-      <div id="time"><button id="go">${this.playing ? "Stop" : "Play"}</button><input type="range" id="when" aria-label="Time" min="${now(v)}" max="${this.end}" step="0.1" value="${this.t}"><span id="whenT">${clockOf(this.t)}</span></div>
+    const go = f.rocks ? "Move your line off the rocks" : options.sea ? "Sail the new line" : count || f.radar ? "Set sail anyway" : "Set sail";
+    this.panel.innerHTML = `<h2>${title}</h2>${verdict ? `<p id="verdict" class="${shots >= options.limit ? "bad" : ""}">${verdict}</p>` : ""}${this.playing ? "<p><b>Preview.</b> This is only a rehearsal on paper.</p>" : this.rehearsed ? "<p><b>That was the rehearsal.</b> Press Set sail to do it for real.</p>" : note ? `<p>${note}</p>` : ""}
+      <div id="time"><button id="go">${this.playing ? "Stop" : "Preview"}</button><input type="range" id="when" aria-label="Time" min="${now(v)}" max="${this.end}" step="0.1" value="${this.t}"><span id="whenT">${clockOf(this.t)}</span></div>
       <div id="chips">${moments.map((m, i) => `<button class="${m.bad ? "bad" : ""}" id="moment${i}">${clockOf(m.t)}<br>${m.text}</button>`).join("")}</div>
       ${options.sea ? "" : `<div id="stand"><span>If seen:</span>${(Object.keys(STANDING) as Standing[]).filter((s) => s !== "ghost" || v.night.ghost).map((s) => `<button id="stand-${s}" class="${options.standing === s ? "sel" : ""}">${{ ask: "Ask me", cloud: v.sea.bergs ? "Ice" : "Cloud", ghost: "Ghost", hold: "Hold" }[s]}</button>`).join("")}</div>`}
-      <div id="end"><button class="alt" id="hint" ${!this.thinking && options.hints > 0 && (count || f.radar || f.rocks) ? "" : "disabled"}>Hint${Number.isFinite(options.hints) ? `<small>${options.hints} left</small>` : ""}</button><button class="go" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
+      <div id="end"><button class="alt" id="hint" ${!this.thinking && options.hints > 0 && (count || f.radar || f.rocks) ? "" : "disabled"}>Hint${Number.isFinite(options.hints) ? `<small>${options.hints} left</small>` : ""}</button><button class="go${this.rehearsed ? " pulse" : ""}" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
     const on = (id: string, act: () => void): void => {
       const b = document.getElementById(id);
       if (b) b.onclick = act;
@@ -216,6 +231,7 @@ export class Chart {
     };
     on("go", () => {
       this.playing = !this.playing;
+      this.rehearsed = false;
       if (this.playing && this.t > this.end - 1) this.t = now(v);
       this.write();
     });
@@ -225,7 +241,7 @@ export class Chart {
       this.write();
     });
     on("hint", () => {
-      this.thinking = hinting(v, this.marks, Math.random, options.whole);
+      this.thinking = options.lesson ? finishing(v) : hinting(v, this.marks, Math.random, options.whole);
       this.write();
     });
     on("sail", () => {
@@ -307,6 +323,33 @@ export class Chart {
       if (d < best.d) best = { after: i, d };
     }
     return best;
+  }
+  get previewing(): boolean {
+    return this.playing;
+  }
+  /** The map's part of the page. */
+  mapArea(): DOMRect {
+    const { w, h } = this.frame();
+    const box = this.view.canvas.getBoundingClientRect();
+    return new DOMRect(box.left, box.top + 40, w, h - 40 - 62);
+  }
+  /** Asks for the first stretch to be pulled into the lane, and shows where from and to. */
+  askForBend(): void {
+    const from = this.spare()[0]!;
+    this.goal = { from, to: { x: from.x + 60, y: this.v.sea.lane(from.x + 60) } };
+  }
+  goalArea(): DOMRect | null {
+    if (!this.goal) return null;
+    const { k, x, y } = this.frame();
+    const box = this.view.canvas.getBoundingClientRect();
+    const { from, to } = this.goal;
+    const r = 34;
+    const [a, b] = [Math.min(from.x, to.x) * k + x - r, Math.min(from.y, to.y) * k + y - r];
+    return new DOMRect(box.left + a, box.top + b, Math.abs(from.x - to.x) * k + 2 * r, Math.abs(from.y - to.y) * k + 2 * r);
+  }
+  /** Whether a bend has been let go of in the right place. */
+  bentInto(right: (p: Pt) => boolean): boolean {
+    return this.held < 0 && this.marks.some((m) => !m.fixed && right(m));
   }
   /** What the map shows right now. For the UI tests. */
   get looking(): { zoom: number; at: Pt } {
@@ -454,6 +497,7 @@ export class Chart {
       document.getElementById("whenT")!.textContent = clockOf(this.t);
       if (this.t >= this.end) {
         this.playing = false;
+        this.rehearsed = !this.options.sea;
         this.write();
       }
     }
@@ -722,6 +766,20 @@ export class Chart {
       g.fillText(label, x, y - 17);
       taken.push({ a: x - 12, b: y - 34, c: x + 12, d: y - 4 });
     };
+    if (this.goal) {
+      // Practice: an arrow from the ring to where it should go
+      const { from, to } = this.goal;
+      g.strokeStyle = INK;
+      g.lineWidth = 2.5;
+      g.setLineDash([5, 5]);
+      g.beginPath();
+      g.moveTo(X(from.x), Y(from.y));
+      g.lineTo(X(to.x), Y(to.y));
+      g.stroke();
+      circle(X(to.x), Y(to.y), 13 + Math.sin(this.time * 5) * 2.5);
+      g.stroke();
+      g.setLineDash([]);
+    }
     // Faint rings where the line can be pulled
     g.lineWidth = 2;
     g.strokeStyle = RED;
@@ -809,6 +867,7 @@ export class Chart {
     box.style.bottom = `${this.view.height - V.h + 8}px`;
     document.getElementById("big")!.hidden = side;
     (document.getElementById("undo") as HTMLButtonElement).disabled = !this.past.length;
+    (document.getElementById("reset") as HTMLButtonElement).disabled = !this.marks.some((m) => !m.fixed);
     (document.getElementById("zoomOut") as HTMLButtonElement).disabled = this.zoom <= 1;
     (document.getElementById("zoomIn") as HTMLButtonElement).disabled = this.zoom >= MAX_ZOOM;
     const tip = document.getElementById("zoomTip")!;

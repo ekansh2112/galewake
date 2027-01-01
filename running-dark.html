@@ -21,7 +21,7 @@
   <body>
 <div id="app">
   <canvas id="c"></canvas>
-  <div id="top"><div id="info"><div><span id="satT">Satellite</span><span class="bar"><i id="sat"></i></span></div><div><span id="heatT">Heat</span><span class="bar"><i id="heat"></i></span></div></div><span style="flex:1"></span><button id="fast"></button><button id="mute"></button><button id="pause"></button></div>
+  <div id="top"><div id="info"><div><span id="satT">Satellite</span><span class="bar"><i id="sat"></i></span></div><div><span id="heatT">Heat</span><span class="bar"><i id="heat"></i></span></div></div><span style="flex:1"></span><button id="key" aria-label="What’s on the map">?</button><button id="fast"></button><button id="mute"></button><button id="pause"></button></div>
   <div id="photo" hidden><canvas width="264" height="176"></canvas><span></span></div>
   <div id="say" hidden></div>
   <div id="warn" hidden></div>
@@ -30,13 +30,17 @@
   <div id="zoomTip" hidden></div>
   <div id="zoom">
     <button id="big" aria-label="Bigger map"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6M5 20h14"/></svg></button>
-    <button id="undo" aria-label="Undo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L3 10l5 5M4 10h10a6 6 0 010 12h-3"/></svg></button>
+    <button id="undo" class="word">Undo</button>
+    <button id="reset" class="word">Reset</button>
     <button id="fit" aria-label="Show the whole map"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
     <button id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
     <button id="zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
   </div>
   <div id="acts"><button id="sig"></button><button id="ghost"></button><button id="ask">Orders<small>change the plan</small></button></div>
   <div class="sheet" id="sheet"></div>
+  <div id="veil" hidden></div>
+  <div id="ring" hidden></div>
+  <div id="bubble" hidden></div>
 </div>
     <script type="module" src="/src/running/main.ts"></script>
   </body>

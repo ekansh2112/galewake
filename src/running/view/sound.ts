@@ -26,7 +26,13 @@ let melody = 3;
 
 let ctx: AudioContext | null = null;
 export const sound = {
-  on: true,
+  on: ((): boolean => {
+    try {
+      return localStorage.getItem("running-dark.sound") !== "off";
+    } catch {
+      return true;
+    }
+  })(),
   /** 0 calm, 0.5 dark, 1 chased. */
   tension: 0,
   music(sea: SeaId, place: Place): void {

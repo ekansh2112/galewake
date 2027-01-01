@@ -103,6 +103,7 @@ It collects at the end of every sea (`DUE` in `campaign.ts`). It waits once, add
 
 - The chart opens with a bare straight line that never works. You pull it to bend it and tap a dot to remove a bend. Tests prove that line is bad and that a clean one exists, on all 32 nights.
 - Photos are the price. Fair and Rough: one costs half the pay, two and the cargo is seized at the dock. Calm: a third each, three to be seized. The chart says the cost before you sail.
+- **Learning** (from the first outside players, who only understood the game once it was explained): before the first story everyone plays a practice night, where the game stops, lights up one thing and waits for it to be done (`src/running/practice.ts`, `view/pointer.ts`). "I've played before" passes over it. The ghost, the orders and Renn's log are each explained once, when they first turn up. "?" on the chart opens the map's key. The chart's Play is now Preview, and Sail is Set sail, because people took Play for starting the game.
 - On a phone the chart zooms: pinch, double-tap or +/−, drag the sea to move, a button for the whole map and one that shrinks the panel. Names on the map move apart instead of covering each other.
 - Being caught is failing. The last photo ends the night at once and the same night is sailed again. Three seizures in one sea (Calm 5, Rough 2) and the Navy keeps the ship.
 - Dawn comes after three minutes and ends the night as caught, so no chase can loop for ever (always running for the lane could).
