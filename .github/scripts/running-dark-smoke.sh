@@ -39,9 +39,6 @@ adb install -r running-dark-test.apk
 adb logcat -c
 adb shell am start -W -n "$app/.MainActivity" | tee smoke/start.txt
 sleep 12
-# Who is holding on to Google's font provider, if anyone
-for who in "" "$app"; do adb shell dumpsys activity providers $who | grep -aiE -A14 "fonts.provider" | sed "s/^/TIE /" | head -30; done || true
-adb logcat -d | grep -aiE "font|emoji" | head -20 | cut -c1-220 | sed "s/^/TIE /" || true
 shot() { adb exec-out screencap -p > "smoke/$1.png"; }
 # Taps the button whose text starts with $1, found the way a screen reader would
 tap() {
@@ -89,8 +86,6 @@ echo "Why the app has stopped before, if it has:"; adb shell dumpsys activity ex
 adb shell dumpsys gfxinfo "$app" > smoke/frames.txt || true
 adb logcat -d > smoke/logcat.txt
 if grep -E "Process: $app|ANR in $app|Uncaught (Type|Reference|Syntax)Error" smoke/logcat.txt; then exit 1; fi
-# Nothing may tie the app to another app's life
-if grep -aE "Killing .*$app.*depends on provider" smoke/logcat.txt; then exit 1; fi
 
 if ! adb shell pidof "$app"; then
   echo "The app is no longer running. The end of the phone's log:"

@@ -53,16 +53,15 @@ jobs:
         working-directory: running-app/android
         run: ./gradlew assembleDebug --no-daemon
       - run: cp running-app/android/app/build/outputs/apk/debug/app-debug.apk running-dark-test.apk
-      - name: Show what starts with the app
-        run: |
-          "$(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)aapt2" dump xmltree --file AndroidManifest.xml running-dark-test.apk | grep -iE "E: (provider|service|receiver|meta-data)|android:name" | grep -iE "emoji|startup|profile|font|androidx" || true
       - uses: actions/upload-artifact@v4
         with:
           name: running-dark-test-apk
           path: running-dark-test.apk
           if-no-files-found: error
 
-  # Three phones at once: a crash that only happens sometimes still has to show up
+  # Two phones at once: a crash that only happens sometimes still has to show up.
+  # Without Google services on purpose: a new emulator updates Play Services in its first minutes, and
+  # Android then closes every app with a web view, this one included.
   play:
     needs: apk
     runs-on: ubuntu-latest
@@ -70,10 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { try: 1, target: default }
-          - { try: 2, target: default }
-          - { try: 3, target: google_apis }
+        try: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -92,7 +88,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: ${{ matrix.target }}
+          target: default
           arch: x86_64
           profile: pixel_6
           disable-animations: true

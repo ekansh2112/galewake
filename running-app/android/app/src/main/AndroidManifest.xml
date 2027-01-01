@@ -36,8 +36,7 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
 
-        <!-- The emoji font loader ties the app to Google Play Services, and Android closes the app
-             when those restart. The game doesn't use it. -->
+        <!-- The game doesn't use the emoji font loader, so it needn't start with the app. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
