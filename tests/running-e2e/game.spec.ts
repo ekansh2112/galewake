@@ -298,7 +298,7 @@ test("losing the ship lets you try the sea again, as it began", async ({ page })
 
 test("closing the game on the last morning of a sea still leads to the bank", async ({ page }) => {
   await page.evaluate(() => window.__running.startAt("strait", 7));
-  await page.evaluate(() => (window.__running.c.money = 400_000));
+  await page.evaluate(() => Object.assign(window.__running.c, { money: 400_000, ease: "calm" }));
   await playNight(page, 1);
   await page.reload();
   await expect(page.locator("#cont")).toHaveText("Continue, The Strait, the bank");
