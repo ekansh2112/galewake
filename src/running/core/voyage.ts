@@ -239,7 +239,8 @@ export function routeOf(v: Voyage, marks: readonly Mark[]): Sample[] {
 export const stopAt = (s: { x: number; y: number; vx?: number; vy?: number }, t: number): Pt => ({ x: s.x + (s.vx ?? 0) * t, y: s.y + (s.vy ?? 0) * t });
 
 export function setRoute(v: Voyage, route: readonly Sample[]): void {
-  v.route = route;
+  // Ordered to where you already are: stay there.
+  v.route = route.length ? route : [shipAt(v)];
   v.leg = 0;
 }
 
@@ -512,7 +513,7 @@ export interface Forecast {
 
 /** Sails a copy of the night along a route, against every patrol you know about. */
 export function forecast(v: Voyage, route: readonly Sample[], withGhost = false, keepTrace = true): Forecast {
-  const copy: Voyage = { ...v, route, leg: 0, ghost: v.ghost && { ...v.ghost }, patrols: v.patrols.filter((p) => !p.unknown).map((p) => ({ ...p })), traders: v.traders.map((s) => ({ ...s })), surprises: [] };
+  const copy: Voyage = { ...v, route: route.length ? route : [shipAt(v)], leg: 0, ghost: v.ghost && { ...v.ghost }, patrols: v.patrols.filter((p) => !p.unknown).map((p) => ({ ...p })), traders: v.traders.map((s) => ({ ...s })), surprises: [] };
   if (withGhost) castGhost(copy);
   const f: Forecast = { satellites: [], seen: [], boarded: null, radar: false, rocks: route.some((s) => onRocks(v.sea, s)), ground: [], drones: [], open: 0, chased: false, seconds: 0, ship: [], trace: [] };
   // Running aground makes the trip longer than the line, so sail until it really ends.

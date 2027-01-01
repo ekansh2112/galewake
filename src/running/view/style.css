@@ -11,7 +11,7 @@ canvas{display:block;touch-action:none}
 #app{position:relative;height:100%;user-select:none;-webkit-user-select:none}
 .sheet{position:absolute;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;z-index:20}
 .sheet[hidden],[hidden]{display:none!important}
-#mute svg,#pause svg{display:block}
+#mute svg,#pause svg,#fast svg{display:block}#top #fast[aria-pressed=true]{background:#c9ffe4;color:#05221f}
 
 body{color-scheme:dark;background:#05221f;color:#e6f7ee;font:17px/1.4 Barlow,system-ui,sans-serif}
 h1,h2,button,.n{font-family:"Chakra Petch",system-ui,sans-serif}

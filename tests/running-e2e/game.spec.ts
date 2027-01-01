@@ -39,8 +39,13 @@ async function toChart(page: Page, cargo = "crude"): Promise<void> {
   await page.locator(`#cargo-${cargo}`).click();
   await expect(page.locator("#plan")).toBeVisible();
 }
+/** Presses Hint and waits for the mate to finish thinking. */
+async function askHint(page: Page): Promise<void> {
+  await page.locator("#hint").click();
+  await page.waitForFunction(() => !window.__running.chart.thinking);
+}
 async function cleanPlan(page: Page): Promise<void> {
-  for (let i = 0; i < 25 && !(await page.evaluate(() => window.__running.chart.clean)); i += 1) await page.locator("#hint").click();
+  for (let i = 0; i < 25 && !(await page.evaluate(() => window.__running.chart.clean)); i += 1) await askHint(page);
   await expect(page.locator("#plan h2")).toHaveText(/clean/i);
 }
 
@@ -60,6 +65,9 @@ test("plan a clean route, sail it, dock, and carry on after a reload", async ({ 
   await page.locator("#next").click();
   await expect(page.locator(".card h2")).toHaveText("The shipyard");
   await expect(page.locator(".card")).toContainText("Ines (radio), content");
+  await page.locator("#diary").click();
+  await expect(page.locator(".news")).toHaveText("Fuel prices steady despite blockade. Inspectors call it “a mystery”.");
+  await page.locator("#back").click();
   await page.locator("#yard-engine").click();
   await expect(page.locator("#strip-engine")).toBeVisible();
   await page.reload();
@@ -162,7 +170,7 @@ test("everything stays on the screen at each step", async ({ page }) => {
   await page.locator("#sail").scrollIntoViewIfNeeded();
   await fits(["#sail", "#hint"]);
   await page.locator("#sail").click();
-  await fits(["#sig", "#ghost", "#ask", "#pause", "#mute", "#info"]);
+  await fits(["#sig", "#ghost", "#ask", "#pause", "#mute", "#fast", "#info"]);
   await page.waitForTimeout(700);
   await page.locator("#ask").click();
   await fits(["#give", "#redraw", "#orders h2"]);
@@ -172,7 +180,7 @@ test("everything stays on the screen at each step", async ({ page }) => {
 async function playNight(page: Page, pick: number): Promise<void> {
   await expect(page.locator(".intro")).not.toBeEmpty();
   await page.locator('[id^="cargo-"]').nth(pick).click();
-  for (let i = 0; i < 4 && (await page.locator("#hint").isEnabled()); i += 1) await page.locator("#hint").click();
+  for (let i = 0; i < 4 && (await page.locator("#hint").isEnabled()); i += 1) await askHint(page);
   await page.locator("#sail").click();
   for (let turn = 0; turn < 60; turn += 1) {
     const what = await sailOn(page);
@@ -225,6 +233,31 @@ test("the last choice leads to an ending that is remembered", async ({ page }) =
   await expect(page.locator("#play")).toBeVisible();
 });
 
+test("losing the ship lets you try the sea again, as it began", async ({ page }) => {
+  await page.evaluate(() => {
+    const g = window.__running;
+    g.startAt("ring", 0);
+    Object.assign(g.c, { night: 8, money: 5 });
+    (g as unknown as { payBank(): void }).payBank();
+  });
+  await expect(page.locator("h1")).toHaveText("The bank takes the ship");
+  await page.locator("#again").click();
+  expect(await page.evaluate(() => [window.__running.c.sea, window.__running.c.night, window.__running.c.money])).toEqual(["ring", 0, 110_000]);
+});
+
+test("fast forward runs the night quicker, and stops when there is trouble", async ({ page }) => {
+  await page.evaluate(() => {
+    window.__running.startAt("strait", 0);
+    window.__running.plan("crude");
+    window.__running.trip.v.surprises = [{ at: 3, kind: "engine" }];
+  });
+  await page.locator("#sail").click();
+  await page.locator("#fast").click();
+  await expect(page.locator("#fast")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".card h2")).toContainText("losing oil", { timeout: 2500 });
+  await expect(page.locator("#fast")).toHaveAttribute("aria-pressed", "false");
+});
+
 test("surprises stop the night and ask", async ({ page }) => {
   await page.evaluate(() => window.__running.startAt("strait", 0));
   await page.evaluate(() => {
@@ -242,13 +275,16 @@ test("surprises stop the night and ask", async ({ page }) => {
   const patrols = await page.evaluate(() => window.__running.trip.v.patrols.length);
   await sailOn(page, 4);
   expect(await page.evaluate(() => window.__running.trip.v.patrols.length)).toBe(patrols + 1);
-  expect(await page.evaluate(() => window.__running.trip.helped)).toBe(true);
+  for (let turn = 0; turn < 40 && !(await page.evaluate(() => window.__running.trip.helped)); turn += 1) {
+    if ((await sailOn(page, 2)) === "orders") await page.locator("#order-hold").click().then(() => page.locator("#give").click());
+  }
+  expect(await page.evaluate(() => [window.__running.trip.helped, window.__running.trip.rescue])).toEqual([true, null]);
 });
 
 test("the daily run is one try, and can be shared", async ({ page }) => {
   await page.locator("#daily").click();
   await page.locator("#start").click();
-  for (let i = 0; i < 6 && (await page.locator("#hint").isEnabled()); i += 1) await page.locator("#hint").click();
+  for (let i = 0; i < 6 && (await page.locator("#hint").isEnabled()); i += 1) await askHint(page);
   await page.locator("#sail").click();
   for (let turn = 0; turn < 60 && (await page.locator("#share").count()) === 0; turn += 1) {
     await sailOn(page);

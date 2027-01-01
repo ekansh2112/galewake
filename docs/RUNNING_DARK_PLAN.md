@@ -1,6 +1,8 @@
 # Running Dark: game plan
 
-Status (1 January 2027): step 1 (the chase) approved. **Step 2 (the first sea) is playable from start to ending**: eight nights, all screens, story text (`npm run dev:running`, http://localhost:5174/running-dark.html). Waiting for the owner's verdict. Still to do in step 2: music, engine faults and distress calls, and a test on a real phone.
+Status (1 January 2027): **the whole game is playable from start to ending**: four seas, 32 nights, crew, port scenes, five endings, a daily run and endless nights (`npm run dev:running`, http://localhost:5174/running-dark.html). The owner approved step 1, asked for the rest to be built and tested without replaying it each time, and has not yet judged steps 2 to 6. "Jump ahead" on the title starts at any sea; it is a preview aid and goes before release.
+
+Left to do: a real phone (never tested on one), the release work in step 7, and whatever the owner changes after playing.
 
 **The look is settled: the prototype's.** A heavier pixel art version of the sea was built and the owner turned it down as overkill for a planning game ("the prototype looked much better"). It was removed (it is in git history at `0bf6a60`). Keep the screen calm: flat water, simple shapes, nothing that competes with the plan.
 
@@ -68,9 +70,9 @@ Each sea adds one new planning rule, so the chart keeps being a new puzzle.
 | Sea | Nights | New rule | New danger |
 |---|---|---|---|
 | **The Strait** | 8 | Lane, signal, cloud, ghosts | Patrols, then Captain Renn |
-| **The Shallows** | 8 | Tides open and close channels. Crowds of ships to hide among, or borrow a name from | Harbour police, informers |
-| **The Ice** | 8 | No cloud. Channels freeze behind you, and broken ice shows where you went | Icebreakers that follow your track |
-| **The Ring** | 8 | The blockade closes in. Several buyers and ports in one night | Drones, and everything Renn has learned |
+| **The Shallows** | 8 | Sandbanks dry out and flood with the tide. Crowds of boats hide you | Ships gossip from farther away |
+| **The Ice** | 8 | No cloud: pass close beside icebergs without hitting them | Pack ice slows you, and patrols follow the track you break |
+| **The Ring** | 8 | Drones on a timed beat that see through cloud | They call the nearest patrol, and Renn keeps everything she learned |
 
 About three to four hours for a first playthrough, and more than one playthrough to see every ending.
 
@@ -87,20 +89,30 @@ Three sides remember you: Port Sel, the broker, and the blockade.
 
 ### Cargo: eight kinds, each changes how you plan
 
-Medicine, crude oil, sealed crates, grain (heavy and slow), machine parts, people (no rough routes, no leaving them behind), cash (small, but everyone wants it), and an empty hold (a decoy for someone else).
+Three are offered a night: one kind, one plain, one dark. Medicine (fishing boats hide you), crude oil, sealed crates (extra patrols), grain (slow), machine parts, people (one excuse fewer when boarded), a suitcase of cash (bribes cost half the pay), and an empty hold (a decoy: an extra patrol, but photos cost nothing).
 
-### The ship: twelve upgrades, each with a downside
+### The ship: eleven fittings and a new name, each with a downside
 
-The three in the prototype, plus: second ghost, quiet engine, dark paint, better chart intelligence, forged papers, satellite timetable further ahead, ice hull, shallow hull, fake funnel. Four slots, so nobody can have everything.
+Four places, so nobody can have everything; a fitting sells for half. Each sea's yard stocks four of them. The list is `YARD` in `campaign.ts`.
+
+### The bank
+
+It collects at the end of every sea (`DUE` in `campaign.ts`). It waits once, adding a fifth to what's missing. Losing the ship offers the same sea again, as it began.
+
+Simulated careers: never planning lost every one of 21 runs, on the second or third sea; pressing Hint once a night won 5 of 6; three times won easily. These are small samples and bots, not people.
+
+### Surprises
+
+Engine trouble, a distress call, a change of wind, a patrol that isn't on the chart. At most two a night, set per night in `nights.ts`. The chart never shows them.
 
 ### After the story
 
 - **Daily run.** One chart a day, the same for everyone, made from the date. Works offline and needs no server. Share the result as a short text.
-- **Free nights.** Generated seas that get harder until you're caught.
+- **Endless nights.** A different sea every night, harder ones later, until the cargo is seized. They reuse the 32 checked layouts, so every one has a clean route.
 
 ### How much there is to write and draw
 
-About 120 news lines, 32 entries in Renn's log, 30 short port scenes and 5 endings: 12,000 to 15,000 words. Four sea palettes and a few ships, in the same simple style. Five pieces of music.
+Written so far: 82 news lines, 32 broker lines, about 35 entries in Renn's log, 21 port scenes and 5 endings, all in `story.ts`. Each sea has its own water and its own musical mode; the music writes itself and tightens when you go dark or are chased.
 
 ### Not in the game
 
@@ -111,9 +123,10 @@ Real countries, leaders or wars. Sword fights, shooting, online play, full 3D, a
 - `src/running/core`: all rules, no graphics. `tick()` in `voyage.ts` is the only thing that moves time, for the live night and for every forecast, so the chart can't be wrong about patrols it knows.
 - `src/running/game.ts`: the run of the game (port, chart, sea, orders, boarding, morning).
 - `src/running/view`: drawing (plain canvas, no game engine), the chart table and sound. `src/running/core/story.ts` holds everything you read.
-- Checks: `npx vitest run tests/running` and `npm run test:e2e:running`.
+- `src/running/core/layouts.ts` holds the satellite timing, clouds and buyers of each night. `scripts/tune-running.sh` searches for fair ones. Run it again after any change to patrols, satellites, ice, tides or drones, because old layouts can stop having a clean route (the tests say which).
+- Checks: `npx vitest run tests/running` and `npm run test:e2e:running` (plays all 32 nights on three screen sizes and taps at random in every sea).
 
-- In this repository, in TypeScript. It doesn't need Phaser: the look is simple enough for a plain canvas, and the whole game is about 65 KB. Galewake stays as it is on its own branch.
+- In this repository, in TypeScript. It doesn't need Phaser: the look is simple enough for a plain canvas, and the whole game is about 110 KB of code. Galewake stays as it is on its own branch.
 - **Kept from Galewake:** stacked 2.5D ships, the patrol and heat ideas, the test setup, the Android build and the web demo setup. Less than first planned, because the game turned out simpler than Galewake.
 - **New:** chart, route and time prediction, patrol schedules, orders, Renn's memory, story and port screens. All rules are plain code without graphics, so they can be unit tested.
 - **Fair charts:** every night's layout is checked by a test that proves a clean route exists and that the chart's prediction matches the real trip.

@@ -95,7 +95,7 @@ export function ordersFor(v: Voyage): Order[] {
 
 /** Nudges a line off the rocks, so nobody starts from one that can't be sailed. */
 export function offRocks(v: Voyage, marks: Mark[], random: () => number): Mark[] {
-  return onRock(v, marks) ? (oneChange(v, marks, random, 400) ?? marks) : marks;
+  return onRock(v, marks) ? (finish(oneChange(v, marks, random, 400)) ?? marks) : marks;
 }
 /** The line to start from when it's redrawn at sea. */
 export const redrawn = (v: Voyage, random: () => number): Mark[] => offRocks(v, marksFromHere(v), random);
@@ -127,14 +127,26 @@ export function marksFromHere(v: Voyage): Mark[] {
  * What the first mate suggests: one helpful change, or, when no single change helps, a whole
  * new line with no known risk. Null when even that can't be found quickly.
  */
-export function hint(v: Voyage, marks: readonly Mark[], random: () => number): Mark[] | null {
-  return oneChange(v, marks, random) ?? solve(v, marks, random, 700)?.marks ?? solve(v, marks, random, 700)?.marks ?? null;
-}
+export const hint = (v: Voyage, marks: readonly Mark[], random: () => number): Mark[] | null => finish(hinting(v, marks, random));
 
-function oneChange(v: Voyage, marks: readonly Mark[], random: () => number, tries = 260): Mark[] | null {
+/** The same, a few forecasts at a time, so a slow phone keeps drawing while the mate thinks. */
+export type Thinking = Generator<undefined, Mark[] | null, undefined>;
+export function* hinting(v: Voyage, marks: readonly Mark[], random: () => number): Thinking {
+  return (yield* oneChange(v, marks, random)) ?? (yield* newLine(v, marks, random, 700)) ?? (yield* newLine(v, marks, random, 700));
+}
+function finish(work: Thinking): Mark[] | null {
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}
+const PAUSE = 4;
+
+function* oneChange(v: Voyage, marks: readonly Mark[], random: () => number, tries = 260): Thinking {
   let top = risk(forecast(v, routeOf(v, marks))) - 2;
   let found: Mark[] | null = null;
   for (let n = 0; n < tries; n += 1) {
+    if (n % PAUSE === 0) yield;
     const next = nudge(marks, random, n % 2 ? 520 : 170);
     const score = risk(forecast(v, routeOf(v, next), false, false));
     if (score < top) {
@@ -155,25 +167,31 @@ export function nudge(marks: readonly Mark[], random: () => number, size: number
   return marks.map((m, j) => ((j === i || (both && j === i + 1)) && !m.fixed ? { ...m, x: clamp(m.x + dx, 545, 2115), y: clamp(m.y + dy, 60, 1440) } : m));
 }
 
-/** Searches for a line with no known risk. For tests and tuning. */
-export function solve(v: Voyage, marks: readonly Mark[], random: () => number, tries: number): { marks: Mark[]; steps: number } | null {
-  let now2 = [...marks];
-  let f = forecast(v, routeOf(v, now2));
+/** Searches for a line with no known risk. */
+function* newLine(v: Voyage, marks: readonly Mark[], random: () => number, tries: number, count?: { steps: number }): Thinking {
+  let line = [...marks];
+  let f = forecast(v, routeOf(v, line));
   let score = risk(f);
-  for (let n = 0; n < tries; n += 1) {
-    if (isClean(f)) return { marks: now2, steps: n };
-    const next = nudge(now2, random, random() < 0.6 ? 500 : 140);
+  for (let n = 0; n < tries && !isClean(f); n += 1) {
+    if (n % PAUSE === 0) yield;
+    if (count) count.steps = n + 1;
+    const next = nudge(line, random, random() < 0.6 ? 500 : 140);
     const g = forecast(v, routeOf(v, next), false, false);
     const s = risk(g);
     if (s <= score) {
-      now2 = next;
+      line = next;
       f = g;
       score = s;
     }
   }
-  return isClean(f) ? { marks: now2, steps: tries } : null;
+  return isClean(f) ? line : null;
 }
-
+/** The same search in one go, for tests and tuning. */
+export function solve(v: Voyage, marks: readonly Mark[], random: () => number, tries: number): { marks: Mark[]; steps: number } | null {
+  const count = { steps: 0 };
+  const line = finish(newLine(v, marks, random, tries, count));
+  return line && { marks: line, steps: count.steps };
+}
 
 /** A detour to a place and back to the plan, staying a while: for answering a distress call. */
 export function detour(v: Voyage, to: Pt, seconds: number): Sample[] {

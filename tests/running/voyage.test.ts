@@ -78,6 +78,17 @@ describe("routes", () => {
 });
 
 describe("rules at sea", () => {
+  it("an order to go nowhere keeps the ship where it is", () => {
+    const v = begin(0);
+    setRoute(v, routeOf(v, firstLine(v)));
+    live(v, 50);
+    const me = shipAt(v);
+    expect(forecast(v, []).ship.length).toBeGreaterThan(0);
+    setRoute(v, []);
+    live(v, 10);
+    expect(shipAt(v)).toMatchObject({ x: me.x, y: me.y });
+  });
+
   it("a broadcasting ship in the lane is left alone; a dark one gets caught by port radar", () => {
     const calm = begin(0);
     calm.patrols = [];

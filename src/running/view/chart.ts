@@ -1,6 +1,6 @@
 // The chart table: draw a line, slide the time, and see where everyone will be.
 import type { Standing } from "../core/campaign.ts";
-import { hint } from "../core/orders.ts";
+import { hinting, type Thinking } from "../core/orders.ts";
 import { LANE_HALF, TICK, clamp, dist, isDry, tideOver, type Pt, type Sample } from "../core/sea.ts";
 import { BERG_CORE, DRONE, SIGHT, bandX, cloudX, forecast, now, routeOf, sightOf, stopAt, type Forecast, type Mark, type Meeting, type Voyage } from "../core/voyage.ts";
 import type { SeaView } from "./seaView.ts";
@@ -38,6 +38,8 @@ export class Chart {
   private held = -1;
   private time = 0;
   private stuck = false;
+  /** The mate, working on a hint. */
+  thinking: Thinking | null = null;
   private readonly panel = document.getElementById("plan")!;
 
   constructor(private readonly view: SeaView) {}
@@ -55,6 +57,7 @@ export class Chart {
   /** Works the line out again and jumps to the first trouble on it. */
   private judge(): void {
     this.stuck = false;
+    this.thinking = null;
     this.route = routeOf(this.v, this.marks);
     this.f = forecast(this.v, this.route);
     const first = [...this.f.satellites.filter((s) => s.how === "open"), ...this.f.seen, ...this.f.ground, ...this.f.drones].sort((a, b) => a.t - b.t)[0];
@@ -66,7 +69,9 @@ export class Chart {
     const { f, options, v } = this;
     const count = f.open + f.seen.length + f.ground.length + f.drones.length;
     const mystery = v.patrols.some((p) => p.unknown);
-    const title = this.stuck
+    const title = this.thinking
+      ? "The mate is looking…"
+      : this.stuck
       ? "No easy fix. Try moving two dots."
       : f.rocks
         ? "Your line runs onto rocks"
@@ -91,8 +96,8 @@ export class Chart {
     this.panel.innerHTML = `<h2>${title}</h2>${note ? `<p>${note}</p>` : ""}
       <div id="time"><button id="go">${this.playing ? "Stop" : "Play"}</button><input type="range" id="when" aria-label="Time" min="${now(v)}" max="${this.end}" step="0.1" value="${this.t}"><span id="whenT">${clockOf(this.t)}</span></div>
       <div id="chips">${moments.map((m, i) => `<button class="${m.bad ? "bad" : ""}" id="moment${i}">${clockOf(m.t)}<br>${m.text}</button>`).join("")}</div>
-      ${options.sea ? "" : `<div id="stand"><span>If we’re seen:</span>${(Object.keys(STANDING) as Standing[]).filter((s) => s !== "ghost" || v.night.ghost).map((s) => `<button id="stand-${s}" class="${options.standing === s ? "sel" : ""}">${s === "cloud" && v.sea.bergs ? "Run for ice" : STANDING[s]}</button>`).join("")}</div>`}
-      <div id="end"><button class="alt" id="hint" ${count || f.radar || f.rocks ? "" : "disabled"}>Hint</button><button class="go" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
+      ${options.sea ? "" : `<div id="stand"><span>If seen:</span>${(Object.keys(STANDING) as Standing[]).filter((s) => s !== "ghost" || v.night.ghost).map((s) => `<button id="stand-${s}" class="${options.standing === s ? "sel" : ""}">${{ ask: "Ask me", cloud: v.sea.bergs ? "Ice" : "Cloud", ghost: "Ghost", hold: "Hold" }[s]}</button>`).join("")}</div>`}
+      <div id="end"><button class="alt" id="hint" ${!this.thinking && (count || f.radar || f.rocks) ? "" : "disabled"}>Hint</button><button class="go" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
     const on = (id: string, act: () => void): void => {
       const b = document.getElementById(id);
       if (b) b.onclick = act;
@@ -118,21 +123,33 @@ export class Chart {
       this.write();
     });
     on("hint", () => {
-      const better = hint(v, this.marks, Math.random);
-      sound.tone(better ? 640 : 200, 0.12, "triangle", 0.05);
-      if (better) {
-        this.marks = better;
+      this.thinking = hinting(v, this.marks, Math.random);
+      this.write();
+    });
+    on("sail", () => {
+      this.thinking = null;
+      this.panel.hidden = true;
+      options.onSail(this.route);
+    });
+  }
+
+  /** Lets the mate think for a few thousandths of a second. */
+  private think(): void {
+    const until = performance.now() + 9;
+    while (this.thinking && performance.now() < until) {
+      const step = this.thinking.next();
+      if (!step.done) continue;
+      this.thinking = null;
+      sound.tone(step.value ? 640 : 200, 0.12, "triangle", 0.05);
+      if (step.value) {
+        this.marks = step.value;
         this.moved = true;
         this.judge();
       } else {
         this.stuck = true;
         this.write();
       }
-    });
-    on("sail", () => {
-      this.panel.hidden = true;
-      options.onSail(this.route);
-    });
+    }
   }
 
   // ---------- Dragging ----------
@@ -181,6 +198,7 @@ export class Chart {
 
   // ---------- Drawing ----------
   draw(seconds: number): void {
+    if (this.thinking) this.think();
     const { v, f } = this;
     this.time += seconds;
     if (this.playing) {
@@ -288,7 +306,17 @@ export class Chart {
       g.fill();
       g.stroke();
       g.setLineDash([]);
-      words(dry ? "Dry" : tideOver(s, t) > tideOver(s, t - 0.5) ? "Rising" : "Falling", X(s.x), Y(s.y) + 4, dry ? "#4a3208" : "#8a6420");
+      if (dry) words("Dry", X(s.x), Y(s.y) + 4, "#4a3208");
+      else {
+        // An arrow for which way the water is going
+        const up = tideOver(s, t) > tideOver(s, t - 0.5) ? -1 : 1;
+        g.fillStyle = "#8a6420";
+        g.beginPath();
+        g.moveTo(X(s.x), Y(s.y) + up * 7);
+        g.lineTo(X(s.x) - 6, Y(s.y) - up * 3);
+        g.lineTo(X(s.x) + 6, Y(s.y) - up * 3);
+        g.fill();
+      }
     }
     g.lineWidth = 1.5;
     for (const c of v.clouds) {

@@ -9,7 +9,7 @@ import { detour, offRocks, ordersFor, redrawn, type Order, type OrderId } from "
 import { TICK, clamp, dist, inLane, inRadar, seeded } from "./core/sea.ts";
 import { BROKER, CROSSING, ENDINGS, GOODBYE, NEW, endingsOpen, newsFor, rennLog, sceneFor, type EndingId } from "./core/story.ts";
 import { ORDER, SEAS } from "./core/seas.ts";
-import type { SeaId } from "./core/sea.ts";
+import type { Pt, SeaId } from "./core/sea.ts";
 import { bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, risk, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
 import { Chart, STANDING, clockOf } from "./view/chart.ts";
 import { SeaView } from "./view/seaView.ts";
@@ -19,6 +19,8 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const money = (v: number): string => `$${Math.round(v).toLocaleString("en-US")}`;
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const SAVE = "running-dark.run";
+/** How things stood when this sea began, to try it again after losing. */
+const SEA = "running-dark.sea";
 /** What outlives a run: endings seen, and the best of the other two modes. */
 const SHELF = "running-dark.shelf";
 interface Shelf { endings: EndingId[]; daily: Record<string, number>; endless: number }
@@ -59,18 +61,23 @@ interface Trip {
   /** What you did about a distress call. */
   helped: boolean;
   passed: boolean;
+  /** Where the sinking boat is, once you've said you're coming. */
+  rescue: Pt | null;
   slow: { patrol: number | null; orders: Order[]; pick: OrderId | "board" } | null;
 }
 const ORDERS: Record<OrderId, string> = { cloud: "Run for cloud", ghost: "Cast a ghost", lane: "Run for the lane", crowd: "Hide in the crowd", still: "Cut the engines", hold: "Hold course" };
 const ICON = {
   on: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8q4 4 0 8M18.5 5.5q7 6.5 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   off: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 9l6 6m0-6l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  fast: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
 };
 
 export class Game {
   mode: "title" | "port" | "chart" | "sea" | "over" = "title";
   paused = false;
+  /** Time runs three times as fast while nothing needs you. */
+  fast = false;
   c: Campaign = newCampaign();
   run: Run = "story";
   private nights = 0;
@@ -103,11 +110,15 @@ export class Game {
       if (key === "g") this.ghost();
       if (key === "o") this.openOrders(null);
       if (key === "p") this.pause();
+      if (key === "f") this.setFast(!this.fast);
     });
     document.addEventListener("visibilitychange", () => document.hidden && this.pause());
     $("pause").innerHTML = ICON.pause;
     $("pause").setAttribute("aria-label", "Pause");
     $("pause").onclick = () => this.pause();
+    $("fast").innerHTML = ICON.fast;
+    $("fast").setAttribute("aria-label", "Fast forward");
+    $("fast").onclick = () => this.setFast(!this.fast);
     $("sig").onclick = () => this.toggleSignal();
     $("ghost").onclick = () => this.ghost();
     $("ask").onclick = () => this.openOrders(null);
@@ -117,6 +128,10 @@ export class Game {
     };
     this.showSound();
     this.title();
+  }
+  private setFast(on: boolean): void {
+    this.fast = on;
+    $("fast").setAttribute("aria-pressed", String(on));
   }
   private showSound(): void {
     $("mute").innerHTML = sound.on ? ICON.on : ICON.off;
@@ -205,6 +220,7 @@ export class Game {
       this.run = "story";
       this.c = newCampaign(ease);
       store.set(SAVE, null);
+      store.set(SEA, this.c);
       this.cargo();
     };
     this.sheet(
@@ -228,11 +244,12 @@ export class Game {
     this.run = "story";
     const n = ORDER.indexOf(sea);
     this.c = { ...newCampaign(), sea, night, money: n * 30_000 + 20_000, crew: n ? { ines: 1, bako: 1, ...(n > 1 ? { lune: 1, tam: 1 } : {}) } : {}, fittings: n ? ["engine"] : [], sel: n * 2, navy: n, scenes: n ? ["ines", "doctor", "bako", "bank", "lune", "tam"] : [] };
+    store.set(SEA, this.c);
     this.cargo();
   }
 
   private newTrip(v: Voyage, cargo: CargoId, pay: number): Trip {
-    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, told: new Set(), slow: null };
+    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, rescue: null, told: new Set(), slow: null };
   }
   private portLook(): void {
     this.mode = "port";
@@ -297,9 +314,10 @@ export class Game {
       ${c.fittings.length ? `<div class="chipsrow">${c.fittings.map((id) => `<button id="strip-${id}">${YARD[id].name}<small>sell, ${money(YARD[id].cost / 2)}</small></button>`).join("")}</div>` : ""}
       ${full ? "<p>The ship is full. Sell something to make room.</p>" : ""}
       ${ids.map((id) => `<button class="alt" id="yard-${id}" ${canBuy(c, id) && (id !== "name" || knows.length) ? "" : "disabled"}><b>${YARD[id].name}, ${money(YARD[id].cost)}</b>${YARD[id].up} <i>${YARD[id].down}</i></button>`).join("")}
-      ${crew.length ? `<p>Aboard: ${crew.join("; ")}.</p>` : ""}<p>${knows.length ? `What Renn knows: ${knows.join("; ")}.` : "Captain Renn knows nothing about you."}</p><button class="go" id="next">Find a cargo</button>`,
+      ${crew.length ? `<p>Aboard: ${crew.join("; ")}.</p>` : ""}<p>${knows.length ? `What Renn knows: ${knows.join("; ")}.` : "Captain Renn knows nothing about you."}</p><button class="go" id="next">Find a cargo</button>${c.diary.length ? `<button class="alt" id="diary"><b>Read the ship’s log</b></button>` : ""}`,
       {
         next: () => this.cargo(),
+        diary: () => this.diary(),
         ...Object.fromEntries(ids.map((id) => [`yard-${id}`, () => {
           if (!buy(c, id)) return;
           sound.chord([330, 440]);
@@ -313,6 +331,14 @@ export class Game {
           this.yard();
         }])),
       },
+    );
+  }
+
+  /** Everything you've read so far, latest first. */
+  private diary(): void {
+    this.sheet(
+      `<h2>The ship’s log</h2><button class="alt" id="back"><b>Back to the shipyard</b></button>${[...this.c.diary].reverse().map((d) => `<p>${d.night}</p><div class="news">${d.news}</div>${d.renn ? `<div class="log"><b>From Captain Renn’s log</b>${d.renn}</div>` : ""}`).join("")}`,
+      { back: () => this.yard() },
     );
   }
 
@@ -357,6 +383,7 @@ export class Game {
   // ---------- Chart ----------
   plan(cargo: CargoId): void {
     const { c } = this;
+    this.paused = false;
     const v = prepare(c, cargo);
     sound.music(c.sea, "chart");
     this.trip = this.newTrip(v, cargo, payFor(this.c, cargo));
@@ -383,6 +410,7 @@ export class Game {
   }
   private toSea(): void {
     this.mode = "sea";
+    this.setFast(false);
     sound.music(this.c.sea, "sea");
     this.look("");
     this.showButtons();
@@ -428,7 +456,7 @@ export class Game {
     const { trip } = this;
     if (this.mode === "sea" && !this.paused) {
       if (!trip.slow && (this.sayFor -= seconds) <= 0) $("say").hidden = true;
-      this.bank += seconds * (trip.slow ? 0.02 : 1);
+      this.bank += seconds * (trip.slow ? 0.02 : this.fast ? 3 : 1);
       while (this.bank >= TICK && this.mode === "sea" && !this.paused) {
         this.bank -= TICK;
         this.step();
@@ -455,6 +483,12 @@ export class Game {
     if (!v.signal && !v.ghost) trip.darkFor += TICK;
     const passes = v.passes;
     const ghost = v.ghost;
+    if (trip.rescue && dist(me, trip.rescue) < 40) {
+      trip.rescue = null;
+      trip.helped = true;
+      sound.chord([392, 494, 587], 0.05);
+      this.say("They’re aboard. Two fishermen, and a dog nobody mentioned.", 5);
+    }
     this.view.beforeTick(v);
     const events = tick(v);
     if (v.passes > passes) sound.noise(1.6, 0.05, 700);
@@ -487,6 +521,8 @@ export class Game {
   private happened(e: SeaEvent): boolean {
     const { trip } = this;
     const { v } = trip;
+    // Trouble deserves your full attention.
+    if (e.kind === "seen" || e.kind === "board" || e.kind === "surprise" || e.kind === "aground" || e.kind === "drone") this.setFast(false);
     switch (e.kind) {
       case "satellite":
         if (e.how === "open") {
@@ -579,15 +615,17 @@ export class Game {
     }
     const me = shipAt(v);
     const next = v.route[Math.min(v.leg + 45, v.route.length - 1)]!;
-    const spot = { x: next.x + 40, y: clamp(next.y + (v.south ? 130 : -130), 90, 1410) };
+    // Somewhere beside the line that can be reached without hitting anything
+    const beside = [130, -130, 90, -90, 60, -60].map((dy) => ({ x: next.x + 40, y: clamp(next.y + (v.south ? dy : -dy), 90, 1410) }));
+    const spot = beside.find((p) => !forecast(v, detour(v, p, 4), false, false).rocks) ?? { x: next.x, y: next.y };
     const route = detour(v, spot, 4);
     this.sheet(
       `<p>On the emergency channel</p><h2>“We’re taking on water. Anyone. Please.”</h2><p>A small boat, ${Math.round(dist(me, spot) / 10)} cables off your line. Nobody else has answered.</p>
       <button class="alt" id="help"><b>Go to them</b>${late(route)}, and off your line.</button><button class="alt" id="pass"><b>Sail on</b>You were never here.</button>`,
       {
         help: () => {
-          if (!forecast(v, route, false, false).rocks) setRoute(v, route);
-          trip.helped = true;
+          setRoute(v, route);
+          trip.rescue = spot;
           on();
           this.say("Coming about. They’ve put a lantern up.", 4);
         },
@@ -750,19 +788,21 @@ export class Game {
     if (trip.slow) this.closeOrders();
     this.portLook();
     sound.music(sea, "port");
-    const done = finishNight(c, { cargo, seized, pay: trip.pay, photos: v.photos, heat: v.heat, cloudsUsed: trip.cloudsUsed, ghostsUsed: trip.ghostsUsed, exitX: v.exitX, helped: trip.helped, passed: trip.passed });
+    const done = finishNight(c, { cargo, seized, pay: trip.pay, photos: v.photos, heat: v.heat, cloudsUsed: trip.cloudsUsed, ghostsUsed: trip.ghostsUsed, exitX: v.exitX, helped: trip.helped, passed: trip.passed || trip.rescue !== null });
     this.nights += 1;
     if (this.run === "daily") return this.dailyDone(seized);
     const log = rennLog(c, sea, night, done, seized);
+    const news = seized ? "They kept the cargo." : newsFor(c, sea, night, cargo);
+    c.diary.push({ night: `${SEAS[sea].name}, night ${night + 1}. ${CARGO[cargo].name}`, news, renn: log });
     this.save();
     if (!seized) sound.chord([523, 659, 784, 1046]);
     const over = this.run === "endless" && seized;
     const bill = this.run === "story" && seaDone(c);
     this.sheet(
-      `<h2>${seized ? "They kept the cargo" : `Docked at ${v.sea.to.name}`}</h2>${seized ? "<p>You get the ship back in the morning, and nothing else.</p>" : `<div class="news">${newsFor(c, sea, night, cargo)}</div>`}
+      `<h2>${seized ? "They kept the cargo" : `Docked at ${v.sea.to.name}`}</h2>${seized ? "<p>You get the ship back in the morning, and nothing else.</p>" : `<div class="news">${news}</div>`}
       <div class="sum"><div><b>${money(done.paid)}</b>paid</div><div><b>${v.photos}</b>${v.photos === 1 ? "photo" : "photos"} of you</div><div><b>${money(c.money)}</b>in the bank</div></div>
       ${done.bonus ? `<p>No photos, low heat. The broker added ${money(done.bonus)}.</p>` : done.cut ? `<p>Photos make buyers nervous. They cost you ${money(done.cut)}.</p>` : ""}
-      ${trip.helped ? "<p>Two fishermen and a dog are asleep in your mess room.</p>" : ""}
+      ${trip.helped ? "<p>Two fishermen and a dog are asleep in your mess room.</p>" : trip.rescue ? "<p>You said you were coming. You didn’t.</p>" : ""}
       ${done.gone.map((id) => `<p>${GOODBYE[id]}</p>`).join("")}
       ${log ? `<div class="log"><b>From Captain Renn’s log</b>${log}</div>` : ""}
       <button class="go" id="next">${over ? "That’s the run" : bill ? "Meet the bank" : this.run === "endless" ? "To the shipyard" : "Go ashore"}</button>`,
@@ -786,6 +826,7 @@ export class Game {
     const cross = CROSSING[c.sea]!;
     nextSea(c);
     this.save();
+    store.set(SEA, c);
     sound.music(c.sea, "port");
     sound.chord([262, 330, 392, 523], 0.05);
     this.sheet(
@@ -810,8 +851,15 @@ export class Game {
     store.set(SAVE, null);
     sound.chord(id === "lost" ? [262, 220, 196, 165] : [262, 330, 392, 523, 659], 0.06);
     this.sheet(
-      `<h1>${e.title}</h1><p>${e.text}</p><div class="log"><b>From Captain Renn’s log</b>${e.log}</div><p>${shelf.endings.length} of ${Object.keys(ENDINGS).length} endings seen.</p><button class="go" id="next">Back to the title</button>`,
-      { next: () => this.title() },
+      `<h1>${e.title}</h1><p>${e.text}</p><div class="log"><b>From Captain Renn’s log</b>${e.log}</div><p>${shelf.endings.length} of ${Object.keys(ENDINGS).length} endings seen.</p>${id === "lost" ? `<button class="go" id="again">Try ${SEAS[this.c.sea].name} again</button><button class="alt" id="next"><b>Back to the title</b></button>` : `<button class="go" id="next">Back to the title</button>`}`,
+      {
+        next: () => this.title(),
+        again: () => {
+          this.c = { ...newCampaign(), ...store.get<Campaign>(SEA) };
+          this.save();
+          this.ashore();
+        },
+      },
     );
   }
 

@@ -85,11 +85,13 @@ export interface Campaign {
   ease: Ease;
   /** Port scenes already played. */
   scenes: string[];
+  /** The ship's log: what you read each morning, to read again. */
+  diary: Array<{ night: string; news: string; renn: string }>;
 }
 
 export const newCampaign = (ease: Ease = "fair"): Campaign => ({
   version: 2, sea: "strait", night: 0, money: 0, overdue: 0, log: [], fittings: [], crew: {}, left: [], sel: 0, broker: 0, navy: 0, fleets: 0,
-  learned: { ghost: false, cloud: false, exitX: null }, habits: { cloud: 0, ghost: 0 }, heard: { radio: false, weather: false }, standing: "ask", ease, scenes: [],
+  learned: { ghost: false, cloud: false, exitX: null }, habits: { cloud: 0, ghost: 0 }, heard: { radio: false, weather: false }, standing: "ask", ease, scenes: [], diary: [],
 });
 
 export const nightOf = (c: Campaign): Night => NIGHTS[c.sea][c.night]!;
