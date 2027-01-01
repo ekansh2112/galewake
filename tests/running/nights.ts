@@ -2,10 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { NIGHTS } from "../../src/running/core/nights.ts";
 import { ORDER } from "../../src/running/core/seas.ts";
-import { hint, nudge, offRocks, redrawn, solve } from "../../src/running/core/orders.ts";
+import { hint, nudge, redrawn, solve } from "../../src/running/core/orders.ts";
 import type { SeaId } from "../../src/running/core/sea.ts";
 import { seeded } from "../../src/running/core/sea.ts";
-import { carefulSignal, firstLine, forecast, isClean, now, routeOf, setRoute, startVoyage, tick, type Learned, type Voyage } from "../../src/running/core/voyage.ts";
+import { carefulSignal, firstLine, laneLine, forecast, isClean, now, routeOf, setRoute, startVoyage, tick, type Learned, type Voyage } from "../../src/running/core/voyage.ts";
 
 /** Every night in the game, in order. */
 export const ALL = ORDER.flatMap((sea) => NIGHTS[sea]);
@@ -40,7 +40,7 @@ export function checkNights(sea: SeaId): void {
       for (const exitX of exits) {
         it(`${nameOf(n)}, Renn at ${exitX ?? "her usual place"}: the first line is risky and a clean one exists`, () => {
           const v = begin(n, { exitX });
-          const marks = firstLine(v);
+          const marks = laneLine(v);
           expect(isClean(forecast(v, routeOf(v, marks)))).toBe(false);
           let found = null;
           for (let seed = 1; seed <= 4 && !found; seed += 1) found = solve(v, marks, seeded(seed), 1500);
@@ -58,7 +58,7 @@ export function checkNights(sea: SeaId): void {
           const v = begin(n);
           // The forecast only covers patrols you know about.
           v.patrols = v.patrols.filter((p) => !p.unknown);
-          let marks = firstLine(v);
+          let marks = laneLine(v);
           for (let i = 0; i < k; i += 1) marks = nudge(marks, random, 400);
           const route = routeOf(v, marks);
           const f = forecast(v, route);
@@ -79,15 +79,15 @@ export function checkNights(sea: SeaId): void {
         expect(isClean(forecast(v, routeOf(v, marks)))).toBe(true);
       }, 30_000);
 
-      it(`${nameOf(n)}: the chart never opens on the rocks`, () => {
+      it(`${nameOf(n)}: the line the chart opens with is never good enough`, () => {
         const v = begin(n);
-        expect(forecast(v, routeOf(v, offRocks(v, firstLine(v), seeded(7)))).rocks).toBe(false);
+        expect(isClean(forecast(v, routeOf(v, firstLine(v))))).toBe(false);
       });
 
       it(`${nameOf(n)}: redrawing at sea never starts on the rocks`, () => {
         const v = begin(n);
         v.patrols = [];
-        setRoute(v, solve(v, firstLine(v), seeded(2), 1500) ? routeOf(v, solve(v, firstLine(v), seeded(2), 1500)!.marks) : routeOf(v, firstLine(v)));
+        setRoute(v, solve(v, laneLine(v), seeded(2), 1500) ? routeOf(v, solve(v, laneLine(v), seeded(2), 1500)!.marks) : routeOf(v, laneLine(v)));
         for (let k = 0; k < 8; k += 1) {
           live(v, 50);
           if (v.leg >= v.route.length - 30) break;

@@ -127,12 +127,30 @@ export function marksFromHere(v: Voyage): Mark[] {
  * What the first mate suggests: one helpful change, or, when no single change helps, a whole
  * new line with no known risk. Null when even that can't be found quickly.
  */
-export const hint = (v: Voyage, marks: readonly Mark[], random: () => number): Mark[] | null => finish(hinting(v, marks, random));
+export const hint = (v: Voyage, marks: readonly Mark[], random: () => number, whole = true): Mark[] | null => finish(hinting(v, marks, random, whole));
 
 /** The same, a few forecasts at a time, so a slow phone keeps drawing while the mate thinks. */
 export type Thinking = Generator<undefined, Mark[] | null, undefined>;
-export function* hinting(v: Voyage, marks: readonly Mark[], random: () => number): Thinking {
-  return (yield* oneChange(v, marks, random)) ?? (yield* newLine(v, marks, random, 700)) ?? (yield* newLine(v, marks, random, 700));
+export function* hinting(v: Voyage, marks: readonly Mark[], random: () => number, whole = true): Thinking {
+  let start = withBends(v, marks);
+  if (start.length > marks.length && onRock(v, start)) start = (yield* oneChange(v, start, random, 400)) ?? start;
+  // The first idea on a bare line: use the lane. It isn't an answer yet, but it's where one starts.
+  if (start.length > marks.length && risk(forecast(v, routeOf(v, start), false, false)) < risk(forecast(v, routeOf(v, marks), false, false))) return start;
+  const change = yield* oneChange(v, start, random, whole ? 260 : 50);
+  if (change || !whole) return change;
+  return (yield* newLine(v, start, random, 700)) ?? (yield* newLine(v, start, random, 700));
+}
+/** Gives every bare stretch dots to bend it by: along the lane near a port, in the middle elsewhere. */
+export function withBends(v: Voyage, marks: readonly Mark[]): Mark[] {
+  const lane = (x: number): Mark => ({ x, y: v.sea.lane(x) });
+  const mid = (a: Pt, b: Pt): Mark => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  return marks.flatMap((m, i) => {
+    const next = marks[i + 1];
+    if (!next || !m.fixed || !next.fixed) return [m];
+    if (i === 0 && m.x < 400) return [m, lane(600), lane(900), mid(lane(900), next)];
+    if (i === marks.length - 2 && m.x < 1750) return [m, mid(m, lane(1750)), lane(1750), lane(2060)];
+    return [m, mid(m, next)];
+  });
 }
 function finish(work: Thinking): Mark[] | null {
   for (;;) {

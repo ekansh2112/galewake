@@ -56,3 +56,4 @@ h1,h2,button,.n{font-family:"Chakra Petch",system-ui,sans-serif}
 #sig.alarm{animation:alarm .6s steps(2) infinite}
 @keyframes alarm{50%{background:#ff5a4d;color:#150f14}}
 .guide{text-align:left;font-size:17px}.guide ol{margin:0;padding-left:0;list-style:none;display:grid;gap:10px}.guide li b{display:block;font:700 18px "Chakra Petch",sans-serif}
+#verdict{font-weight:600}#verdict.bad{color:#ffb3aa}#end .alt small{display:block;font:400 13px Barlow,sans-serif}

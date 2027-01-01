@@ -99,7 +99,15 @@ Four places, so nobody can have everything; a fitting sells for half. Each sea's
 
 It collects at the end of every sea (`DUE` in `campaign.ts`). It waits once, adding a fifth to what's missing. Losing the ship offers the same sea again, as it began.
 
-Simulated careers: never planning lost every one of 21 runs, on the second or third sea; pressing Hint once a night won 5 of 6; three times won easily. These are small samples and bots, not people.
+**Planning has to matter** (owner, after playing the APK: the ready-made line finished every night). So:
+
+- The chart opens with a bare straight line that never works. You pull it to bend it and tap a dot to remove a bend. Tests prove that line is bad and that a clean one exists, on all 32 nights.
+- Photos are the price. Fair and Rough: one costs half the pay, two and the cargo is seized at the dock. Calm: a third each, three to be seized. The chart says the cost before you sail.
+- Hints are limited (Calm: no limit, Fair: 2, Rough: 1). The first is always "use the lane".
+- No order is chosen for you when you're spotted.
+- The first night can be sailed again if it goes wrong.
+
+Simulated careers (bots, small samples): sailing the line as given won 0 of 39, even on Calm; one hint a night 0 of 39; two hints 3 of 39; steady planning 7 of 13 to 7 of 8 on Fair and 5 of 8 on Rough.
 
 ### Surprises
 

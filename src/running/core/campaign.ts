@@ -13,11 +13,12 @@ export type Standing = "ask" | "cloud" | "ghost" | "hold";
 export type Ease = "calm" | "fair" | "hard";
 
 /** What the bank wants at the end of each sea. */
-export const DUE: Record<SeaId, number> = { strait: 230_000, shallows: 250_000, ice: 260_000, ring: 280_000 };
+export const DUE: Record<SeaId, number> = { strait: 230_000, shallows: 230_000, ice: 200_000, ring: 270_000 };
 export const SLOTS = 4;
-/** Each photo costs this share of the pay, up to PHOTO_LIMIT. */
-export const PHOTO_CUT = 0.15;
-const PHOTO_LIMIT = 0.6;
+/** This many photos prove it was you: they wait at the dock and take the cargo. Each one before that costs its share of the pay. */
+export const photoLimit = (c: Campaign): number => (c.ease === "calm" ? 3 : 2);
+/** How many times the mate will help with the chart in one night. */
+export const hintsFor = (c: Campaign): number => ({ calm: Infinity, fair: 2, hard: 1 })[c.ease];
 const CLEAN_BONUS = 0.15;
 const LATE_FEE = 1.2;
 
@@ -225,8 +226,7 @@ export interface Morning { paid: number; bonus: number; cut: number; lesson: "fi
 export function finishNight(c: Campaign, e: Ending): Morning {
   const clean = !e.seized && (e.photos === 0 || e.cargo === "empty") && e.heat < 40;
   const bonus = clean ? Math.round(e.pay * CLEAN_BONUS) : 0;
-  const soft = c.ease === "calm" ? 0.6 : 1;
-  const cut = e.seized || e.cargo === "empty" ? 0 : Math.round(e.pay * Math.min(PHOTO_LIMIT, e.photos * PHOTO_CUT * soft));
+  const cut = e.seized || e.cargo === "empty" ? 0 : Math.round((e.pay * Math.min(e.photos, photoLimit(c))) / photoLimit(c));
   const paid = e.seized ? 0 : e.pay + bonus - cut;
   const here = nightOf(c);
   c.money += paid;

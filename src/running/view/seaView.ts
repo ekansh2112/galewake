@@ -37,6 +37,7 @@ export class SeaView {
   private time = 0;
   private flash = 0;
   private snapped = 0;
+  private limit = 2;
   private cam: Pt = { x: 0, y: 0 };
   private sea!: Sea;
   private hull = Math.PI / 2;
@@ -76,8 +77,9 @@ export class SeaView {
     this.from = { me: copy(shipAt(v)), patrols: v.patrols.map(copy), traders: v.traders.map((t) => ({ x: t.x, y: t.y, a: 0 })), ghost: v.ghost && copy(v.ghost) };
   }
 
-  photo(count: number): void {
+  photo(count: number, limit: number): void {
     this.flash = 1;
+    this.limit = limit;
     this.snapped = count;
   }
 
@@ -684,7 +686,7 @@ export class SeaView {
     const d = this.density;
     frame.querySelector("canvas")!.getContext("2d")!.drawImage(this.canvas, (x - 90) * d, (y - 60) * d, 180 * d, 120 * d, 0, 0, 264, 176);
     const t = now(v);
-    frame.querySelector("span")!.textContent = `Photo ${this.snapped}, 0${1 + Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+    frame.querySelector("span")!.textContent = `Photo ${this.snapped} of ${this.limit}, 0${1 + Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
     this.snapped = 0;
     frame.hidden = false;
     setTimeout(() => (frame.hidden = true), 3600);

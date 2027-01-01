@@ -1,17 +1,17 @@
 // The run of the game: port, chart, sea, morning. Rules are in core/, pictures in view/.
 import {
-  CARGO, CREW, SLOTS, YARD, bribeShare, buy, canBuy, changes, dueOf, finishNight, newCampaign, nextSea, nightNumber, nightOf, offers, payFor, sail as prepare, seaDone, settle, sides, stock, strip,
+  CARGO, CREW, SLOTS, YARD, bribeShare, buy, canBuy, changes, dueOf, finishNight, hintsFor, newCampaign, nextSea, nightNumber, nightOf, offers, payFor, photoLimit, sail as prepare, seaDone, settle, sides, stock, strip,
   type Campaign, type CargoId, type CrewId, type Ease, type FittingId, type Standing,
 } from "./core/campaign.ts";
 import { dailyRun, endlessNext, endlessStart, shareText } from "./core/modes.ts";
 import { STRAIT } from "./core/nights.ts";
-import { detour, offRocks, ordersFor, redrawn, type Order, type OrderId } from "./core/orders.ts";
-import { TICK, clamp, dist, inLane, inRadar, seeded } from "./core/sea.ts";
+import { detour, ordersFor, redrawn, type Order, type OrderId } from "./core/orders.ts";
+import { TICK, clamp, dist, inLane, inRadar } from "./core/sea.ts";
 import { BROKER, CROSSING, ENDINGS, GOODBYE, NEW, endingsOpen, newsFor, rennLog, sceneFor, type EndingId } from "./core/story.ts";
 import { ORDER, SEAS } from "./core/seas.ts";
 import type { Pt, SeaId } from "./core/sea.ts";
-import { bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, risk, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
-import { Chart, STANDING, clockOf } from "./view/chart.ts";
+import { bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
+import { Chart, type ChartOptions, STANDING, clockOf } from "./view/chart.ts";
 import { SeaView } from "./view/seaView.ts";
 import { sound } from "./view/sound.ts";
 
@@ -65,7 +65,10 @@ interface Trip {
   passed: boolean;
   /** Where the sinking boat is, once you've said you're coming. */
   rescue: Pt | null;
-  slow: { patrol: number | null; orders: Order[]; pick: OrderId | "board" } | null;
+  slow: { patrol: number | null; orders: Order[]; pick: OrderId | "board" | null } | null;
+  hints: number;
+  /** How things stood before the night, for the one practice night you may sail again. */
+  before: Campaign | null;
 }
 const ORDERS: Record<OrderId, string> = { cloud: "Run for cloud", ghost: "Cast a ghost", lane: "Run for the lane", crowd: "Hide in the crowd", still: "Cut the engines", hold: "Hold course" };
 const ICON = {
@@ -232,8 +235,8 @@ export class Game {
     this.portLook();
     this.sheet(
       `<div class="guide"><h2>How to play</h2><ol>
-        <li><b>1. Draw your route</b>Drag the white dots on the chart. The line is where your ship goes.</li>
-        <li><b>2. Check the plan</b>Red labels are trouble: a satellite or a patrol sees you. Press Hint for help, or Play to watch the time.</li>
+        <li><b>1. Bend the line</b>The chart starts with a straight line, and that gets you caught. Pull it into a better route. Tap a dot to take a bend out.</li>
+        <li><b>2. Beat the satellites</b>Be under a cloud or in the lane each time one passes. ${photoLimit(this.c) === 3 ? "Each photo costs a third of your pay. Three, and" : "One photo costs half your pay. Two, and"} they take the cargo.</li>
         <li><b>3. Signal</b>Keep it on inside the shipping lane, between the dashed lines. Turn it off in the closed water outside it, which is marked in red. Port radar near the harbours needs it on.</li>
         <li><b>4. If you’re spotted</b>The ship slows and you pick an order. Each choice shows what happens before you pick it.</li>
       </ol></div><button class="go" id="gotit">${label}</button>`,
@@ -253,9 +256,9 @@ export class Game {
     };
     this.sheet(
       `<h2>How rough should it be?</h2><p>Four seas, eight nights each. Your progress is saved after every night.</p>
-      <button class="alt" id="calm"><b>Calm</b>Patrols see less far, and photos cost you less.</button>
-      <button class="alt" id="fair"><b>Fair</b>The way it’s meant to be.</button>
-      <button class="alt" id="hard"><b>Rough</b>Patrols see farther. For people who read tide tables for fun.</button>`,
+      <button class="alt" id="calm"><b>Calm</b>Patrols see less far, it takes three photos to catch you, and the mate helps with the chart whenever you ask.</button>
+      <button class="alt" id="fair"><b>Fair</b>Two photos and you’re caught. The mate has two ideas a night.</button>
+      <button class="alt" id="hard"><b>Rough</b>Patrols see farther, and the mate has one idea a night. For people who read tide tables for fun.</button>`,
       { calm: pick("calm"), fair: pick("fair"), hard: pick("hard") },
     );
   }
@@ -270,7 +273,7 @@ export class Game {
   }
 
   private newTrip(v: Voyage, cargo: CargoId, pay: number): Trip {
-    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, rescue: null, told: new Set(), slow: null };
+    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, rescue: null, told: new Set(), hints: hintsFor(this.c), before: null, slow: null };
   }
   private portLook(): void {
     $("warn").hidden = true;
@@ -414,7 +417,9 @@ export class Game {
     this.mode = "chart";
     this.look("ch");
     $("sheet").hidden = true;
-    this.chart.open(v, offRocks(v, firstLine(v), seeded(7)), {
+    if (this.run === "story" && nightNumber(c) === 1) this.trip.before = structuredClone(c);
+    this.chart.open(v, firstLine(v), {
+      ...this.help(),
       title: this.run === "story" ? `Night ${nightNumber(c)}: draw your route` : "Draw your route",
       note: NEW[c.sea]?.[c.night] ?? "",
       sea: false,
@@ -432,6 +437,11 @@ export class Game {
       },
     });
   }
+  /** What the chart needs to know about photos and the mate's help. */
+  private help(): Pick<ChartOptions, "limit" | "photos" | "hints" | "whole" | "onHint"> {
+    const { trip, c } = this;
+    return { limit: photoLimit(c), photos: trip.v.photos, hints: trip.hints, whole: c.ease === "calm", onHint: () => (trip.hints -= 1) };
+  }
   private toSea(): void {
     this.mode = "sea";
     this.setFast(false);
@@ -445,6 +455,7 @@ export class Game {
     this.mode = "chart";
     this.look("ch");
     this.chart.open(v, redrawn(v, Math.random), {
+      ...this.help(),
       title: "Redraw your line", sea: true, teach: false, standing: this.c.standing, onStanding: () => undefined,
       onSail: (route) => {
         setRoute(v, route);
@@ -551,9 +562,11 @@ export class Game {
     switch (e.kind) {
       case "satellite":
         if (e.how === "open") {
-          this.view.photo(v.photos);
+          this.view.photo(v.photos, photoLimit(this.c));
           sound.noise(0.25, 0.14, 5000);
-          this.say("Photographed from orbit. A patrol is coming to look.", 4);
+          const left = photoLimit(this.c) - v.photos;
+          const free = trip.cargo === "empty";
+          this.say(free ? "Photographed. Good. That’s what you’re out here for." : left > 1 ? "Photographed from orbit. That costs you, and a patrol is coming to look." : left === 1 ? "Photographed. One more, and they’ll be waiting at the dock." : "That photo proves it was you. They’ll be waiting at the dock.", 6);
         } else if (e.how === "cloud") {
           trip.cloudsUsed += 1;
           this.say(v.sea.bergs ? "Just another iceberg. They missed you." : "Nothing but cloud. They missed you.", 2.5);
@@ -585,7 +598,7 @@ export class Game {
         return false;
       }
       case "arrived":
-        this.morning(false);
+        this.morning(trip.cargo !== "empty" && v.photos >= photoLimit(this.c));
         return true;
       case "drone":
         sound.tone(980, 0.3, "sawtooth", 0.04, 700);
@@ -681,8 +694,8 @@ export class Game {
   openOrders(patrol: number | null): void {
     if (!this.free) return;
     const orders = ordersFor(this.trip.v);
-    const best = [...orders].sort((a, b) => risk(a.forecast) - risk(b.forecast))[0]!;
-    this.trip.slow = { patrol, orders, pick: patrol !== null && best.forecast.boarded ? "board" : best.id };
+    // Nothing is chosen for you: reading the options is the decision.
+    this.trip.slow = { patrol, orders, pick: null };
     this.look("sl");
     sound.tone(220, 0.9, "sine", 0.09, 70);
     this.showOrders();
@@ -707,7 +720,7 @@ export class Game {
     box.innerHTML = `<h2>${who}</h2><div class="list">
       ${order.map((o) => `<button id="order-${o.id}" class="${o.forecast.boarded || o.forecast.open ? "bad" : ""} ${pick === o.id ? "sel" : ""}"><b>${this.orderName(o.id)}</b>${this.outcome(o)}</button>`).join("")}
       ${patrol === null ? "" : `<button id="order-board" class="${pick === "board" ? "sel" : ""}"><b>Let them board</b>Talk your way out of it</button>`}</div>
-      <div class="row"><button class="alt" id="redraw">Redraw the line</button><button class="go" id="give">${pick === "board" ? "Let them board" : this.orderName(pick)}</button></div>`;
+      <div class="row"><button class="alt" id="redraw">Redraw the line</button><button class="go" id="give" ${pick ? "" : "disabled"}>${!pick ? "Choose an order" : pick === "board" ? "Let them board" : this.orderName(pick)}</button></div>`;
     for (const id of [...order.map((o) => o.id), "board" as const]) {
       const b = document.getElementById(`order-${id}`);
       if (b) b.onclick = () => {
@@ -823,14 +836,20 @@ export class Game {
     const over = this.run === "endless" && seized;
     const bill = this.run === "story" && seaDone(c);
     this.sheet(
-      `<h2>${seized ? "They kept the cargo" : `Docked at ${v.sea.to.name}`}</h2>${seized ? "<p>You get the ship back in the morning, and nothing else.</p>" : `<div class="news">${news}</div>`}
+      `<h2>${seized ? "They kept the cargo" : `Docked at ${v.sea.to.name}`}</h2>${seized ? `<p>${v.photos >= photoLimit(c) ? `They were waiting on the dock with ${v.photos} photos of your ship, all taken from above. ` : ""}You get the ship back in the morning, and nothing else.</p>` : `<div class="news">${news}</div>`}
       <div class="sum"><div><b>${money(done.paid)}</b>paid</div><div><b>${v.photos}</b>${v.photos === 1 ? "photo" : "photos"} of you</div><div><b>${money(c.money)}</b>in the bank</div></div>
-      ${done.bonus ? `<p>No photos, low heat. The broker added ${money(done.bonus)}.</p>` : done.cut ? `<p>Photos make buyers nervous. They cost you ${money(done.cut)}.</p>` : ""}
+      ${done.bonus ? `<p>No photos, low heat. The broker added ${money(done.bonus)}.</p>` : done.cut ? `<p>A photo of your ship was on the buyer’s desk before you were. It cost you ${money(done.cut)}.</p>` : ""}
       ${trip.helped ? "<p>Two fishermen and a dog are asleep in your mess room.</p>" : trip.rescue ? "<p>You said you were coming. You didn’t.</p>" : ""}
       ${done.gone.map((id) => `<p>${GOODBYE[id]}</p>`).join("")}
       ${log ? `<div class="log"><b>From Captain Renn’s log</b>${log}</div>` : ""}
-      <button class="go" id="next">${over ? "That’s the run" : bill ? "Meet the bank" : this.run === "endless" ? "To the shipyard" : "Go ashore"}</button>`,
-      { next: () => (over ? this.endlessDone() : bill ? this.payBank() : this.onward()) },
+      ${trip.before && (seized || v.photos) ? `<button class="alt" id="practice"><b>Sail this night again</b>The first one’s practice. Nobody has to know.</button>` : ""}<button class="go" id="next">${over ? "That’s the run" : bill ? "Meet the bank" : this.run === "endless" ? "To the shipyard" : "Go ashore"}</button>`,
+      {
+        practice: () => {
+          this.c = trip.before!;
+          store.set(SAVE, null);
+          this.plan(cargo);
+        },
+        next: () => (over ? this.endlessDone() : bill ? this.payBank() : this.onward()) },
     );
   }
   private onward(): void {

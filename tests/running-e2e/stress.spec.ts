@@ -12,6 +12,8 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
       const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
       const game = window.__running;
       game.startAt(at as never, 3);
+      // On Calm the mate always helps, so a line on rocks never stops the run.
+      game.c.ease = "calm";
       const modes: Record<string, number> = {};
       const until = performance.now() + 20_000;
       let stuck = 0;
@@ -19,7 +21,7 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
       while (performance.now() < until) {
         const all = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.offsetParent);
         // Leaving the run would end the test early, so only when there is nothing else to press.
-        const stay = all.filter((b) => !["quit", "back", "hint"].includes(b.id));
+        const stay = all.filter((b) => !["quit", "back"].includes(b.id));
         const open = stay.length ? stay : all;
         // A sheet on top (a boarding, the pause menu) must be answered, or the run would wait on it forever.
         const sheet = document.getElementById("sheet")!;
@@ -27,7 +29,8 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
         if (!sheet.hidden && answers.length && random() < 0.8) answers[Math.floor(random() * answers.length)]!.click();
         else if (random() < 0.5 || game.mode !== "sea") open[Math.floor(random() * open.length)]?.click();
         if (game.mode === "chart" && random() < 0.3) {
-          const dot = game.chart.dots()[Math.floor(random() * 4)];
+          const grips = [...game.chart.dots(), ...game.chart.handles()];
+          const dot = grips[Math.floor(random() * grips.length)];
           if (dot) {
             const canvas = document.getElementById("c")!;
             const send = (type: string, x: number, y: number): void => void canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 1 }));

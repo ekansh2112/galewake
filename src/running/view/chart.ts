@@ -8,6 +8,9 @@ import { sound } from "./sound.ts";
 
 export const STANDING: Record<Standing, string> = { ask: "Ask me", cloud: "Run for cloud", ghost: "Cast a ghost", hold: "Hold course" };
 export const clockOf = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+/** More bends than this only make a mess. */
+const MOST = 16;
+const photosOf = (n: number): string => (n === 1 ? "One photo" : n === 2 ? "Two photos" : `${n} photos`);
 const INK = "#1d2a33";
 const RED = "#c8321f";
 const GREEN = "#1f6b5c";
@@ -21,6 +24,13 @@ export interface ChartOptions {
   note?: string;
   /** Explain the dots, for the very first chart. */
   teach: boolean;
+  /** Photos that get the cargo seized, and those they already have. */
+  limit: number;
+  photos: number;
+  /** Hints left tonight, and whether the mate may redraw the whole line when one change won't do. */
+  hints: number;
+  whole: boolean;
+  onHint(): void;
   standing: Standing;
   onStanding(s: Standing): void;
   onSail(route: readonly Sample[]): void;
@@ -36,6 +46,8 @@ export class Chart {
   private playing = false;
   private moved = false;
   private held = -1;
+  /** Where the finger went down, to tell a tap from a drag. */
+  private down: { x: number; y: number; old: boolean; moved?: boolean } | null = null;
   private time = 0;
   private stuck = false;
   /** The mate, working on a hint. */
@@ -45,7 +57,7 @@ export class Chart {
   constructor(private readonly view: SeaView) {}
 
   open(v: Voyage, marks: Mark[], options: ChartOptions): void {
-    Object.assign(this, { v, marks, options, playing: false, moved: false, held: -1 });
+    Object.assign(this, { v, marks, options, playing: false, moved: false, held: -1, down: null });
     this.panel.hidden = false;
     this.judge();
   }
@@ -72,7 +84,7 @@ export class Chart {
     const title = this.thinking
       ? "The mate is looking…"
       : this.stuck
-      ? "No easy fix. Try moving two dots."
+      ? "No easy fix. Try another way round."
       : f.rocks
         ? "Your line runs onto rocks"
         : f.boarded
@@ -84,7 +96,7 @@ export class Chart {
               : mystery
                 ? "Clean, as far as you know"
                 : "A clean plan";
-    const note = options.note && !this.moved ? options.note : options.teach && !this.moved ? "Drag the white dots. Slide the time to see where everyone will be." : v.night.stops.some((s) => s.vx) && !this.moved && !options.sea ? "A buyer is on the move. Your line meets her where she’ll be." : mystery && !options.sea ? "One patrol was last seen in the dashed circle. Nobody knows where it is now." : "";
+    const note = options.note && !this.moved ? options.note : options.teach && !this.moved ? "Pull the red line to bend it. Slide the time to see where everyone will be." : v.night.stops.some((s) => s.vx) && !this.moved && !options.sea ? "A buyer is on the move. Your line meets her where she’ll be." : mystery && !options.sea ? "One patrol was last seen in the dashed circle. Nobody knows where it is now." : "";
     const moments = [
       ...f.satellites.map((s) => ({ t: s.t, text: `Satellite, ${s.how === "cloud" && v.sea.bergs ? "behind ice" : PASS[s.how]}`, bad: s.how === "open" })),
       ...f.seen.map((s) => ({ t: s.t, text: `${s.renn ? "Renn" : "A patrol"} sees you`, bad: true })),
@@ -92,12 +104,21 @@ export class Chart {
       ...f.drones.map((s) => ({ t: s.t, text: "A drone sees you", bad: true })),
       ...(f.boarded ? [{ t: f.boarded.t, text: "Boarded", bad: true }] : []),
     ].sort((a, b) => a.t - b.t);
-    const go = f.rocks ? "Move your line off the rocks" : options.sea ? "Sail the new line" : count || f.radar ? "Sail anyway" : "Sail it";
-    this.panel.innerHTML = `<h2>${title}</h2>${note ? `<p>${note}</p>` : ""}
+    // What this line would cost, said before you sail it
+    const shots = options.photos + f.open;
+    const verdict = shots >= options.limit
+        ? `${photosOf(shots)}: they’ll be waiting at the dock, and take the cargo.`
+        : shots
+          ? `${photosOf(shots)}: you lose ${shots * options.limit === 2 ? "half" : shots === 1 ? "a third of" : "two thirds of"} your pay.`
+          : f.boarded || f.seen.length || f.drones.length || f.radar
+            ? "No photos, but you’ll have to talk or run your way out."
+            : "";
+    const go = f.rocks ? "Move your line off the rocks" : options.sea ? "Sail the new line" : count || f.radar ? "Sail it anyway" : "Sail it";
+    this.panel.innerHTML = `<h2>${title}</h2>${verdict ? `<p id="verdict" class="${shots >= options.limit ? "bad" : ""}">${verdict}</p>` : ""}${note ? `<p>${note}</p>` : ""}
       <div id="time"><button id="go">${this.playing ? "Stop" : "Play"}</button><input type="range" id="when" aria-label="Time" min="${now(v)}" max="${this.end}" step="0.1" value="${this.t}"><span id="whenT">${clockOf(this.t)}</span></div>
       <div id="chips">${moments.map((m, i) => `<button class="${m.bad ? "bad" : ""}" id="moment${i}">${clockOf(m.t)}<br>${m.text}</button>`).join("")}</div>
       ${options.sea ? "" : `<div id="stand"><span>If seen:</span>${(Object.keys(STANDING) as Standing[]).filter((s) => s !== "ghost" || v.night.ghost).map((s) => `<button id="stand-${s}" class="${options.standing === s ? "sel" : ""}">${{ ask: "Ask me", cloud: v.sea.bergs ? "Ice" : "Cloud", ghost: "Ghost", hold: "Hold" }[s]}</button>`).join("")}</div>`}
-      <div id="end"><button class="alt" id="hint" ${!this.thinking && (count || f.radar || f.rocks) ? "" : "disabled"}>Hint</button><button class="go" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
+      <div id="end"><button class="alt" id="hint" ${!this.thinking && options.hints > 0 && (count || f.radar || f.rocks) ? "" : "disabled"}>Hint${Number.isFinite(options.hints) ? `<small>${options.hints} left</small>` : ""}</button><button class="go" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
     const on = (id: string, act: () => void): void => {
       const b = document.getElementById(id);
       if (b) b.onclick = act;
@@ -123,7 +144,7 @@ export class Chart {
       this.write();
     });
     on("hint", () => {
-      this.thinking = hinting(v, this.marks, Math.random);
+      this.thinking = hinting(v, this.marks, Math.random, options.whole);
       this.write();
     });
     on("sail", () => {
@@ -142,6 +163,8 @@ export class Chart {
       this.thinking = null;
       sound.tone(step.value ? 640 : 200, 0.12, "triangle", 0.05);
       if (step.value) {
+        this.options.hints -= 1;
+        this.options.onHint();
         this.marks = step.value;
         this.moved = true;
         this.judge();
@@ -167,6 +190,37 @@ export class Chart {
     const box = this.view.canvas.getBoundingClientRect();
     return this.marks.flatMap((m) => (m.fixed ? [] : [{ x: box.left + x + m.x * k, y: box.top + y + m.y * k }]));
   }
+  /** Spots on the line that can be pulled into a new bend. */
+  handles(): Pt[] {
+    const { k, x, y } = this.frame();
+    const box = this.view.canvas.getBoundingClientRect();
+    return this.spare().map((p) => ({ x: box.left + x + p.x * k, y: box.top + y + p.y * k }));
+  }
+  /** The middle of every straight stretch, unless it's already short. */
+  private spare(): Pt[] {
+    const spots = this.spots();
+    return spots.slice(1).flatMap((b, i) => {
+      const a = spots[i]!;
+      return dist(a, b) < 150 ? [] : [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }];
+    });
+  }
+  /** The marks, with moving buyers where you'd meet them. */
+  private spots(): Mark[] {
+    return this.marks.map((m): Mark => (m.stop === undefined ? m : { ...m, ...(this.route.find((s) => s.stop === m.stop) ?? m), stop: m.stop }));
+  }
+  /** Which stretch between two marks a point is nearest to, and how far away it is. */
+  private stretch(at: Pt): { after: number; d: number } {
+    const spots = this.spots();
+    let best = { after: 0, d: Infinity };
+    for (let i = 0; i < spots.length - 1; i += 1) {
+      const a = spots[i]!;
+      const b = spots[i + 1]!;
+      const u = clamp(((at.x - a.x) * (b.x - a.x) + (at.y - a.y) * (b.y - a.y)) / Math.max(1, dist(a, b) ** 2), 0, 1);
+      const d = dist(at, { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+      if (d < best.d) best = { after: i, d };
+    }
+    return best;
+  }
   get clean(): boolean {
     return !this.f.open && !this.f.seen.length && !this.f.boarded && !this.f.radar && !this.f.rocks;
   }
@@ -185,10 +239,24 @@ export class Chart {
         this.held = i;
       }
     });
+    this.down = { x: e.clientX, y: e.clientY, old: this.held >= 0 };
+    if (this.held < 0 && this.marks.length < MOST) {
+      // Not on a dot, but on the line itself: make a new bend there
+      const { after, d } = this.stretch(at);
+      const onLine = Math.min(d, ...this.route.filter((_, i) => i % 6 === 0).map((s) => dist(s, at)));
+      if (onLine < 34 / k) {
+        this.marks.splice(after + 1, 0, { x: clamp(at.x, 545, 2115), y: clamp(at.y, 60, 1440) });
+        this.held = after + 1;
+        this.moved = true;
+        this.judge();
+      }
+    }
     if (this.held >= 0) sound.tone(500, 0.05, "triangle", 0.04);
   }
   drag(e: PointerEvent): void {
-    if (this.held < 0) return;
+    if (this.held < 0 || !this.down) return;
+    if (!this.down.moved && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 6) return;
+    this.down.moved = true;
     const { k, x, y } = this.frame();
     const box = this.view.canvas.getBoundingClientRect();
     this.marks[this.held] = { x: clamp((e.clientX - box.left - x) / k, 545, 2115), y: clamp((e.clientY - box.top - y) / k, 60, 1440) };
@@ -196,6 +264,12 @@ export class Chart {
     this.judge();
   }
   drop(): void {
+    // A tap on a dot, without moving it, takes the bend out again
+    if (this.held >= 0 && this.down?.old && !this.down.moved) {
+      this.marks.splice(this.held, 1);
+      sound.tone(320, 0.08, "triangle", 0.05);
+      this.judge();
+    }
     this.held = -1;
   }
 
@@ -372,7 +446,7 @@ export class Chart {
     for (let i = 0; i < this.route.length; i += 3) g.lineTo(X(this.route[i]!.x), Y(this.route[i]!.y));
     g.stroke();
     // Moving buyers are met away from where they start, so their dot sits at the meeting.
-    const spots = this.marks.map((m): Mark => (m.stop === undefined ? m : { ...m, ...(this.route.find((s) => s.stop === m.stop) ?? m), stop: m.stop }));
+    const spots = this.spots();
     g.lineWidth = 1;
     g.globalAlpha = 0.45;
     g.beginPath();
@@ -473,6 +547,15 @@ export class Chart {
       g.textAlign = "center";
       g.fillText(label, x, y - 17);
     };
+    // Faint rings where the line can be pulled
+    g.lineWidth = 2;
+    g.strokeStyle = RED;
+    g.fillStyle = "#ffffffb0";
+    for (const p of this.marks.length < MOST ? this.spare() : []) {
+      circle(X(p.x), Y(p.y), 6 + (this.moved ? 0 : Math.sin(this.time * 4) * 1.5));
+      g.fill();
+      g.stroke();
+    }
     f.satellites.forEach((s, i) => pin(s.at, String(i + 1), s.how === "open"));
     for (const s of [...f.seen, ...f.ground, ...f.drones]) pin(s.at, "!", true);
     spots.forEach((m, i) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARGO, CREW, SLOTS, YARD, buy, changes, dueOf, finishNight, newCampaign, nextSea, offers, payFor, sail, seaDone, settle, sides, strip, type Campaign, type CargoId, type Ending } from "../../src/running/core/campaign.ts";
+import { CARGO, CREW, SLOTS, YARD, buy, changes, dueOf, finishNight, newCampaign, nextSea, offers, payFor, photoLimit, sail, seaDone, settle, sides, strip, type Campaign, type CargoId, type Ending } from "../../src/running/core/campaign.ts";
 import { dailyRun, endlessNext, endlessStart, shareText } from "../../src/running/core/modes.ts";
 import { ORDER, SEAS } from "../../src/running/core/seas.ts";
 import { seeded } from "../../src/running/core/sea.ts";
@@ -11,9 +11,10 @@ const rich = (over: Partial<Campaign> = {}): Campaign => ({ ...newCampaign(), mo
 describe("money", () => {
   it("pays a bonus for a clean night, takes a cut per photo, and nothing when seized", () => {
     expect(finishNight(newCampaign(), night()).paid).toBe(48_300);
-    expect(finishNight(newCampaign(), night({ photos: 2 })).paid).toBe(29_400);
-    expect(finishNight(newCampaign(), night({ photos: 9 })).paid).toBe(16_800);
-    expect(finishNight(newCampaign("calm"), night({ photos: 2 })).paid).toBe(34_440);
+    expect(finishNight(newCampaign(), night({ photos: 1 })).paid).toBe(21_000);
+    expect(finishNight(newCampaign("calm"), night({ photos: 2 })).paid).toBe(14_000);
+    expect(photoLimit(newCampaign())).toBe(2);
+    expect(photoLimit(newCampaign("calm"))).toBe(3);
     expect(finishNight(newCampaign(), night({ seized: true })).paid).toBe(0);
     expect(finishNight(newCampaign(), night({ cargo: "empty", pay: 15_000, photos: 4 })).cut).toBe(0);
   });
@@ -44,7 +45,7 @@ describe("money", () => {
     expect(c.overdue).toBe(120_000);
     expect(c.money).toBe(0);
     nextSea(c);
-    expect(dueOf(c)).toBe(370_000);
+    expect(dueOf(c)).toBe(350_000);
     expect(settle(c).lost).toBe(true);
     const paid = rich();
     expect(settle(paid)).toMatchObject({ paid: true });

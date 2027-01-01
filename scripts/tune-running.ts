@@ -6,7 +6,7 @@ import { LAYOUTS } from "../src/running/core/layouts.ts";
 import { NIGHTS, type Night } from "../src/running/core/nights.ts";
 import { solve } from "../src/running/core/orders.ts";
 import { seeded, type SeaId } from "../src/running/core/sea.ts";
-import { firstLine, forecast, isClean, routeOf, startVoyage } from "../src/running/core/voyage.ts";
+import { laneLine, forecast, isClean, routeOf, startVoyage } from "../src/running/core/voyage.ts";
 
 if (process.argv[2] === "apply") {
   const found = new Map<string, string>();
@@ -30,7 +30,7 @@ function grade(night: Night, seed: number, tries: number): { steps: number } | n
   let risky = 0;
   for (const [i, exitX] of exits.entries()) {
     const v = startVoyage({ night, learned: { ghost: false, cloud: false, exitX }, fit: { speed: 1, loud: 1 }, extraPatrols: 0, fleets: 0 });
-    const marks = firstLine(v);
+    const marks = laneLine(v);
     if (!isClean(forecast(v, routeOf(v, marks)))) risky += 1;
     const found = solve(v, marks, seeded(seed + i), tries) ?? solve(v, marks, seeded(seed + i + 50), tries);
     if (!found) return null;

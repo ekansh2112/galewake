@@ -191,7 +191,13 @@ export function bandX(v: Voyage, t = now(v)): number | null {
 /** A point of the drawn line. Stops and ends can't be dragged. */
 export interface Mark extends Pt { stop?: number; fixed?: boolean }
 
+/** What the chart opens with: straight to each buyer and straight home. It never works; the player bends it. */
 export function firstLine(v: Voyage): Mark[] {
+  const { from, to } = v.sea;
+  return [{ x: from.x + 30, y: from.y, fixed: true }, ...v.night.stops.map((s, i): Mark => ({ x: s.x, y: s.y, stop: i, fixed: true })), { x: to.x, y: to.y, fixed: true }];
+}
+/** A sensible shape to start a search from: along the lane, out to the buyers, and back. For tests and tuning. */
+export function laneLine(v: Voyage): Mark[] {
   const lane = (x: number): Mark => ({ x, y: v.sea.lane(x) });
   const mid = (a: Pt, b: Pt): Mark => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const stops = v.night.stops.map((s, i): Mark => ({ x: s.x, y: s.y, stop: i, fixed: true }));

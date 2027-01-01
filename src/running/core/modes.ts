@@ -16,7 +16,7 @@ export function dailyRun(date: Date): { day: string; c: Campaign; cargo: CargoId
 
 export interface DailyResult { seized: boolean; photos: number; heat: number; seconds: number; /** Share of the pay you kept after bribes, 0 to 1. */ paid: number }
 export function shareText(day: string, sea: string, r: DailyResult): { score: number; text: string } {
-  const score = r.seized ? 0 : Math.max(5, Math.round(100 * r.paid - r.photos * 15 - r.heat * 0.3));
+  const score = r.seized ? 0 : Math.max(5, Math.round(100 * r.paid - r.photos * 50 - r.heat * 0.3));
   const photos = r.photos ? `${r.photos} ${r.photos === 1 ? "photo" : "photos"} of me` : "nobody saw me";
   return { score, text: `Running Dark, ${day}\n${sea}: ${r.seized ? "seized" : `${score} out of 100, ${photos}`}` };
 }
