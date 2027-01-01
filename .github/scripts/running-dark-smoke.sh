@@ -31,7 +31,9 @@ PY
 }
 shot 1-title
 tap "Take the job"; shot 2-how-rough
-tap "Fair"; shot 3-cargo
+tap "Fair"; shot 3-guide
+# A fresh emulator has never played, so the first-run card always shows
+tap "Start the job"; shot 3-cargo
 tap "Crude oil"; shot 4-chart
 tap "Hint"; sleep 5; shot 5-hint
 tap "Sail"; sleep 6; shot 6-at-sea
