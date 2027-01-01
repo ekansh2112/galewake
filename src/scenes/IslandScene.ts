@@ -99,6 +99,9 @@ const T_FLAT = 22;
 /** Inland water or lava: water tiles, or the lava frames on Cinder Shoals. */
 const T_LAKE = 23;
 const SHORE_COL = 3;
+/** Open sea shown past the island's north, east and south edges, where the land ends in cliffs. */
+const COAST = 150;
+const CLIFF_H = 60;
 /** Which islander outfit each island's favour NPC wears. */
 const FAVOUR_LOOK: Partial<Record<IslandId, string>> = {
   "lantern-quay": "fisher",
@@ -229,7 +232,7 @@ export class IslandScene extends Phaser.Scene {
     this.buildMap();
     const layout = this.layout;
     this.player = this.add.image(layout.spawn.x, layout.spawn.y, WORLD, "captain_down_0").setScale(PERSON_SCALE).setDepth(depthAt(layout.spawn.y + FOOT));
-    this.cameras.main.setBounds(0, 0, layout.mapWidth, layout.mapHeight);
+    this.cameras.main.setBounds(0, -COAST, layout.mapWidth + COAST, layout.mapHeight + COAST * 2);
     this.cameras.main.startFollow(this.player, true, 0.14, 0.14);
     this.cameras.main.setDeadzone(72, 48);
     this.ambience = new IslandAmbience(this, layout, getIsland(this.islandId).biome, this.tall);
@@ -312,6 +315,7 @@ export class IslandScene extends Phaser.Scene {
     const island = getIsland(this.islandId);
     const layout = this.layout;
     this.paintGround(island.biome, layout);
+    this.paintCoast(island.biome, layout);
     this.drawPier(layout);
     this.ship = this.add.image(layout.ship.x, layout.ship.y, WORLD, "sloop").setScale(3).setDepth(13);
 
@@ -597,6 +601,46 @@ export class IslandScene extends Phaser.Scene {
         tex.refresh();
       },
     });
+  }
+
+  /**
+   * The island stands above the sea: past its north, east and south edges the camera shows
+   * open water, and along the south edge (the side the 3/4 view looks at) a cliff face drops
+   * to the surf. Drawn once, under the ground layer; nobody can walk out there.
+   */
+  private paintCoast(biome: string, layout: IslandLayout): void {
+    const W = Math.ceil(layout.mapWidth / 48) * 48;
+    const H = Math.ceil(layout.mapHeight / 48) * 48;
+    const sea = this.add
+      .tileSprite(0, -COAST, W + COAST, H + COAST * 2, WORLD, `${biome}/water0`)
+      .setOrigin(0)
+      .setTileScale(3)
+      .setDepth(0);
+    this.tweens.add({ targets: sea, tilePositionX: 32, tilePositionY: 16, duration: 9000, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    const g = this.add.graphics().setDepth(0.5);
+    const landX = (SHORE_COL + 1) * 48;
+    // Shadow the cliffs throw on the water, then the surf at their feet.
+    g.fillStyle(0x061420, 0.32);
+    g.fillRect(landX, H + CLIFF_H, W - landX + 14, 26);
+    g.fillRect(W, 0, 24, H + CLIFF_H);
+    g.fillStyle(0xe9fbff, 0.7);
+    for (let x = landX; x < W + 14; x += 26) g.fillRect(x, H + CLIFF_H - 2 + ((x / 26) % 2) * 3, 16, 4);
+    for (let y = -8; y < H + CLIFF_H; y += 26) g.fillRect(W + 14 + ((y / 26) % 2) * 3, y, 4, 14);
+    for (let x = landX; x < W; x += 26) g.fillRect(x, -8 - ((x / 26) % 2) * 3, 16, 4);
+    // The cliff face: the island's earth in bands, darker further down.
+    const bands = 3;
+    for (let k = 0; k < bands; k += 1) {
+      const v = 0.78 - k * 0.17;
+      this.add
+        .tileSprite(landX, H + (k * CLIFF_H) / bands, W - landX + 14, CLIFF_H / bands, WORLD, `${biome}/sand`)
+        .setOrigin(0)
+        .setTileScale(3, 1.6)
+        .setTint(Phaser.Display.Color.GetColor(200 * v, 178 * v, 150 * v))
+        .setDepth(0.6);
+    }
+    // The east face, seen edge-on, in shadow; a lit lip along the top of the south cliff.
+    this.add.rectangle(W, 0, 14, H + CLIFF_H, 0x1a1420, 0.6).setOrigin(0).setDepth(0.6);
+    this.add.rectangle(landX, H, W - landX + 14, 4, 0xffffff, 0.18).setOrigin(0).setDepth(0.6);
   }
 
   /** World-atlas frame for a ground tileset slot. */

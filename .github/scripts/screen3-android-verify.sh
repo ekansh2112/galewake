@@ -475,6 +475,13 @@ read -r BEFORE_SLASH BEFORE_DMG <<<"$(combat_flash_pixels /tmp/screen3-before-hi
 echo "before hit slash=${BEFORE_SLASH} damage=${BEFORE_DMG}"
 
 HIT=0
+# The check is whether a swing shows, not whether the captain survives: on a slow emulator
+# the provoked marine lands enough blows during the attempts to defeat the captain, which
+# then fails the Heat step below. Keep the captain standing through the swings.
+if [ "$cdp_ready" -eq 1 ]; then
+  cdp_eval 'window.__galewake?.healFull()' >/dev/null || true
+  cdp_eval 'window.__galewake?.grantInvulnerability(30000)' >/dev/null || true
+fi
 for attempt in 1 2 3 4 5 6; do
   # Re-read the baseline before every swing: a banner or popup on screen at the first shot
   # once left it far above what a slash adds, so no later shot could beat it.

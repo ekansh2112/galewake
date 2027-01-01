@@ -12,6 +12,7 @@ import { OverlayLayer } from "../ui/overlays";
 import { PX_FONT, drawBossHpBar } from "../v7/pixelUi";
 import { runtime } from "../game/runtime";
 import { soundEngine } from "../audio/soundEngine";
+import { BossArena } from "./bossArena";
 
 type TelegraphKind = "cone" | "radial" | "ring" | "lane" | "crosshair" | "dash";
 
@@ -86,6 +87,9 @@ export class BossScene extends Phaser.Scene {
   private queuedEcho = false;
   private telegraphActive = false;
   private fissures: Array<{ x: number; y: number; until: number }> = [];
+  private arena!: BossArena;
+  /** The boss bar is redrawn only when what it shows changes. */
+  private hpKey = "";
 
   constructor() {
     super("boss");
@@ -102,27 +106,8 @@ export class BossScene extends Phaser.Scene {
 
     const palette = ARENA[this.islandId];
     this.cameras.main.setBackgroundColor(palette.bg);
-    const g = this.add.graphics().setDepth(0);
-    g.fillStyle(palette.bg, 1);
-    g.fillRect(0, 0, 1280, 720);
-    g.fillStyle(palette.floor, 1);
-    g.fillRect(140, 108, 1000, 520);
-    g.lineStyle(6, palette.border, 1);
-    g.strokeRect(140, 108, 1000, 520);
-    if (this.islandId === "lantern-quay") {
-      for (let y = 124; y < 612; y += 32) {
-        for (let x = 156; x < 1124; x += 32) {
-          this.add.image(x, y, "px_cobble_tile").setScale(1).setDepth(2).setAlpha(0.96);
-        }
-      }
-    } else {
-      for (let y = 128; y < 612; y += 64) {
-        for (let x = 160; x < 1120; x += 64) {
-          g.lineStyle(2, palette.grid, 0.4);
-          g.strokeRect(x, y, 64, 64);
-        }
-      }
-    }
+    // A raised 2.5D arena that changes as the fight goes on (see bossArena.ts).
+    this.arena = new BossArena(this, this.islandId, palette.border);
     if (this.islandId === "iron-spire") {
       this.add.image(220, 150, "px_armada_banner").setScale(2.4).setDepth(8);
       this.add.image(1060, 150, "px_armada_banner").setScale(2.4).setDepth(8);
@@ -190,6 +175,7 @@ export class BossScene extends Phaser.Scene {
     this.resolveTelegraphs();
     this.updateMinions(dt);
     this.updateFissures();
+    this.arena.update(this.time.now, this.player, this.boss, session.snapshot.bosses[this.bossId].phaseIndex);
     this.drawTelegraphs();
     this.checkDefeat();
     const runtimeBoss = session.snapshot.bosses[this.bossId];
@@ -206,8 +192,9 @@ export class BossScene extends Phaser.Scene {
     const vel = stepFootVelocity(this.footVx, this.footVy, axisX * top, axisY * top, dt);
     this.footVx = vel.vx;
     this.footVy = vel.vy;
-    const nx = Phaser.Math.Clamp(this.player.x + vel.vx * (dt / 1000), 170, 1110);
-    const ny = Phaser.Math.Clamp(this.player.y + vel.vy * (dt / 1000), 140, 600);
+    const b = this.arena.bounds();
+    const nx = Phaser.Math.Clamp(this.player.x + vel.vx * (dt / 1000), b.minX, b.maxX);
+    const ny = Phaser.Math.Clamp(this.player.y + vel.vy * (dt / 1000), b.minY, b.maxY);
     this.player.setPosition(nx, ny);
     const moving = axisX !== 0 || axisY !== 0;
     if (moving) {
@@ -232,13 +219,15 @@ export class BossScene extends Phaser.Scene {
     const nx = dist < 0.001 ? 1 : dx / dist;
     const ny = dist < 0.001 ? 0 : dy / dist;
     const push = minDist - dist;
+    const b = this.arena.bounds();
     this.player.setPosition(
-      Phaser.Math.Clamp(this.player.x + nx * push * 0.7, 170, 1110),
-      Phaser.Math.Clamp(this.player.y + ny * push * 0.7, 140, 600),
+      Phaser.Math.Clamp(this.player.x + nx * push * 0.7, b.minX, b.maxX),
+      Phaser.Math.Clamp(this.player.y + ny * push * 0.7, b.minY, b.maxY),
     );
+    const bb = this.arena.bossBounds();
     this.boss.setPosition(
-      Phaser.Math.Clamp(this.boss.x - nx * push * 0.3, 220, 1060),
-      Phaser.Math.Clamp(this.boss.y - ny * push * 0.3, 180, 560),
+      Phaser.Math.Clamp(this.boss.x - nx * push * 0.3, bb.minX, bb.maxX),
+      Phaser.Math.Clamp(this.boss.y - ny * push * 0.3, bb.minY, bb.maxY),
     );
   }
 
@@ -249,9 +238,10 @@ export class BossScene extends Phaser.Scene {
     runtime.requireSession().grantInvulnerability(300);
     const dirX = this.facing === "left" ? -1 : this.facing === "right" ? 1 : 0;
     const dirY = this.facing === "up" ? -1 : this.facing === "down" ? 1 : 0;
+    const b = this.arena.bounds();
     this.player.setPosition(
-      Phaser.Math.Clamp(this.player.x + dirX * 58, 170, 1110),
-      Phaser.Math.Clamp(this.player.y + dirY * 58, 140, 600),
+      Phaser.Math.Clamp(this.player.x + dirX * 58, b.minX, b.maxX),
+      Phaser.Math.Clamp(this.player.y + dirY * 58, b.minY, b.maxY),
     );
     soundEngine.sfx("dash");
   }
@@ -317,8 +307,9 @@ export class BossScene extends Phaser.Scene {
     const ang = Math.atan2(this.player.y - this.boss.y, this.player.x - this.boss.x);
     this.boss.x += Math.cos(ang) * speed * (dt / 1000);
     this.boss.y += Math.sin(ang) * speed * (dt / 1000);
-    this.boss.x = Phaser.Math.Clamp(this.boss.x, 220, 1060);
-    this.boss.y = Phaser.Math.Clamp(this.boss.y, 180, 560);
+    const bb = this.arena.bossBounds();
+    this.boss.x = Phaser.Math.Clamp(this.boss.x, bb.minX, bb.maxX);
+    this.boss.y = Phaser.Math.Clamp(this.boss.y, bb.minY, bb.maxY);
 
     if (this.bossAttackCd <= 0 && this.telegraphs.length === 0) {
       this.beginAttack(phase);
@@ -556,23 +547,28 @@ export class BossScene extends Phaser.Scene {
   }
 
   private renderHud(): void {
-    for (const node of this.hpNodes) node.destroy();
-    this.hpNodes = [];
     const session = runtime.requireSession();
     const snap = session.snapshot;
     const boss = getBoss(this.bossId);
     const runtimeBoss = snap.bosses[this.bossId];
     const phaseLabel =
       runtimeBoss.phaseIndex >= 2 ? "FINAL PHASE" : runtimeBoss.phaseIndex === 1 ? "PHASE 2" : "PHASE 1";
-    const before = this.children.length;
-    drawBossHpBar(
-      this,
-      boss.name.toUpperCase(),
-      getIsland(this.islandId).name.toUpperCase(),
-      runtimeBoss.hp / runtimeBoss.maxHp,
-      phaseLabel,
-    );
-    this.hpNodes.push(...this.children.list.slice(before));
+    const hpKey = `${runtimeBoss.hp}|${phaseLabel}`;
+    if (hpKey !== this.hpKey) {
+      // Drawing the bar makes new text; only do it when the health or phase changes.
+      this.hpKey = hpKey;
+      for (const node of this.hpNodes) node.destroy();
+      this.hpNodes = [];
+      const before = this.children.length;
+      drawBossHpBar(
+        this,
+        boss.name.toUpperCase(),
+        getIsland(this.islandId).name.toUpperCase(),
+        runtimeBoss.hp / runtimeBoss.maxHp,
+        phaseLabel,
+      );
+      this.hpNodes.push(...this.children.list.slice(before));
+    }
     const artId = snap.echo.sockets[0];
     const def = artId ? ECHO_ARTS[artId] : null;
     this.hud.render({
