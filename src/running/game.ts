@@ -170,9 +170,10 @@ export class Game {
         : v.signal && !v.ghost && me.stop === undefined && !inLane(v.sea, me)
           ? "SIGNAL ON IN CLOSED WATER. Turn it off now."
           : "";
+    const shown = text || (now(v) > DAWN.light ? "IT’S GETTING LIGHT. Be in before dawn." : "");
     const el = $("warn");
-    el.hidden = !text || this.trip.caught > 0;
-    if (text && el.textContent !== text) el.textContent = text;
+    el.hidden = !shown || this.trip.caught > 0;
+    if (shown && el.textContent !== shown) el.textContent = shown;
     $("sig").classList.toggle("alarm", !!text);
   }
   private showSound(): void {
@@ -556,7 +557,6 @@ export class Game {
       this.say(`${v.sea.to.name}’s pilot came aboard and switched your signal on himself.`, 4);
     }
     // A night has an end, so no chase can go on for ever
-    if (now(v) > DAWN.light) this.tell("light", "It’s getting light. Be in by dawn, or everyone will see you.", 7);
     if (now(v) > DAWN.over) {
       trip.dawn = true;
       return void this.caught("The sun’s up. There you are, in front of everybody.");

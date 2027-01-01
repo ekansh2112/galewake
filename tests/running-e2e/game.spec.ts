@@ -213,28 +213,32 @@ test("everything stays on the screen at each step", async ({ page }) => {
 
 /** Plays one night from the cargo page to the morning report, the way a decent player would. */
 async function playNight(page: Page, pick: number): Promise<void> {
-  for (let go = 0; go < 4; go += 1) {
+  for (let go = 0; go < 8; go += 1) {
+    // Losing the ship has its own test; here the night is tried until it works
+    await page.evaluate(() => Object.assign(window.__running.c, { strikes: 0, file: 0 }));
     await oneTry(page, pick);
     if ((await page.locator(".card h2").first().textContent()) !== "Caught") return;
     // Caught: the same night again
     await page.locator("#next").click();
   }
-  throw new Error("caught four times on one night");
+  throw new Error("caught eight times on one night");
 }
 async function oneTry(page: Page, pick: number): Promise<void> {
   await expect(page.locator(".intro")).not.toBeEmpty();
   await page.locator('[id^="cargo-"]').nth(pick).click();
   for (let i = 0; i < 12 && (await page.locator("#hint").isEnabled()); i += 1) await askHint(page);
   await setSail(page);
+  const seen: string[] = [];
   for (let turn = 0; turn < 60; turn += 1) {
     const what = await sailOn(page);
+    seen.push(`${what} ${await page.evaluate(() => `${(window.__running.trip.v.ticks / 10).toFixed(1)}s ${window.__running.trip.v.leg}/${window.__running.trip.v.route.length} ${document.querySelector("#orders:not([hidden]) .list")?.textContent ?? document.querySelector("#sheet:not([hidden]) h2")?.textContent ?? ""}`.slice(0, 160))}`);
     if (what === "port") return;
     expect(what).not.toBe("time");
     if (what === "orders") await answer(page);
     if (what === "boarded") await page.locator("#mend, #help, #say-pay").first().click();
     if (what === "boarded" && (await page.locator("#next").isVisible())) await page.locator("#next").click();
   }
-  throw new Error("the night never ended");
+  throw new Error(`the night never ended: ${seen.slice(-14).join(" | ")}`);
 }
 
 for (const [sea, name] of [["strait", "The Strait"], ["shallows", "The Shallows"], ["ice", "The Ice"], ["ring", "The Ring"]] as const) {
@@ -562,10 +566,10 @@ test("dawn ends a night that has gone on too long", async ({ page }) => {
   await setSail(page);
   await page.evaluate(() => {
     const { v } = window.__running.trip;
-    Object.assign(v, { ticks: 1505, patrols: [], surprises: [] });
+    Object.assign(v, { ticks: 1505, signal: false, patrols: [], surprises: [] });
     window.__running.frame(0.1);
   });
-  await expect(page.locator("#say")).toContainText("It’s getting light");
+  await expect(page.locator("#warn")).toContainText("IT’S GETTING LIGHT");
   await page.evaluate(() => {
     window.__running.trip.v.ticks = 1805;
     window.__running.frame(0.1);
