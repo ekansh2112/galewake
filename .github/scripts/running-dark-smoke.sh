@@ -39,6 +39,9 @@ adb install -r running-dark-test.apk
 adb logcat -c
 adb shell am start -W -n "$app/.MainActivity" | tee smoke/start.txt
 sleep 12
+# Who is holding on to Google's font provider, if anyone
+for who in "" "$app"; do adb shell dumpsys activity providers $who | grep -aiE -A14 "fonts.provider" | sed "s/^/TIE /" | head -30; done || true
+adb logcat -d | grep -aiE "font|emoji" | head -20 | cut -c1-220 | sed "s/^/TIE /" || true
 shot() { adb exec-out screencap -p > "smoke/$1.png"; }
 # Taps the button whose text starts with $1, found the way a screen reader would
 tap() {
