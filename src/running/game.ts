@@ -1,6 +1,6 @@
 // The run of the game: port, chart, sea, morning. Rules are in core/, pictures in view/.
 import {
-  CARGO, CREW, SLOTS, YARD, bribeShare, buy, canBuy, dueOf, finishNight, newCampaign, nextSea, nightNumber, nightOf, offers, payFor, sail as prepare, seaDone, settle, stock, strip,
+  CARGO, CREW, SLOTS, YARD, bribeShare, buy, canBuy, changes, dueOf, finishNight, newCampaign, nextSea, nightNumber, nightOf, offers, payFor, sail as prepare, seaDone, settle, sides, stock, strip,
   type Campaign, type CargoId, type CrewId, type Ease, type FittingId, type Standing,
 } from "./core/campaign.ts";
 import { dailyRun, endlessNext, endlessStart, shareText } from "./core/modes.ts";
@@ -188,7 +188,7 @@ export class Game {
       `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
       <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out. When you’re spotted, give the order.</p>
       ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job</button>`}
-      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b></button><button class="alt" id="endless"><b>Endless nights</b></button><button class="alt" id="jump"><b>Jump ahead</b></button></div>`,
+      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b></button><button class="alt" id="endless"><b>Endless nights</b></button></div>`,
       {
         play: () => this.ease(),
         cont: () => {
@@ -201,7 +201,6 @@ export class Game {
         },
         daily: () => this.daily(),
         endless: () => this.endless(),
-        jump: () => this.jump(),
       },
     );
   }
@@ -233,14 +232,7 @@ export class Game {
       { calm: pick("calm"), fair: pick("fair"), hard: pick("hard") },
     );
   }
-  /** Start from any sea with a ship to match. Here so new parts can be tried without playing up to them. */
-  private jump(): void {
-    this.portLook();
-    this.sheet(
-      `<h2>Where to?</h2><p>You’ll start with money and a crew, as if you’d played up to there.</p>${ORDER.map((id) => `<button class="alt" id="sea-${id}"><b>${SEAS[id].name}</b>${SEAS[id].from.name} to ${SEAS[id].to.name}</button>`).join("")}<button class="alt" id="back"><b>Back</b></button>`,
-      { back: () => this.title(), ...Object.fromEntries(ORDER.map((id) => [`sea-${id}`, () => this.startAt(id, 0)])) },
-    );
-  }
+  /** Starts at any night with a ship to match. Only the UI tests use this; no button leads here. */
   startAt(sea: SeaId, night: number): void {
     sound.start();
     this.run = "story";
@@ -273,7 +265,7 @@ export class Game {
     const ids = offers(c);
     const where = this.run === "endless" ? `Endless night ${this.nights + 1}, ${SEAS[c.sea].name}` : `${SEAS[c.sea].name}, night ${c.night + 1} of 8`;
     this.sheet(
-      `<p>${where}: ${night.title}. ${night.sky}.</p><p class="intro">${BROKER[c.sea][c.night]}</p><h2>What will you carry?</h2>${this.owed()}
+      `<p>${where}: ${night.title}. ${night.sky}.</p><p class="intro">${BROKER[c.sea][c.night]}</p>${c.tonight ? `<div class="news">Tonight: ${c.tonight.text}</div>` : ""}<h2>What will you carry?</h2>${this.owed()}
       ${ids.map((id) => `<button class="alt" id="cargo-${id}"><b>${CARGO[id].name}, ${money(payFor(c, id))}</b>${last?.cargo === id && !last.seized ? "The market’s still full from last night, so it pays less. " : ""}${CARGO[id].note}</button>`).join("")}`,
       Object.fromEntries(ids.map((id) => [`cargo-${id}`, () => {
         sound.start();
@@ -291,12 +283,13 @@ export class Game {
     this.sheet(
       `<p>${SEAS[c.sea].from.name}, in port</p><h2>${scene.who}</h2><p>${scene.text}</p>${scene.choices.map((x, i) => `<button class="alt" id="choice-${i}"><b>${x.say}</b>${x.note ?? ""}</button>`).join("")}`,
       Object.fromEntries(scene.choices.map((x, i) => [`choice-${i}`, () => {
-        x.does?.(c);
+        const before = structuredClone(c);
+        x.does(c);
+        const news = changes(before, c);
         c.scenes.push(scene.id);
         this.save();
         sound.chord([330, 392], 0.04);
-        if (!x.reply) return this.yard();
-        this.sheet(`<p>${x.reply}</p><button class="go" id="next">To the shipyard</button>`, { next: () => this.yard() });
+        this.sheet(`<p>${x.reply}</p>${news.length ? `<div class="news">${news.join("<br>")}</div>` : ""}<button class="go" id="next">To the shipyard</button>`, { next: () => this.yard() });
       }])),
     );
   }
@@ -316,7 +309,7 @@ export class Game {
       ${c.fittings.length ? `<div class="chipsrow">${c.fittings.map((id) => `<button id="strip-${id}">${YARD[id].name}<small>sell, ${money(YARD[id].cost / 2)}</small></button>`).join("")}</div>` : ""}
       ${full ? "<p>The ship is full. Sell something to make room.</p>" : ""}
       ${ids.map((id) => `<button class="alt" id="yard-${id}" ${canBuy(c, id) && (id !== "name" || knows.length) ? "" : "disabled"}><b>${YARD[id].name}, ${money(YARD[id].cost)}</b>${YARD[id].up} <i>${YARD[id].down}</i></button>`).join("")}
-      ${crew.length ? `<p>Aboard: ${crew.join("; ")}.</p>` : ""}<p>${knows.length ? `What Renn knows: ${knows.join("; ")}.` : "Captain Renn knows nothing about you."}</p><button class="go" id="next">Find a cargo</button>${c.diary.length ? `<button class="alt" id="diary"><b>Read the ship’s log</b></button>` : ""}`,
+      ${this.run === "story" ? `<p>${sides(c).map((x) => `<b>${x.name}</b> ${x.text}`).join("<br>")}</p>` : ""}${crew.length ? `<p>Aboard: ${crew.join("; ")}.</p>` : ""}<p>${knows.length ? `What Renn knows: ${knows.join("; ")}.` : "Captain Renn knows nothing about you."}</p><button class="go" id="next">Find a cargo</button>${c.diary.length ? `<button class="alt" id="diary"><b>Read the ship’s log</b></button>` : ""}`,
       {
         next: () => this.cargo(),
         diary: () => this.diary(),

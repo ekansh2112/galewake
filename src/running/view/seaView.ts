@@ -52,8 +52,8 @@ export class SeaView {
 
   resize(): void {
     this.density = Math.min(2, devicePixelRatio || 1);
-    this.width = innerWidth;
-    this.height = innerHeight;
+    this.width = this.canvas.clientWidth;
+    this.height = this.canvas.clientHeight;
     this.canvas.width = this.width * this.density;
     this.canvas.height = this.height * this.density;
     this.baseZoom = clamp(Math.min(this.width / 560, this.height / 640), 0.62, 1.35);

@@ -15,7 +15,7 @@ export default defineConfig({
     { name: "desktop", use: { viewport: { width: 1280, height: 720 } } },
   ],
   webServer: {
-    command: "npm run build:running && npx vite preview -c vite.running.config.ts --host 127.0.0.1 --port 4176",
+    command: "VITE_TEST=1 npm run build:running && npx vite preview -c vite.running.config.ts --host 127.0.0.1 --port 4176",
     url: "http://127.0.0.1:4176/running-dark.html",
     reuseExistingServer: false,
   },

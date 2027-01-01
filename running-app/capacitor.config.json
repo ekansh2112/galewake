@@ -1,0 +1,8 @@
+{
+  "appId": "tech.projectbase.runningdark",
+  "appName": "Running Dark",
+  "webDir": "www",
+  "backgroundColor": "#05221f",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false, "backgroundColor": "#05221f" }
+}

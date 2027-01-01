@@ -1,6 +1,6 @@
 # Running Dark: game plan
 
-Status (1 January 2027): **the whole game is playable from start to ending**: four seas, 32 nights, crew, port scenes, five endings, a daily run and endless nights (`npm run dev:running`, http://localhost:5174/running-dark.html). The owner approved step 1, asked for the rest to be built and tested without replaying it each time, and has not yet judged steps 2 to 6. "Jump ahead" on the title starts at any sea; it is a preview aid and goes before release.
+Status (1 January 2027): **the whole game is playable from start to ending**: four seas, 32 nights, crew, port scenes, five endings, a daily run and endless nights (`npm run dev:running`, http://localhost:5174/running-dark.html). The owner approved step 1, asked for the rest to be built and tested without replaying it each time, and has not yet judged steps 2 to 6. There is no way to skip ahead: the owner had it removed because it kills the fun.
 
 Left to do: a real phone (never tested on one), the release work in step 7, and whatever the owner changes after playing.
 
@@ -83,7 +83,7 @@ About three to four hours for a first playthrough, and more than one playthrough
 - **The doctor in Port Sel** needs medicine and can't pay.
 - **The crew**, four people with a skill and a conscience: radio operator, engineer, forger, lookout. Carry what they can't live with, and they leave.
 
-Three sides remember you: Port Sel, the broker, and the blockade.
+Three sides remember you: Port Sel, the broker, and the Navy. Each one that trusts you helps every night (`sides` in `campaign.ts`): more fishing boats, better pay, every patrol on the chart. Every choice in a port scene changes something, often for that one night, and the game says what right after you choose.
 
 **Five endings:** pay off the ship and go home; get rich; hand Renn the evidence that ends the blockade; the last medicine convoy; or lose the ship.
 
@@ -112,7 +112,7 @@ Engine trouble, a distress call, a change of wind, a patrol that isn't on the ch
 
 ### How much there is to write and draw
 
-Written so far: 82 news lines, 32 broker lines, about 35 entries in Renn's log, 21 port scenes and 5 endings, all in `story.ts`. Each sea has its own water and its own musical mode; the music writes itself and tightens when you go dark or are chased.
+Written so far: 82 news lines, 32 broker lines, about 35 entries in Renn's log, 25 port scenes and 5 endings, all in `story.ts`. Each sea has its own water and its own musical mode; the music writes itself and tightens when you go dark or are chased.
 
 ### Not in the game
 
@@ -123,6 +123,7 @@ Real countries, leaders or wars. Sword fights, shooting, online play, full 3D, a
 - `src/running/core`: all rules, no graphics. `tick()` in `voyage.ts` is the only thing that moves time, for the live night and for every forecast, so the chart can't be wrong about patrols it knows.
 - `src/running/game.ts`: the run of the game (port, chart, sea, orders, boarding, morning).
 - `src/running/view`: drawing (plain canvas, no game engine), the chart table and sound. `src/running/core/story.ts` holds everything you read.
+- `running-app`: the phone shell (Capacitor, `tech.projectbase.runningdark`, separate from Galewake's). `npm run app:running` builds the game and copies it in. The workflow "Running Dark test APK" builds the APK and plays into the first night on an Android 14 emulator. `scripts/running-icons.mjs` draws the icons and store pictures.
 - `src/running/core/layouts.ts` holds the satellite timing, clouds and buyers of each night. `scripts/tune-running.sh` searches for fair ones. Run it again after any change to patrols, satellites, ice, tides or drones, because old layouts can stop having a clean route (the tests say which).
 - Checks: `npx vitest run tests/running` and `npm run test:e2e:running` (plays all 32 nights on three screen sizes and taps at random in every sea).
 

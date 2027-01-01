@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARGO, CREW, SLOTS, YARD, buy, dueOf, finishNight, newCampaign, nextSea, offers, payFor, sail, seaDone, settle, strip, type Campaign, type CargoId, type Ending } from "../../src/running/core/campaign.ts";
+import { CARGO, CREW, SLOTS, YARD, buy, changes, dueOf, finishNight, newCampaign, nextSea, offers, payFor, sail, seaDone, settle, sides, strip, type Campaign, type CargoId, type Ending } from "../../src/running/core/campaign.ts";
 import { dailyRun, endlessNext, endlessStart, shareText } from "../../src/running/core/modes.ts";
 import { ORDER, SEAS } from "../../src/running/core/seas.ts";
 import { seeded } from "../../src/running/core/sea.ts";
@@ -145,7 +145,7 @@ describe("the whole story", () => {
       while (!seaDone(c)) {
         const scene = sceneFor(c, nights + 1);
         if (scene) {
-          scene.choices[0]!.does?.(c);
+          scene.choices[0]!.does(c);
           c.scenes.push(scene.id);
         }
         const { sea, night: n } = c;
@@ -173,6 +173,52 @@ describe("the whole story", () => {
     expect(endingsOpen(newCampaign())).toEqual(["home"]);
     expect(endingsOpen(rich({ broker: 4, navy: 4, sel: 9 })).length).toBe(Object.keys(ENDINGS).length - 1);
     expect(Object.keys(CREW).every((id) => SCENES.some((s) => s.id === id))).toBe(true);
+  });
+});
+
+describe("port scenes matter", () => {
+  const before = (): Campaign => rich({ money: 50_000, crew: { ines: 0, bako: 0, lune: 0, tam: 0 }, learned: { ghost: false, cloud: false, exitX: 900 }, heard: { radio: true, weather: false } });
+
+  for (const s of SCENES) for (const choice of s.choices) {
+    it(`${s.id}: ${choice.say} changes something, and says what`, () => {
+      const c = before();
+      if (s.id in CREW) delete c.crew[s.id as keyof typeof CREW];
+      const was = structuredClone(c);
+      choice.does(c);
+      const told = changes(was, c);
+      expect(told.length).toBeGreaterThan(0);
+      expect(told.join(" ")).not.toMatch(/undefined|NaN/);
+    });
+  }
+
+  it("help for tonight reaches the chart, and is gone tomorrow", () => {
+    const at = { sea: "shallows", night: 2 } as const;
+    const plain = sail(rich(at), "crude");
+    const c = rich({ ...at, tonight: { text: "", boats: 1, lookout: true, loud: 0.5, calm: true, pay: 1.1 } });
+    const helped = sail(c, "crude");
+    expect(helped.fleets.length).toBe(plain.fleets.length + 1);
+    expect(helped.patrols.some((p) => p.unknown)).toBe(false);
+    expect(helped.fit.loud).toBe(plain.fit.loud / 2);
+    expect(helped.surprises).toEqual([]);
+    expect(payFor(c, "crude")).toBeGreaterThan(payFor(rich(at), "crude"));
+    finishNight(c, night());
+    expect(c.tonight).toBeNull();
+  });
+
+  it("each side that trusts you helps every night", () => {
+    const at = { sea: "shallows", night: 2 } as const;
+    const plain = rich(at);
+    expect(sail(rich({ ...at, sel: 4 }), "crude").fleets.length).toBe(sail(plain, "crude").fleets.length + 1);
+    expect(payFor(rich({ ...at, broker: 4 }), "crude")).toBeGreaterThan(payFor(plain, "crude"));
+    expect(payFor(rich({ ...at, broker: -2 }), "crude")).toBeLessThan(payFor(plain, "crude"));
+    expect(sail(rich({ ...at, navy: 3 }), "crude").patrols.some((p) => p.unknown)).toBe(false);
+    expect(sides(rich({ sel: 4, broker: 4, navy: 3 })).every((x) => /every|10%/i.test(x.text))).toBe(true);
+  });
+
+  it("a kinder bank bill still counts as paid late only when it was", () => {
+    const c = rich({ money: 0, overdue: 2_000 });
+    expect(settle(c).lost).toBe(false);
+    expect(settle(c).lost).toBe(true);
   });
 });
 

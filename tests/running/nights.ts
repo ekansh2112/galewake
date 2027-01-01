@@ -93,7 +93,7 @@ export function checkNights(sea: SeaId): void {
           if (v.leg >= v.route.length - 30) break;
           expect(forecast(v, routeOf(v, redrawn(v, seeded(k)))).rocks).toBe(false);
         }
-      });
+      }, 30_000);
     });
   });
 }

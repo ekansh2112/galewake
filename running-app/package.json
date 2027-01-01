@@ -1,0 +1,10 @@
+{
+  "name": "running-dark-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The phone shell for Running Dark. The game itself is in ../src/running.",
+  "dependencies": {
+    "@capacitor/android": "*",
+    "@capacitor/core": "*"
+  }
+}

@@ -62,9 +62,11 @@ test("plan a clean route, sail it, dock, and carry on after a reload", async ({ 
   await page.locator("#next").click();
   await expect(page.locator(".card h2")).toHaveText("A woman with headphones round her neck");
   await page.locator("#choice-0").click();
+  await expect(page.locator(".news")).toContainText("Ines joins the crew. Your ghosts last four seconds longer.");
   await page.locator("#next").click();
   await expect(page.locator(".card h2")).toHaveText("The shipyard");
   await expect(page.locator(".card")).toContainText("Ines (radio), content");
+  await expect(page.locator(".card")).toContainText("Port Sel doesn’t know you.");
   await page.locator("#diary").click();
   await expect(page.locator(".news")).toHaveText("Fuel prices steady despite blockade. Inspectors call it “a mystery”.");
   await page.locator("#back").click();
@@ -196,8 +198,8 @@ async function playNight(page: Page, pick: number): Promise<void> {
 for (const [sea, name] of [["strait", "The Strait"], ["shallows", "The Shallows"], ["ice", "The Ice"], ["ring", "The Ring"]] as const) {
   test(`${name}: eight nights, from the first cargo to the bank`, async ({ page }, info) => {
     test.setTimeout(170_000);
-    await page.locator("#jump").click();
-    await page.locator(`#sea-${sea}`).click();
+    await expect(page.locator("#jump")).toHaveCount(0);
+    await page.evaluate((at) => window.__running.startAt(at, 0), sea);
     for (let night = 0; night < 8; night += 1) {
       await expect(page.locator(".card")).toContainText(`${name}, night ${night + 1} of 8`);
       await playNight(page, night % 3);

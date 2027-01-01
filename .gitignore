@@ -23,3 +23,7 @@ android/local.properties
 android/.idea/
 android/app/release/
 android/capacitor-cordova-android-plugins/build/
+
+# The phone shell of Running Dark: the game is copied in by npm run app:running
+running-app/www/
+running-app/android/app/src/main/assets/public/

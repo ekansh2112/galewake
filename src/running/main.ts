@@ -12,7 +12,7 @@ void font.catch(() => undefined).then(() => {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  // For the UI tests.
-  Object.assign(window, { __running: game });
+  // For the UI tests. Left out of the builds people get.
+  if (import.meta.env.DEV || import.meta.env["VITE_TEST"]) Object.assign(window, { __running: game });
   document.documentElement.dataset["ready"] = "1";
 });

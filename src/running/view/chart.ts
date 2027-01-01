@@ -164,7 +164,8 @@ export class Chart {
   /** Where the draggable dots are on the page. Also used by the UI tests. */
   dots(): Pt[] {
     const { k, x, y } = this.frame();
-    return this.marks.flatMap((m) => (m.fixed ? [] : [{ x: x + m.x * k, y: y + m.y * k }]));
+    const box = this.view.canvas.getBoundingClientRect();
+    return this.marks.flatMap((m) => (m.fixed ? [] : [{ x: box.left + x + m.x * k, y: box.top + y + m.y * k }]));
   }
   get clean(): boolean {
     return !this.f.open && !this.f.seen.length && !this.f.boarded && !this.f.radar && !this.f.rocks;
@@ -172,7 +173,8 @@ export class Chart {
 
   grab(e: PointerEvent): void {
     const { k, x, y } = this.frame();
-    const at = { x: (e.clientX - x) / k, y: (e.clientY - y) / k };
+    const box = this.view.canvas.getBoundingClientRect();
+    const at = { x: (e.clientX - box.left - x) / k, y: (e.clientY - box.top - y) / k };
     this.held = -1;
     this.playing = false;
     let near = 40 / k;
@@ -188,7 +190,8 @@ export class Chart {
   drag(e: PointerEvent): void {
     if (this.held < 0) return;
     const { k, x, y } = this.frame();
-    this.marks[this.held] = { x: clamp((e.clientX - x) / k, 545, 2115), y: clamp((e.clientY - y) / k, 60, 1440) };
+    const box = this.view.canvas.getBoundingClientRect();
+    this.marks[this.held] = { x: clamp((e.clientX - box.left - x) / k, 545, 2115), y: clamp((e.clientY - box.top - y) / k, 60, 1440) };
     this.moved = true;
     this.judge();
   }

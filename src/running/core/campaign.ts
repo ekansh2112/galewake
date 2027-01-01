@@ -61,6 +61,18 @@ const FEELING: Record<CrewId, Partial<Record<CargoId, number>>> = {
 const LEAVES = -4;
 
 export interface Result { sea: SeaId; cargo: CargoId; seized: boolean; paid: number; photos: number }
+/** Help or trouble from port that lasts one night. */
+export interface Favour {
+  text: string;
+  /** More fishing boats, and how far off you're noticed, and what the cargo pays. */
+  boats?: number;
+  loud?: number;
+  pay?: number;
+  /** Every patrol is on the chart. */
+  lookout?: boolean;
+  /** Nothing unexpected happens. */
+  calm?: boolean;
+}
 export interface Campaign {
   /** Saves from before the other seas have no version and start again. */
   version: 2;
@@ -69,6 +81,8 @@ export interface Campaign {
   money: number;
   /** Owed on top of this sea's payment, from last time. */
   overdue: number;
+  /** The bank is already waiting for last time's money. */
+  late: boolean;
   log: Result[];
   fittings: FittingId[];
   crew: Partial<Record<CrewId, number>>;
@@ -83,6 +97,7 @@ export interface Campaign {
   heard: { radio: boolean; weather: boolean };
   standing: Standing;
   ease: Ease;
+  tonight: Favour | null;
   /** Port scenes already played. */
   scenes: string[];
   /** The ship's log: what you read each morning, to read again. */
@@ -90,8 +105,8 @@ export interface Campaign {
 }
 
 export const newCampaign = (ease: Ease = "fair"): Campaign => ({
-  version: 2, sea: "strait", night: 0, money: 0, overdue: 0, log: [], fittings: [], crew: {}, left: [], sel: 0, broker: 0, navy: 0, fleets: 0,
-  learned: { ghost: false, cloud: false, exitX: null }, habits: { cloud: 0, ghost: 0 }, heard: { radio: false, weather: false }, standing: "ask", ease, scenes: [], diary: [],
+  version: 2, sea: "strait", night: 0, money: 0, overdue: 0, late: false, log: [], fittings: [], crew: {}, left: [], sel: 0, broker: 0, navy: 0, fleets: 0,
+  learned: { ghost: false, cloud: false, exitX: null }, habits: { cloud: 0, ghost: 0 }, heard: { radio: false, weather: false }, standing: "ask", ease, tonight: null, scenes: [], diary: [],
 });
 
 export const nightOf = (c: Campaign): Night => NIGHTS[c.sea][c.night]!;
@@ -99,6 +114,38 @@ export const nightNumber = (c: Campaign): number => ORDER.indexOf(c.sea) * 8 + c
 export const dueOf = (c: Campaign): number => DUE[c.sea] + c.overdue;
 const last = (c: Campaign): Result | undefined => c.log[c.log.length - 1];
 const has = (c: Campaign, id: FittingId): boolean => c.fittings.includes(id);
+
+/** How much each side must trust you before it helps every night. */
+export const TRUST = { sel: 4, broker: 4, navy: 3 } as const;
+/** Where you stand with the three sides, and what that does for you. */
+export function sides(c: Campaign): Array<{ name: string; text: string }> {
+  return [
+    { name: "Port Sel", text: c.sel >= TRUST.sel ? "trusts you. Extra fishing boats hide you every night." : c.sel >= 1 ? "has heard good things about you." : c.sel <= -2 ? "blames you." : "doesn’t know you." },
+    { name: "The broker", text: c.broker >= TRUST.broker ? "trusts you. Cargo pays 10% more." : c.broker >= 1 ? "likes doing business with you." : c.broker <= -2 ? "has gone cold. Cargo pays 10% less." : "is waiting to see." },
+    { name: "The Navy", text: c.navy >= TRUST.navy ? "has a friend of yours in it. Every patrol is on your chart." : c.navy >= 1 ? "has somebody who wonders about you." : "wants you caught." },
+  ];
+}
+
+/** What a choice in port changed, in words, by comparing before and after. */
+export function changes(a: Campaign, b: Campaign): string[] {
+  const out: string[] = [];
+  const cash = (v: number): string => `$${Math.abs(v).toLocaleString("en-US")}`;
+  for (const id of Object.keys(CREW) as CrewId[]) {
+    const was = a.crew[id];
+    const is = b.crew[id];
+    if (was === undefined && is !== undefined) out.push(`${CREW[id].name} joins the crew. ${CREW[id].gift}`);
+    else if (was !== undefined && is !== undefined && is !== was) out.push(`${CREW[id].name} thinks ${is > was ? "better" : "worse"} of you.`);
+  }
+  if (b.sel !== a.sel) out.push(`Port Sel trusts you ${b.sel > a.sel ? "more" : "less"}.`);
+  if (b.broker !== a.broker) out.push(`The broker trusts you ${b.broker > a.broker ? "more" : "less"}.`);
+  if (b.navy !== a.navy) out.push("Someone in the Navy thinks better of you.");
+  if (b.money !== a.money) out.push(b.money > a.money ? `You’re ${cash(b.money - a.money)} richer.` : `It cost you ${cash(b.money - a.money)}.`);
+  if (b.overdue !== a.overdue) out.push(`The bank wants ${cash(b.overdue - a.overdue)} ${b.overdue > a.overdue ? "more" : "less"} at the end of this sea.`);
+  if (a.learned.exitX !== null && b.learned.exitX === null) out.push("Captain Renn no longer knows where you leave the lane.");
+  if (a.heard.radio && !b.heard.radio) out.push("Renn will believe “the radio is broken” once more.");
+  if (b.tonight && b.tonight !== a.tonight) out.push(`Tonight: ${b.tonight.text}`);
+  return out;
+}
 
 /** The broker offers three jobs a night. The first three nights keep it simple. */
 export function offers(c: Campaign): CargoId[] {
@@ -113,9 +160,9 @@ export function offers(c: Campaign): CargoId[] {
 export const payFor = (c: Campaign, cargo: CargoId): number => {
   const again = last(c)?.cargo === cargo && !last(c)!.seized ? 0.75 : 1;
   const room = (has(c, "tank") ? 0.88 : 1) * (has(c, "flat") ? 0.9 : 1) * (has(c, "hold") ? 1.2 : 1) * (has(c, "barrels") ? 0.97 : 1);
-  const trust = c.broker >= 4 && cargo !== "medicine" ? 1.1 : 1;
+  const trust = cargo === "medicine" ? 1 : c.broker >= TRUST.broker ? 1.1 : c.broker <= -2 ? 0.9 : 1;
   const far = 1 + ORDER.indexOf(c.sea) * 0.08;
-  return Math.round((CARGO[cargo].pay * again * room * trust * far) / 100) * 100;
+  return Math.round((CARGO[cargo].pay * again * room * trust * far * (c.tonight?.pay ?? 1)) / 100) * 100;
 };
 export const bribeShare = (cargo: CargoId): number => (cargo === "crates" ? 0.4 : cargo === "cash" ? 0.5 : 0.22);
 
@@ -127,6 +174,7 @@ export function fitOf(c: Campaign, cargo: CargoId = "crude"): ShipFit {
     f.loud *= make[id]?.[1] ?? 1;
   }
   if (cargo === "grain") f.speed *= 0.9;
+  f.loud *= c.tonight?.loud ?? 1;
   return {
     ...f, ghostExtra: c.crew.ines === undefined ? 0 : 4, ghostRest: has(c, "spare") ? 0.5 : 1,
     cool: (has(c, "barrels") ? 2 : 1) * (has(c, "paint") ? 0.6 : 1), iceHull: has(c, "icehull"), shallowHull: has(c, "flat"),
@@ -135,10 +183,12 @@ export function fitOf(c: Campaign, cargo: CargoId = "crude"): ShipFit {
 
 export function sail(c: Campaign, cargo: CargoId, night = nightOf(c)): Voyage {
   const v = startVoyage({
-    night, learned: { ...c.learned }, fit: fitOf(c, cargo), fleets: Math.min(3, c.fleets), lookout: c.crew.tam !== undefined,
+    night, learned: { ...c.learned }, fit: fitOf(c, cargo), fleets: Math.min(3, c.fleets + (c.sel >= TRUST.sel ? 1 : 0) + (c.tonight?.boats ?? 0)),
+    lookout: c.crew.tam !== undefined || c.navy >= TRUST.navy || c.tonight?.lookout === true,
     extraPatrols: (cargo === "crates" || cargo === "empty" ? 1 : 0) + (last(c)?.cargo === "crates" ? 1 : 0),
   });
   if (has(c, "radio")) v.surprises = v.surprises.filter((s) => s.kind !== "wind");
+  if (c.tonight?.calm) v.surprises = [];
   return v;
 }
 
@@ -216,6 +266,7 @@ export function finishNight(c: Campaign, e: Ending): Morning {
       lesson = "cloud";
     } else lesson = "again";
   }
+  c.tonight = null;
   c.night += 1;
   return { paid, bonus, cut, lesson, gone };
 }
@@ -228,10 +279,13 @@ export function settle(c: Campaign): Bill {
   if (c.money >= due) {
     c.money -= due;
     c.overdue = 0;
+    c.late = false;
     return { due, paid: true, lost: false };
   }
-  const late = c.overdue > 0 || c.sea === "ring";
+  // Only once: an unpaid sea leaves a debt of its own.
+  const late = c.late || c.sea === "ring";
   if (!late) {
+    c.late = true;
     c.overdue = Math.round(((due - c.money) * LATE_FEE) / 100) * 100;
     c.money = 0;
   }
