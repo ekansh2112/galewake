@@ -7,6 +7,8 @@ import { SEAS } from "./seas.ts";
 export const SPEED = { ship: 64, patrol: 47, chase: 69 } as const;
 export const SIGHT = { range: 205, angle: 0.5, close: 74, board: 56 } as const;
 export const LOAD_SECONDS = 5;
+/** When the sky starts to pale, and when the night is over, in seconds. Most trips take about a minute. */
+export const DAWN = { light: 150, over: 180 } as const;
 /** Drones see all round, through cloud, but can only call for help. */
 export const DRONE = { range: 105, speed: 90, rest: 7 } as const;
 const ICE_PACE = 0.68;

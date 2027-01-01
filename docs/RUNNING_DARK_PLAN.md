@@ -105,6 +105,7 @@ It collects at the end of every sea (`DUE` in `campaign.ts`). It waits once, add
 - Photos are the price. Fair and Rough: one costs half the pay, two and the cargo is seized at the dock. Calm: a third each, three to be seized. The chart says the cost before you sail.
 - On a phone the chart zooms: pinch, double-tap or +/−, drag the sea to move, a button for the whole map and one that shrinks the panel. Names on the map move apart instead of covering each other.
 - Being caught is failing. The last photo ends the night at once and the same night is sailed again. Three seizures in one sea (Calm 5, Rough 2) and the Navy keeps the ship.
+- Dawn comes after three minutes and ends the night as caught, so no chase can loop for ever (always running for the lane could).
 - Photos last. Each stays in Renn's file, across nights and seas: patrols notice the ship from 6% farther per photo (Calm 3%, at most six count), and from four photos an extra patrol comes. A clean night takes one out; a new name empties it.
 - Hints are limited (Calm: no limit, Fair: 2, Rough: 1). The first is always "use the lane".
 - No order is chosen for you when you're spotted.

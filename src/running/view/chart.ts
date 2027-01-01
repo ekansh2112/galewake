@@ -2,7 +2,7 @@
 import type { Standing } from "../core/campaign.ts";
 import { hinting, type Thinking } from "../core/orders.ts";
 import { LANE_HALF, TICK, clamp, dist, isDry, tideOver, type Pt, type Sample } from "../core/sea.ts";
-import { BERG_CORE, DRONE, SIGHT, bandX, cloudX, forecast, now, routeOf, sightOf, stopAt, type Forecast, type Mark, type Meeting, type Voyage } from "../core/voyage.ts";
+import { BERG_CORE, DAWN, DRONE, SIGHT, bandX, cloudX, forecast, now, routeOf, sightOf, stopAt, type Forecast, type Mark, type Meeting, type Voyage } from "../core/voyage.ts";
 import type { SeaView } from "./seaView.ts";
 import { sound } from "./sound.ts";
 
@@ -167,6 +167,8 @@ export class Chart {
         ? "Your line runs onto rocks"
         : f.boarded
           ? `They’ll board you at ${clockOf(f.boarded.t)}`
+          : this.end > DAWN.over
+            ? "You won’t be home by dawn"
           : f.radar
             ? "Port radar will see you"
             : count

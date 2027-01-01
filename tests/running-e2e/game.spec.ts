@@ -556,3 +556,20 @@ test("zoom buttons go to the trouble, a bend lands where the finger is, and the 
     await expect(page.locator("#sail")).toBeVisible();
   }
 });
+
+test("dawn ends a night that has gone on too long", async ({ page }) => {
+  await toChart(page);
+  await setSail(page);
+  await page.evaluate(() => {
+    const { v } = window.__running.trip;
+    Object.assign(v, { ticks: 1505, patrols: [], surprises: [] });
+    window.__running.frame(0.1);
+  });
+  await expect(page.locator("#say")).toContainText("It’s getting light");
+  await page.evaluate(() => {
+    window.__running.trip.v.ticks = 1805;
+    window.__running.frame(0.1);
+  });
+  await expect(page.locator(".card h2")).toHaveText("Caught", { timeout: 5000 });
+  await expect(page.locator(".card")).toContainText("The sun came up");
+});

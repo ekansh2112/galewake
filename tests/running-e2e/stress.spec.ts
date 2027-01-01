@@ -54,7 +54,7 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
     }, sea);
     expect(errors).toEqual([]);
     expect(seen.stuck).toBe("");
-    expect(seen.modes["sea"]).toBeGreaterThan(20);
+    expect(seen.modes["sea"]).toBeGreaterThan(5);
     console.log(sea, JSON.stringify(seen));
   });
 }

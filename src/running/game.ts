@@ -10,7 +10,7 @@ import { TICK, clamp, dist, inLane, inRadar } from "./core/sea.ts";
 import { BROKER, CROSSING, ENDINGS, GOODBYE, NEW, endingsOpen, newsFor, rennLog, sceneFor, type EndingId } from "./core/story.ts";
 import { ORDER, SEAS } from "./core/seas.ts";
 import type { Pt, SeaId } from "./core/sea.ts";
-import { bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
+import { DAWN, bandX, castGhost, cloudX, firstLine, forecast, letGo, limp, mend, now, setRoute, shipAt, startVoyage, stray, tick, windUp, type SeaEvent, type SurpriseKind, type Voyage } from "./core/voyage.ts";
 import { Chart, type ChartOptions, STANDING, clockOf } from "./view/chart.ts";
 import { SeaView } from "./view/seaView.ts";
 import { sound } from "./view/sound.ts";
@@ -71,6 +71,7 @@ interface Trip {
   caught: number;
   waited: number;
   boardings: number;
+  dawn: boolean;
   slow: { patrol: number | null; orders: Order[]; pick: OrderId | "board" | null } | null;
   hints: number;
   /** How things stood before the night, for the one practice night you may sail again. */
@@ -299,7 +300,7 @@ export class Game {
   }
 
   private newTrip(v: Voyage, cargo: CargoId, pay: number): Trip {
-    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, rescue: null, caught: 0, waited: 0, boardings: 0, told: new Set(), hints: hintsFor(this.c), before: null, slow: null };
+    return { v, cargo, pay, used: { radio: false, weather: false }, tank: this.c.fittings.includes("tank"), lune: this.c.crew.lune !== undefined, mercy: cargo === "medicine", darkFor: 0, cloudsUsed: 0, ghostsUsed: 0, autoOn: false, helped: false, passed: false, rescue: null, caught: 0, waited: 0, boardings: 0, dawn: false, told: new Set(), hints: hintsFor(this.c), before: null, slow: null };
   }
   private portLook(): void {
     $("warn").hidden = true;
@@ -554,6 +555,12 @@ export class Game {
       v.signal = true;
       this.say(`${v.sea.to.name}’s pilot came aboard and switched your signal on himself.`, 4);
     }
+    // A night has an end, so no chase can go on for ever
+    if (now(v) > DAWN.light) this.tell("light", "It’s getting light. Be in by dawn, or everyone will see you.", 7);
+    if (now(v) > DAWN.over) {
+      trip.dawn = true;
+      return void this.caught("The sun’s up. There you are, in front of everybody.");
+    }
     const passes = v.passes;
     const ghost = v.ghost;
     if (trip.rescue && dist(me, trip.rescue) < 40) {
@@ -651,11 +658,11 @@ export class Game {
   }
 
   /** The photo that proves it: the night ends here. */
-  private caught(): boolean {
+  private caught(why = "That’s proof. They know it’s you."): boolean {
     this.trip.caught = 2.2;
     this.paused = true;
     this.view.shake = 0.8;
-    this.say("That’s proof. They know it’s you.", 9);
+    this.say(why, 9);
     sound.chord([262, 196, 131, 98], 0.09);
     return true;
   }
@@ -917,7 +924,7 @@ export class Game {
     const limit = strikeLimit(c);
     const again = limit - c.strikes;
     sound.music(c.sea, "port");
-    const why = v.photos >= photoLimit(c) ? `${v.photos} photos from orbit, all of your ship. They met you with three boats and took everything.` : "They took the cargo, and were very polite about it.";
+    const why = trip.dawn ? "The sun came up with you still out there. They hardly had to look." : v.photos >= photoLimit(c) ? `${v.photos} photos from orbit, all of your ship. They met you with three boats and took everything.` : "They took the cargo, and were very polite about it.";
     if (!trip.before && again <= 0) return this.ending("taken");
     this.sheet(
       `<h2>Caught</h2><p>${why}</p>${trip.before ? "<p>The first night is practice. Nobody has to know about this one.</p>" : `<div class="news">${again === 1 ? "Next time, the Navy keeps the ship." : `${count(again, "more seizure", "more seizures")} in this sea, and the Navy keeps the ship.`}</div>${this.fileLine()}`}
