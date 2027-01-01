@@ -31,7 +31,7 @@ h1,h2,button,.n{font-family:"Chakra Petch",system-ui,sans-serif}
 .sheet{background:#05221fc9}.card{background:#0b3a34;border-radius:18px;padding:22px;width:min(560px,100%);display:grid;gap:12px}
 .card h1{font-size:clamp(42px,11vw,52px);line-height:.95;margin:0}.card h2{font-size:29px;line-height:1.1;margin:0}.card p{margin:0}
 .go{background:#c9ffe4;color:#05221f;font-weight:700;font-size:20px;border-radius:12px;min-height:56px}.alt{background:#155549;border-radius:12px;text-align:left;padding:10px 14px;font:400 16px/1.35 Barlow,sans-serif;min-height:56px}.alt b{display:block;font:700 18px "Chakra Petch",sans-serif}
-.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sum div{background:#05221f;border-radius:10px;padding:10px;font-size:14px}.sum b{display:block;font:700 21px "Chakra Petch",sans-serif}
+.sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.sum div{background:#05221f;border-radius:10px;padding:10px;font-size:14px}.sum b{display:block;font:700 min(21px,4.3vw) "Chakra Petch",sans-serif}
 .news{background:#e6f7ee;color:#05221f;border-radius:6px;padding:10px 14px;font-weight:600}
 #orders{position:absolute;left:0;right:0;bottom:0;background:#05221ff2;padding:12px 12px 14px;display:grid;gap:8px;z-index:5}#orders h2{margin:0;font-size:21px}#orders .list{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 #orders .list button{background:#155549;border-radius:12px;padding:7px 10px;min-height:62px;text-align:left;border:2px solid #0000;font:400 14px/1.25 Barlow,sans-serif}#orders .list b{display:block;font:700 16px/1.15 "Chakra Petch",sans-serif}#orders .list button.bad{background:#7c1f1a}#orders .list button.sel{border-color:#fff}
@@ -49,3 +49,5 @@ h1,h2,button,.n{font-family:"Chakra Petch",system-ui,sans-serif}
 .two .alt:last-child:nth-child(odd){grid-column:1/-1}
 .money{display:flex;justify-content:space-between;gap:10px;font-size:15px}
 .chipsrow{display:flex;flex-wrap:wrap;gap:6px}.chipsrow button{background:#05221f;border-radius:10px;padding:5px 12px;font-size:15px;text-align:left}.chipsrow small{display:block;font:400 13px Barlow,sans-serif;opacity:.8}
+/* Tablets: cards big enough to read at arm's length */
+@media(min-width:800px) and (min-height:900px){.card{zoom:1.35}}

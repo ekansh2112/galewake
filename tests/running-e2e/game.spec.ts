@@ -272,6 +272,19 @@ test("fast forward runs the night quicker, and stops when there is trouble", asy
   await expect(page.locator("#fast")).toHaveAttribute("aria-pressed", "false");
 });
 
+test("big sums fit their boxes, even on a narrow phone", async ({ page }) => {
+  if (page.viewportSize()!.width < 500) await page.setViewportSize({ width: 340, height: 700 });
+  await page.evaluate(() => {
+    const g = window.__running;
+    g.startAt("ring", 4);
+    g.c.money = 888_888;
+    g.plan("crates");
+    (g as unknown as { morning(seized: boolean): void }).morning(false);
+  });
+  const spill = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".sum div")].map((d) => d.scrollWidth - d.clientWidth));
+  expect(Math.max(...spill)).toBeLessThanOrEqual(0);
+});
+
 test("surprises stop the night and ask", async ({ page }) => {
   await page.evaluate(() => window.__running.startAt("strait", 0));
   await page.evaluate(() => {

@@ -42,3 +42,22 @@ adb shell dumpsys gfxinfo "$app" > smoke/frames.txt || true
 adb logcat -d > smoke/logcat.txt
 if grep -E "FATAL EXCEPTION|ANR in $app|Uncaught (Type|Reference|Syntax)Error" smoke/logcat.txt; then exit 1; fi
 adb shell pidof "$app"
+# Small copies in the log, so the run can be looked at without downloading anything
+python3 -m pip install -q --disable-pip-version-check pillow 2>/dev/null || python3 -m pip install -q --user --break-system-packages pillow
+python3 - <<'PY'
+import base64, glob, io
+from PIL import Image
+pictures = [Image.open(f).convert("RGB") for f in sorted(glob.glob("smoke/[1-7]-*.png"))]
+for p in pictures:
+    p.thumbnail((260, 560))
+sheet = Image.new("RGB", (sum(p.width + 6 for p in pictures), max(p.height for p in pictures)))
+x = 0
+for p in pictures:
+    sheet.paste(p, (x, 0))
+    x += p.width + 6
+out = io.BytesIO()
+sheet.save(out, "JPEG", quality=70)
+text = base64.b64encode(out.getvalue()).decode()
+for i in range(0, len(text), 4000):
+    print("PICTURE", text[i:i + 4000])
+PY
