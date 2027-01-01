@@ -10,6 +10,8 @@ export const STANDING: Record<Standing, string> = { ask: "Ask me", cloud: "Run f
 export const clockOf = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 /** More bends than this only make a mess. */
 const MOST = 16;
+const MAX_ZOOM = 4;
+interface Box { a: number; b: number; c: number; d: number }
 const photosOf = (n: number): string => (n === 1 ? "One photo" : n === 2 ? "Two photos" : `${n} photos`);
 const INK = "#1d2a33";
 const RED = "#c8321f";
@@ -22,6 +24,9 @@ export interface ChartOptions {
   sea: boolean;
   /** What's new tonight, said once above the time. */
   note?: string;
+  /** Whether to explain zooming, and what to do once it has been used. */
+  tip: boolean;
+  onZoom(): void;
   /** Explain the dots, for the very first chart. */
   teach: boolean;
   /** Photos that get the cargo seized, and those they already have. */
@@ -50,15 +55,78 @@ export class Chart {
   private down: { x: number; y: number; old: boolean; moved?: boolean } | null = null;
   private time = 0;
   private stuck = false;
+  /** How far the map is zoomed in (1 shows all of it), and the point of sea in its middle. */
+  private zoom = 1;
+  private at: Pt = { x: 1330, y: 500 };
+  /** Fingers on the map, for moving it and pinching. */
+  private readonly fingers = new Map<number, Pt>();
+  private pinch: { d: number; zoom: number; on: Pt } | null = null;
+  private lastTap = { t: -1, x: 0, y: 0 };
+  /** Explain zooming until it's been used once. */
+  private tip = false;
+  private small = false;
   /** The mate, working on a hint. */
   thinking: Thinking | null = null;
   private readonly panel = document.getElementById("plan")!;
 
-  constructor(private readonly view: SeaView) {}
+  constructor(private readonly view: SeaView) {
+    const press = (id: string, act: () => void): void => {
+      document.getElementById(id)!.onclick = act;
+    };
+    press("zoomIn", () => {
+      // From the whole map, go to where the ship is at the time shown: that's the trouble, if there is any
+      if (this.zoom === 1) this.at = { ...this.f.ship[clamp(Math.round((this.t - now(this.v)) / TICK), 0, this.f.ship.length - 1)]! };
+      this.zoomBy(this.zoom === 1 ? 2 : 1.5);
+    });
+    press("zoomOut", () => this.zoomBy(1 / 1.5));
+    press("fit", () => this.fit());
+    press("big", () => {
+      this.small = !this.small;
+      this.layout();
+    });
+  }
+  /** Shows the whole sea again. */
+  private fit(): void {
+    this.zoom = 1;
+    this.at = { x: 1330, y: this.v.south ? 1010 : 500 };
+  }
+  private layout(): void {
+    this.panel.classList.toggle("small", this.small);
+    const big = document.getElementById("big")!;
+    big.setAttribute("aria-pressed", String(this.small));
+    big.setAttribute("aria-label", this.small ? "Show the whole panel" : "Bigger map");
+  }
+  /** Zooms around a place on the page, or around the middle of the map. */
+  private zoomBy(by: number, px?: number, py?: number): void {
+    const a = this.frame();
+    const x = px ?? a.w / 2;
+    const y = py ?? a.h / 2;
+    const on = { x: (x - a.x) / a.k, y: (y - a.y) / a.k };
+    this.zoom = clamp(this.zoom * by, 1, MAX_ZOOM);
+    this.hold(on, x, y);
+    this.zoomed();
+  }
+  /** Moves the map so that this point of sea lies under this place on the page. */
+  private hold(on: Pt, x: number, y: number): void {
+    const b = this.frame();
+    this.at = { x: this.at.x + on.x - (x - b.x) / b.k, y: this.at.y + on.y - (y - b.y) / b.k };
+    this.frame();
+  }
+  private zoomed(): void {
+    if (!this.tip) return;
+    this.tip = false;
+    this.options.onZoom();
+  }
 
   open(v: Voyage, marks: Mark[], options: ChartOptions): void {
     Object.assign(this, { v, marks, options, playing: false, moved: false, held: -1, down: null });
     this.panel.hidden = false;
+    this.fingers.clear();
+    this.pinch = null;
+    this.tip = options.tip;
+    this.small = false;
+    this.layout();
+    this.fit();
     this.judge();
   }
 
@@ -97,12 +165,12 @@ export class Chart {
                 ? "Clean, as far as you know"
                 : "A clean plan";
     const note = options.note && !this.moved ? options.note : options.teach && !this.moved ? "Pull the red line to bend it. Slide the time to see where everyone will be." : v.night.stops.some((s) => s.vx) && !this.moved && !options.sea ? "A buyer is on the move. Your line meets her where she’ll be." : mystery && !options.sea ? "One patrol was last seen in the dashed circle. Nobody knows where it is now." : "";
-    const moments = [
-      ...f.satellites.map((s) => ({ t: s.t, text: `Satellite, ${s.how === "cloud" && v.sea.bergs ? "behind ice" : PASS[s.how]}`, bad: s.how === "open" })),
-      ...f.seen.map((s) => ({ t: s.t, text: `${s.renn ? "Renn" : "A patrol"} sees you`, bad: true })),
-      ...f.ground.map((s) => ({ t: s.t, text: v.sea.bergs ? "You hit an iceberg" : "You run aground", bad: true })),
-      ...f.drones.map((s) => ({ t: s.t, text: "A drone sees you", bad: true })),
-      ...(f.boarded ? [{ t: f.boarded.t, text: "Boarded", bad: true }] : []),
+    const moments: Array<{ t: number; text: string; bad: boolean; at: Pt }> = [
+      ...f.satellites.map((s) => ({ t: s.t, text: `Satellite, ${s.how === "cloud" && v.sea.bergs ? "behind ice" : PASS[s.how]}`, bad: s.how === "open", at: s.at })),
+      ...f.seen.map((s) => ({ t: s.t, text: `${s.renn ? "Renn" : "A patrol"} sees you`, bad: true, at: s.at })),
+      ...f.ground.map((s) => ({ t: s.t, text: v.sea.bergs ? "You hit an iceberg" : "You run aground", bad: true, at: s.at })),
+      ...f.drones.map((s) => ({ t: s.t, text: "A drone sees you", bad: true, at: s.at })),
+      ...(f.boarded ? [{ t: f.boarded.t, text: "Boarded", bad: true, at: f.boarded.at }] : []),
     ].sort((a, b) => a.t - b.t);
     // What this line would cost, said before you sail it
     const shots = options.photos + f.open;
@@ -126,6 +194,7 @@ export class Chart {
     moments.forEach((m, i) => on(`moment${i}`, () => {
       this.playing = false;
       this.t = m.t;
+      if (this.zoom > 1) this.at = { ...m.at };
       this.write();
     }));
     document.getElementById("when")!.oninput = (e) => {
@@ -181,8 +250,13 @@ export class Chart {
     const side = width >= 700 && width >= height;
     const w = width - (side ? 330 : 0);
     const h = height - (side ? 0 : this.panel.offsetHeight);
-    const k = Math.min(w / 1620, (h - 56) / 960);
-    return { k, x: w / 2 - 1330 * k, y: 48 + (h - 56) / 2 - (this.v.south ? 1010 : 500) * k, w, h };
+    const k = Math.min(w / 1620, (h - 56) / 960) * this.zoom;
+    // Keep the sea on the screen: its edges can't be dragged past the middle of an empty gap
+    const keep = (at: number, lo: number, hi: number, half: number): number => (lo + half > hi - half ? clamp(at, hi - half, lo + half) : clamp(at, lo + half, hi - half));
+    // Spare height goes under the map, where the zoom buttons are, so they cover nothing
+    const tall = h - 56 - clamp(h - 56 - 960 * k, 0, 56);
+    this.at = { x: keep(this.at.x, 180, 2420, w / 2 / k), y: keep(this.at.y, 20, 1480, tall / 2 / k) };
+    return { k, x: w / 2 - this.at.x * k, y: 48 + tall / 2 - this.at.y * k, w, h };
   }
   /** Where the draggable dots are on the page. Also used by the UI tests. */
   dots(): Pt[] {
@@ -201,7 +275,7 @@ export class Chart {
     const spots = this.spots();
     return spots.slice(1).flatMap((b, i) => {
       const a = spots[i]!;
-      return dist(a, b) < 150 ? [] : [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }];
+      return dist(a, b) < 150 / this.zoom ? [] : [{ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }];
     });
   }
   /** The marks, with moving buyers where you'd meet them. */
@@ -221,6 +295,10 @@ export class Chart {
     }
     return best;
   }
+  /** What the map shows right now. For the UI tests. */
+  get looking(): { zoom: number; at: Pt } {
+    return { zoom: this.zoom, at: { ...this.at } };
+  }
   get clean(): boolean {
     return !this.f.open && !this.f.seen.length && !this.f.boarded && !this.f.radar && !this.f.rocks;
   }
@@ -228,6 +306,9 @@ export class Chart {
   grab(e: PointerEvent): void {
     const { k, x, y } = this.frame();
     const box = this.view.canvas.getBoundingClientRect();
+    this.fingers.set(e.pointerId, { x: e.clientX - box.left, y: e.clientY - box.top });
+    if (this.fingers.size === 2) return this.startPinch();
+    if (this.fingers.size > 2) return;
     const at = { x: (e.clientX - box.left - x) / k, y: (e.clientY - box.top - y) / k };
     this.held = -1;
     this.playing = false;
@@ -251,19 +332,86 @@ export class Chart {
         this.judge();
       }
     }
-    if (this.held >= 0) sound.tone(500, 0.05, "triangle", 0.04);
+    if (this.held >= 0) {
+      sound.tone(500, 0.05, "triangle", 0.04);
+      return;
+    }
+    // Two quick taps on open sea jump in, or back out
+    const t = performance.now();
+    const again = t - this.lastTap.t < 320 && Math.hypot(e.clientX - this.lastTap.x, e.clientY - this.lastTap.y) < 30;
+    this.lastTap = { t: again ? -1 : t, x: e.clientX, y: e.clientY };
+    if (!again) return;
+    if (this.zoom > 1.2) this.fit();
+    else this.zoomBy(2.4, e.clientX - box.left, e.clientY - box.top);
+  }
+  /** A second finger: whatever the first one had hold of is let go, and the map follows both. */
+  private startPinch(): void {
+    if (this.held >= 0 && this.down && !this.down.old && !this.down.moved) {
+      this.marks.splice(this.held, 1);
+      this.judge();
+    }
+    this.held = -1;
+    this.down = null;
+    const [a, b] = [...this.fingers.values()] as [Pt, Pt];
+    const f = this.frame();
+    this.pinch = { d: Math.max(20, dist(a, b)), zoom: this.zoom, on: { x: ((a.x + b.x) / 2 - f.x) / f.k, y: ((a.y + b.y) / 2 - f.y) / f.k } };
+  }
+  wheel(e: WheelEvent): void {
+    const box = this.view.canvas.getBoundingClientRect();
+    this.zoomBy(Math.exp(-clamp(e.deltaY, -120, 120) * 0.0035), e.clientX - box.left, e.clientY - box.top);
   }
   drag(e: PointerEvent): void {
+    const was = this.fingers.get(e.pointerId);
+    if (!was) return;
+    const rect = this.view.canvas.getBoundingClientRect();
+    const is = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    this.fingers.set(e.pointerId, is);
+    if (this.pinch) {
+      const [a, b] = [...this.fingers.values()];
+      if (!a || !b) return;
+      this.zoom = clamp((this.pinch.zoom * dist(a, b)) / this.pinch.d, 1, MAX_ZOOM);
+      this.hold(this.pinch.on, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      return this.zoomed();
+    }
+    if (this.held < 0 && this.down) {
+      // Open sea: move the map
+      const { k } = this.frame();
+      this.at = { x: this.at.x - (is.x - was.x) / k, y: this.at.y - (is.y - was.y) / k };
+      return;
+    }
     if (this.held < 0 || !this.down) return;
     if (!this.down.moved && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 6) return;
     this.down.moved = true;
+    this.pull(is);
+  }
+  private pull(to: Pt): void {
     const { k, x, y } = this.frame();
-    const box = this.view.canvas.getBoundingClientRect();
-    this.marks[this.held] = { x: clamp((e.clientX - box.left - x) / k, 545, 2115), y: clamp((e.clientY - box.top - y) / k, 60, 1440) };
+    this.marks[this.held] = { x: clamp((to.x - x) / k, 545, 2115), y: clamp((to.y - y) / k, 60, 1440) };
     this.moved = true;
     this.judge();
   }
-  drop(): void {
+  /** A dot held against the edge of a zoomed map takes the map along. */
+  private edge(seconds: number): void {
+    const finger = [...this.fingers.values()][0];
+    if (this.zoom <= 1 || this.held < 0 || !this.down?.moved || !finger) return;
+    const { k, w, h } = this.frame();
+    const push = (p: number, size: number, top: number): number => (p < top + 36 ? -1 : p > size - 36 ? 1 : 0);
+    const dx = push(finger.x, w, 0);
+    const dy = push(finger.y, h, 40);
+    if (!dx && !dy) return;
+    this.at = { x: this.at.x + (dx * 260 * seconds) / k, y: this.at.y + (dy * 260 * seconds) / k };
+    this.pull(finger);
+  }
+  drop(e?: PointerEvent): void {
+    if (e) this.fingers.delete(e.pointerId);
+    else this.fingers.clear();
+    if (this.pinch) {
+      // One finger may stay down after a pinch; it goes on moving the map
+      if (this.fingers.size < 2) this.pinch = null;
+      const rest = [...this.fingers.values()][0];
+      this.down = rest ? { x: rest.x, y: rest.y, old: false, moved: true } : null;
+      return;
+    }
     // A tap on a dot, without moving it, takes the bend out again
     if (this.held >= 0 && this.down?.old && !this.down.moved) {
       this.marks.splice(this.held, 1);
@@ -271,11 +419,13 @@ export class Chart {
       this.judge();
     }
     this.held = -1;
+    this.down = null;
   }
 
   // ---------- Drawing ----------
   draw(seconds: number): void {
     if (this.thinking) this.think();
+    this.edge(seconds);
     const { v, f } = this;
     this.time += seconds;
     if (this.playing) {
@@ -287,47 +437,50 @@ export class Chart {
         this.write();
       }
     }
+    if (this.playing && this.zoom > 1) {
+      // Zoomed in, the map keeps up with the ship
+      const ship = f.ship[clamp(Math.round((this.t - now(v)) / TICK), 0, f.ship.length - 1)]!;
+      const u = Math.min(1, seconds * 5);
+      this.at = { x: this.at.x + (ship.x - this.at.x) * u, y: this.at.y + (ship.y - this.at.y) * u };
+    }
     const g = this.view.g;
     const V = this.frame();
+    this.controls(V);
     const k = V.k;
     const X = (x: number): number => V.x + x * k;
     const Y = (y: number): number => V.y + y * k;
     const t = this.t;
     const index = clamp(Math.round((t - now(v)) / TICK), 0, f.trace.length - 1);
     const size = clamp(38 * k, 13, 17);
-    const words = (text: string, x: number, y: number, color = INK, align: CanvasTextAlign = "center"): void => {
-      g.font = `700 ${size}px "Chakra Petch", sans-serif`;
-      g.textAlign = align;
-      g.fillStyle = color;
-      g.fillText(text, x, y);
-    };
+    // Names are collected and written last, the important ones first, each where there's room for it
+    const names: Array<{ text: string; x: number; y: number; color: string; align: CanvasTextAlign; rank: number }> = [];
+    const taken: Box[] = [];
+    const words = (text: string, x: number, y: number, color = INK, align: CanvasTextAlign = "center", rank = 5): void => void names.push({ text, x, y, color, align, rank });
+    const block = (x: number, y: number, r: number): void => void taken.push({ a: x - r, b: y - r, c: x + r, d: y + r });
     const circle = (x: number, y: number, r: number): void => {
       g.beginPath();
       g.arc(x, y, r, 0, 7);
     };
     g.globalAlpha = 1;
-    g.fillStyle = "#d9d2ba";
+    g.fillStyle = "#e9e4d2";
     g.fillRect(0, 0, this.view.width, this.view.height);
     g.save();
     g.beginPath();
     g.rect(0, 0, V.w, V.h);
     g.clip();
-    g.fillStyle = "#e9e4d2";
-    g.fillRect(X(180), Y(20), 2240 * k, 1460 * k);
     g.strokeStyle = "#1d2a3318";
     g.lineWidth = 1;
-    for (let x = 200; x < 2420; x += 110) {
-      g.beginPath();
-      g.moveTo(X(x), Y(20));
-      g.lineTo(X(x), Y(1480));
-      g.stroke();
+    // The paper goes on past the edges of the sea, so there's never an empty band
+    g.beginPath();
+    for (let x = X(200) % (110 * k); x < V.w; x += 110 * k) {
+      g.moveTo(x, 0);
+      g.lineTo(x, V.h);
     }
-    for (let y = 20; y < 1480; y += 110) {
-      g.beginPath();
-      g.moveTo(X(180), Y(y));
-      g.lineTo(X(2420), Y(y));
-      g.stroke();
+    for (let y = Y(20) % (110 * k); y < V.h; y += 110 * k) {
+      g.moveTo(0, y);
+      g.lineTo(V.w, y);
     }
+    g.stroke();
 
     // Lane, ports, islands
     const lane = (offset: number, back = false): void => {
@@ -370,7 +523,7 @@ export class Chart {
       g.fill();
       g.stroke();
       g.setLineDash([]);
-      words("Ice", X(i.x), Y(i.y) + 4, "#5d7a88");
+      words("Ice", X(i.x), Y(i.y) + 4, "#5d7a88", "center", 7);
     }
     // Sandbanks fill in as the tide leaves them
     for (const s of v.sea.shoals) {
@@ -383,7 +536,7 @@ export class Chart {
       g.fill();
       g.stroke();
       g.setLineDash([]);
-      if (dry) words("Dry", X(s.x), Y(s.y) + 4, "#4a3208");
+      if (dry) words("Dry", X(s.x), Y(s.y) + 4, "#4a3208", "center", 4);
       else {
         // An arrow for which way the water is going
         const up = tideOver(s, t) > tideOver(s, t - 0.5) ? -1 : 1;
@@ -426,10 +579,10 @@ export class Chart {
       circle(X(q.x), Y(q.y), 100 * k);
       g.fill();
       g.stroke();
-      words("Boats", X(q.x), Y(q.y) + 4, "#1f5a50");
+      words("Boats", X(q.x), Y(q.y) + 4, "#1f5a50", "center", 5);
     }
-    words("Port radar", X(640), Y(v.south ? 1180 : 410), "#8a6d2f", "left");
-    words("Shipping lane", X(1300), Y(v.sea.lane(1300)) + size * 0.35, "#1f5a50");
+    words("Port radar", X(640), Y(v.south ? 1180 : 410), "#8a6d2f", "left", 8);
+    words("Shipping lane", X(1300), Y(v.sea.lane(1300)) + size * 0.35, "#1f5a50", "center", 6);
     const band = bandX(v, t);
     if (band !== null) {
       g.fillStyle = "#ffffffaa";
@@ -464,7 +617,7 @@ export class Chart {
       circle(X(cx), Y(cy), 290 * k);
       g.stroke();
       g.setLineDash([]);
-      words("Last seen here", X(cx), Y(cy) + 5, RED);
+      words("Last seen here", X(cx), Y(cy) + 5, RED, "center", 3);
     }
     v.patrols.filter((q) => !q.unknown).forEach((p, i) => {
       const spot = f.trace[index]?.[i];
@@ -485,7 +638,7 @@ export class Chart {
         g.fillStyle = "#7a3fa8";
         circle(X(x), Y(y), 5);
         g.fill();
-        words("Drone", X(x), Y(y) - 10, "#7a3fa8");
+        words("Drone", X(x), Y(y) - 10, "#7a3fa8", "center", 2);
         return;
       }
       g.strokeStyle = "#c8321f55";
@@ -511,7 +664,7 @@ export class Chart {
       g.lineTo(-6, 7);
       g.fill();
       g.restore();
-      if (p.renn) words("Renn", X(x) + 10, Y(y) + 16, RED, "left");
+      if (p.renn) words("Renn", X(x) + 10, Y(y) + 16, RED, "left", 1);
     });
     v.night.stops.forEach((s, i) => {
       if (!s.vx || i < v.stopsDone) return;
@@ -532,6 +685,7 @@ export class Chart {
     });
 
     const pin = (q: Pt, label: string, bad: boolean): void => {
+      if (this.zoom > 1 && (X(q.x) < 0 || X(q.x) > V.w)) return;
       const x = clamp(X(q.x), 14, V.w - 14);
       const y = Y(q.y);
       g.fillStyle = bad ? RED : GREEN;
@@ -546,6 +700,7 @@ export class Chart {
       g.font = '700 14px "Chakra Petch", sans-serif';
       g.textAlign = "center";
       g.fillText(label, x, y - 17);
+      taken.push({ a: x - 12, b: y - 34, c: x + 12, d: y - 4 });
     };
     // Faint rings where the line can be pulled
     g.lineWidth = 2;
@@ -565,7 +720,8 @@ export class Chart {
       circle(X(m.x), Y(m.y), m.fixed ? 7 : i === this.held ? 14 : 9 + (this.moved ? 0 : Math.sin(this.time * 4) * 1.5));
       g.fill();
       if (!m.fixed) g.stroke();
-      if (m.stop !== undefined) words(v.night.stops[m.stop]!.name, X(m.x), Y(m.y) + (v.south ? 26 : -14));
+      block(X(m.x), Y(m.y), 8);
+      if (m.stop !== undefined) words(v.night.stops[m.stop]!.name, X(m.x), Y(m.y) + (v.south ? 26 : -14), INK, "center", 0);
     });
     const me = f.ship[index]!;
     g.save();
@@ -582,12 +738,60 @@ export class Chart {
     g.fill();
     g.stroke();
     g.restore();
-    if (!this.options.sea) words(`From ${v.sea.from.name}`, Math.max(8, X(v.sea.from.x) - 12), Y(v.sea.lane(560)) + 30, INK, "left");
-    words(`To ${v.sea.to.name}`, Math.min(V.w - 8, X(v.sea.to.x) + 14), Y(v.sea.lane(2080)) + 34, INK, "right");
+    const seen = (p: Pt): boolean => this.zoom === 1 || (X(p.x) > -60 && X(p.x) < V.w + 60);
+    if (!this.options.sea && seen(v.sea.from)) words(`From ${v.sea.from.name}`, Math.max(8, X(v.sea.from.x) - 12), Y(v.sea.lane(560)) + 30, INK, "left", 2);
+    if (seen(v.sea.to)) words(`To ${v.sea.to.name}`, Math.min(V.w - 8, X(v.sea.to.x) + 14), Y(v.sea.lane(2080)) + 34, INK, "right", 2);
+    block(X(me.x), Y(me.y), 12);
     g.font = '700 20px "Chakra Petch", sans-serif';
     g.textAlign = "left";
+    const wide = g.measureText(this.options.title).width;
+    g.fillStyle = "#e9e4d2d9";
+    g.fillRect(6, 8, wide + 16, 30);
     g.fillStyle = INK;
     g.fillText(this.options.title, 14, 30);
+    taken.push({ a: 0, b: 0, c: wide + 24, d: 40 });
+    this.label(names, taken, size, V);
     g.restore();
+  }
+
+  /** Writes names where they don't cover each other, moving them a little, or leaving out the least important. */
+  private label(names: Array<{ text: string; x: number; y: number; color: string; align: CanvasTextAlign; rank: number }>, taken: Box[], size: number, V: { w: number; h: number }): void {
+    const g = this.view.g;
+    g.font = `700 ${size}px "Chakra Petch", sans-serif`;
+    g.lineJoin = "round";
+    g.lineWidth = 4;
+    g.textAlign = "left";
+    for (const n of [...names].sort((a, b) => a.rank - b.rank)) {
+      const wide = g.measureText(n.text).width;
+      const left = n.align === "left" ? n.x : n.align === "right" ? n.x - wide : n.x - wide / 2;
+      if (left > V.w || left + wide < 0 || n.y < 0 || n.y - size > V.h) continue;
+      const step = size + 5;
+      const spots = [[0, 0], [0, step], [0, -step], [0, 2 * step], [0, -2 * step], [wide / 2 + 16, 0], [-wide / 2 - 16, 0]].map(([dx, dy]): Box => {
+        const a = clamp(left + dx!, 4, Math.max(4, V.w - wide - 4));
+        return { a, b: n.y + dy! - size, c: a + wide, d: n.y + dy! + 4 };
+      });
+      const free = spots.find((p) => p.b > 0 && p.d < V.h && !taken.some((q) => p.a < q.c && p.c > q.a && p.b < q.d && p.d > q.b));
+      const at = free ?? (n.rank < 3 ? spots[0]! : null);
+      if (!at) continue;
+      taken.push(at);
+      g.strokeStyle = "#e9e4d2d9";
+      g.strokeText(n.text, at.a, at.d - 4);
+      g.fillStyle = n.color;
+      g.fillText(n.text, at.a, at.d - 4);
+    }
+  }
+
+  /** Keeps the zoom buttons at the corner of the map, whatever size the panel is. */
+  private controls(V: { w: number; h: number }): void {
+    const box = document.getElementById("zoom")!;
+    const side = V.w < this.view.width;
+    box.style.right = `${this.view.width - V.w + 8}px`;
+    box.style.bottom = `${this.view.height - V.h + 8}px`;
+    document.getElementById("big")!.hidden = side;
+    (document.getElementById("zoomOut") as HTMLButtonElement).disabled = this.zoom <= 1;
+    (document.getElementById("zoomIn") as HTMLButtonElement).disabled = this.zoom >= MAX_ZOOM;
+    const tip = document.getElementById("zoomTip")!;
+    tip.hidden = !this.tip;
+    if (this.tip && !tip.textContent) tip.textContent = matchMedia("(pointer: coarse)").matches ? "Pinch to zoom in. Drag the sea to move around." : "Scroll to zoom in. Drag the sea to move around.";
   }
 }

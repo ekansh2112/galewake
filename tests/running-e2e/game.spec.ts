@@ -194,7 +194,7 @@ test("everything stays on the screen at each step", async ({ page }) => {
     window.__running.plan("crates");
   });
   await page.locator("#sail").scrollIntoViewIfNeeded();
-  await fits(["#sail", "#hint"]);
+  await fits(["#sail", "#hint", "#zoomIn", "#zoomOut", "#fit"]);
   await setSail(page);
   await fits(["#sig", "#ghost", "#ask", "#pause", "#mute", "#fast", "#info"]);
   await page.waitForTimeout(700);
@@ -433,4 +433,61 @@ test("hints run out, and the chart says what a bad line will cost", async ({ pag
   // An idea that leads nowhere isn't charged, so ask until the second one is spent
   for (let i = 0; i < 20 && (await page.locator("#hint").isEnabled()); i += 1) await askHint(page);
   await expect(page.locator("#hint")).toBeDisabled();
+});
+
+test("the map zooms with two fingers and moves with one, without touching the line", async ({ page, hasTouch }) => {
+  test.skip(!hasTouch, "needs a touch screen");
+  await toChart(page);
+  const look = (): Promise<{ zoom: number; at: { x: number; y: number } }> => page.evaluate(() => window.__running.chart.looking);
+  const dots = (): Promise<number> => page.evaluate(() => window.__running.chart.dots().length);
+  const map = (await page.locator("#zoom").boundingBox())!;
+  const [x, y] = [150, Math.round(map.y / 2)];
+  await expect(page.locator("#zoomTip")).toBeVisible();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: number[][]): Promise<unknown> => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([px, py], id) => ({ x: px!, y: py!, id })) });
+  await touch("touchStart", [[x - 20, y], [x + 20, y]]);
+  for (let i = 1; i <= 5; i += 1) await touch("touchMove", [[x - 20 - i * 10, y], [x + 20 + i * 10, y]]);
+  await touch("touchEnd", []);
+  const near = await look();
+  expect(near.zoom).toBeGreaterThan(2.5);
+  expect(await dots()).toBe(0);
+  await expect(page.locator("#zoomTip")).toBeHidden();
+  // Drag from a spot with no line under it
+  const clear = await page.evaluate(() => {
+    const c = window.__running.chart as unknown as { frame(): { k: number; x: number; y: number; w: number; h: number }; route: Array<{ x: number; y: number }> };
+    const f = c.frame();
+    for (let py = 60; py < f.h - 60; py += 20) for (let px = 40; px < f.w - 40; px += 20) if (c.route.every((s) => Math.hypot(f.x + s.x * f.k - px, f.y + s.y * f.k - py) > 60)) return [px, py];
+    return null;
+  });
+  expect(clear).not.toBeNull();
+  await touch("touchStart", [clear!]);
+  for (let i = 1; i <= 4; i += 1) await touch("touchMove", [[clear![0]! + i * 8, clear![1]! + i * 4]]);
+  await touch("touchEnd", []);
+  expect((await look()).at).not.toEqual(near.at);
+  expect(await dots()).toBe(0);
+  await page.waitForTimeout(400);
+  await page.locator("#fit").click();
+  expect((await look()).zoom).toBe(1);
+});
+
+test("zoom buttons go to the trouble, a bend lands where the finger is, and the panel can shrink", async ({ page }) => {
+  await toChart(page);
+  await page.locator("#zoomIn").click();
+  expect((await page.evaluate(() => window.__running.chart.looking)).zoom).toBe(2);
+  await expect(page.locator("#zoomOut")).toBeEnabled();
+  const size = page.viewportSize()!;
+  const grip = (await page.evaluate(() => window.__running.chart.handles())).find((h) => h.x > 30 && h.x < size.width - 340 * Number(size.width > 700) - 30 && h.y > 60 && h.y < size.height * (size.width > 700 ? 0.7 : 0.35));
+  expect(grip).toBeDefined();
+  await page.mouse.move(grip!.x, grip!.y);
+  await page.mouse.down();
+  await page.mouse.move(grip!.x + 12, grip!.y + 30, { steps: 3 });
+  const dot = (await page.evaluate(() => window.__running.chart.dots()))[0]!;
+  await page.mouse.up();
+  expect(Math.hypot(dot.x - grip!.x - 12, dot.y - grip!.y - 30)).toBeLessThan(2);
+  if (size.width < 700) {
+    const tall = (await page.locator("#plan").boundingBox())!.height;
+    await page.locator("#big").click();
+    expect((await page.locator("#plan").boundingBox())!.height).toBeLessThan(tall - 40);
+    await expect(page.locator("#sail")).toBeVisible();
+  }
 });

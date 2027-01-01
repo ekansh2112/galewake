@@ -21,6 +21,8 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 const SAVE = "running-dark.run";
 /** Set once the first-run guide has been read. */
 const SEEN = "running-dark.seen";
+/** Set once the map has been zoomed, so the tip about it goes. */
+const ZOOMED = "running-dark.zoomed";
 /** How things stood when this sea began, to try it again after losing. */
 const SEA = "running-dark.sea";
 /** What outlives a run: endings seen, and the best of the other two modes. */
@@ -103,7 +105,16 @@ export class Game {
       } else if (this.mode === "sea" && now(this.trip.v) > 0.5) this.openOrders(null);
     });
     canvas.addEventListener("pointermove", (e) => this.mode === "chart" && this.chart.drag(e));
-    addEventListener("pointerup", () => this.chart.drop());
+    for (const end of ["pointerup", "pointercancel"] as const) addEventListener(end, (e) => this.chart.drop(e));
+    canvas.addEventListener(
+      "wheel",
+      (e) => {
+        if (this.mode !== "chart") return;
+        e.preventDefault();
+        this.chart.wheel(e);
+      },
+      { passive: false },
+    );
     addEventListener("resize", () => this.view.resize());
     addEventListener("keydown", (e) => {
       if (e.repeat || (e.target as HTMLElement).tagName === "INPUT") return;
@@ -438,9 +449,9 @@ export class Game {
     });
   }
   /** What the chart needs to know about photos and the mate's help. */
-  private help(): Pick<ChartOptions, "limit" | "photos" | "hints" | "whole" | "onHint"> {
+  private help(): Pick<ChartOptions, "tip" | "onZoom" | "limit" | "photos" | "hints" | "whole" | "onHint"> {
     const { trip, c } = this;
-    return { limit: photoLimit(c), photos: trip.v.photos, hints: trip.hints, whole: c.ease === "calm", onHint: () => (trip.hints -= 1) };
+    return { tip: !store.get<boolean>(ZOOMED), onZoom: () => store.set(ZOOMED, true), limit: photoLimit(c), photos: trip.v.photos, hints: trip.hints, whole: c.ease === "calm", onHint: () => (trip.hints -= 1) };
   }
   private toSea(): void {
     this.mode = "sea";

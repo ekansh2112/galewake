@@ -57,3 +57,8 @@ h1,h2,button,.n{font-family:"Chakra Petch",system-ui,sans-serif}
 @keyframes alarm{50%{background:#ff5a4d;color:#150f14}}
 .guide{text-align:left;font-size:17px}.guide ol{margin:0;padding-left:0;list-style:none;display:grid;gap:10px}.guide li b{display:block;font:700 18px "Chakra Petch",sans-serif}
 #verdict{font-weight:600}#verdict.bad{color:#ffb3aa}#end .alt small{display:block;font:400 13px Barlow,sans-serif}
+/* The chart's zoom buttons, and the smaller panel that gives the map more room */
+#zoom{display:none;position:absolute;gap:6px}.ch #zoom{display:flex}
+#zoom button{width:44px;min-height:44px;padding:0;display:grid;place-items:center;border-radius:12px;background:#05221fe0;color:#e6f7ee}#zoom button[aria-pressed=true]{background:#c9ffe4;color:#05221f}#big[aria-pressed=true] svg{transform:rotate(180deg)}#zoom button:disabled{opacity:.45}
+#zoomTip{position:absolute;left:8px;top:44px;background:#05221fe8;color:#e6f7ee;border-radius:10px;padding:7px 12px;font-weight:600;font-size:15px;pointer-events:none;max-width:260px}body :not(.ch)>#zoomTip{display:none}
+#plan.small p:not(#verdict),#plan.small #stand{display:none}#plan.small #chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#plan.small #chips button{flex:none}
