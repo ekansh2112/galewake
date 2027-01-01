@@ -40,6 +40,12 @@ tap "Sail"; sleep 6; shot 6-at-sea
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 sleep 4; shot 7-sideways
+# Two thousand random taps and swipes, upright and sideways. Any crash or freeze ends it with an error.
+adb shell settings put system user_rotation 0
+adb shell monkey -p "$app" --pct-touch 75 --pct-motion 20 --pct-rotation 5 --throttle 60 -s 7 2000 > smoke/monkey.txt 2>&1 || true
+tail -3 smoke/monkey.txt
+if grep -qE "CRASH|NOT RESPONDING|aborted" smoke/monkey.txt; then grep -E -A12 "CRASH|NOT RESPONDING" smoke/monkey.txt | head -40; fi
+echo "Why the app has stopped before, if it has:"; adb shell dumpsys activity exit-info "$app" | grep -E "reason=|description=" | head || true
 adb shell dumpsys gfxinfo "$app" > smoke/frames.txt || true
 adb logcat -d > smoke/logcat.txt
 if grep -E "FATAL EXCEPTION|ANR in $app|Uncaught (Type|Reference|Syntax)Error" smoke/logcat.txt; then exit 1; fi
