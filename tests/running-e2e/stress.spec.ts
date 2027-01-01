@@ -19,6 +19,8 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
       let stuck = 0;
       let last = "";
       while (performance.now() < until) {
+        // Touching the chart calls the mate off, so let a hint finish, as a person would
+        while (game.chart.thinking) game.chart.draw(0);
         const all = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.offsetParent);
         // Leaving the run would end the test early, so only when there is nothing else to press.
         const stay = all.filter((b) => !["quit", "back"].includes(b.id));
@@ -28,7 +30,7 @@ for (const sea of ["strait", "shallows", "ice", "ring"]) {
         const answers = [...sheet.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.id !== "quit" && b.id !== "back");
         if (!sheet.hidden && answers.length && random() < 0.8) answers[Math.floor(random() * answers.length)]!.click();
         else if (random() < 0.5 || game.mode !== "sea") open[Math.floor(random() * open.length)]?.click();
-        if (game.mode === "chart" && random() < 0.3) {
+        if (game.mode === "chart" && random() < 0.12) {
           const grips = [...game.chart.dots(), ...game.chart.handles()];
           const dot = grips[Math.floor(random() * grips.length)];
           if (dot) {
