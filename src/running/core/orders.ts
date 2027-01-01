@@ -137,8 +137,12 @@ export function* hinting(v: Voyage, marks: readonly Mark[], random: () => number
   // The first idea on a bare line: use the lane. It isn't an answer yet, but it's where one starts.
   if (start.length > marks.length && risk(forecast(v, routeOf(v, start), false, false)) < risk(forecast(v, routeOf(v, marks), false, false))) return start;
   const change = yield* oneChange(v, start, random, whole ? 260 : 50);
-  if (change || !whole) return change;
-  return (yield* newLine(v, start, random, 700)) ?? (yield* newLine(v, start, random, 700));
+  if (!whole || (change && !onRock(v, change))) return change;
+  const line = onRock(v, start) ? null : yield* newLine(v, start, random, 700);
+  if (line) return line;
+  // A hopeless tangle: forget the bends and start again along the lane
+  const fresh = withBends(v, marks.filter((m) => m.fixed));
+  return (yield* newLine(v, fresh, random, 700)) ?? (yield* newLine(v, fresh, random, 700)) ?? (onRock(v, marks) ? yield* oneChange(v, fresh, random, 400) : null);
 }
 /** Gives every bare stretch dots to bend it by: along the lane near a port, in the middle elsewhere. */
 export function withBends(v: Voyage, marks: readonly Mark[]): Mark[] {

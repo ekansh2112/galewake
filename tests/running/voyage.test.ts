@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hint, marksFromHere, ordersFor } from "../../src/running/core/orders.ts";
 import { TICK, dist, inLane, seeded } from "../../src/running/core/sea.ts";
-import { carefulSignal, castGhost, laneLine, forecast, risk, routeOf, setRoute, shipAt, tick, type Voyage } from "../../src/running/core/voyage.ts";
+import { firstLine, carefulSignal, castGhost, laneLine, forecast, risk, routeOf, setRoute, shipAt, tick, type Voyage, type Mark } from "../../src/running/core/voyage.ts";
 import { ALL, begin, live } from "./nights.ts";
 
 describe("the chart keeps its promises", () => {
@@ -75,6 +75,23 @@ describe("routes", () => {
     expect(better).not.toBeNull();
     expect(risk(forecast(v, routeOf(v, better!)))).toBeLessThan(risk(forecast(v, routeOf(v, marks))));
   });
+});
+
+describe("a hopeless tangle", () => {
+  it("on Calm, the mate always gets the line off the rocks", () => {
+    for (let seed = 1; seed <= 6; seed += 1) {
+      const random = seeded(seed * 31);
+      const v = begin(3);
+      let marks: Mark[] = firstLine(v);
+      while (marks.length < 16) {
+        const i = 1 + Math.floor(random() * (marks.length - 1));
+        const [a, b] = [marks[i - 1]!, marks[i]!];
+        marks.splice(i, 0, { x: (a.x + b.x) / 2 + (random() - 0.5) * 400, y: (a.y + b.y) / 2 + (random() - 0.5) * 400 });
+      }
+      marks = hint(v, marks, random) ?? marks;
+      expect(forecast(v, routeOf(v, marks)).rocks).toBe(false);
+    }
+  }, 30_000);
 });
 
 describe("rules at sea", () => {

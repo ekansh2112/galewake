@@ -62,6 +62,8 @@ export class Chart {
   private readonly fingers = new Map<number, Pt>();
   private pinch: { d: number; zoom: number; on: Pt } | null = null;
   private lastTap = { t: -1, x: 0, y: 0 };
+  /** The line before each change, for Undo. */
+  private past: Mark[][] = [];
   /** Explain zooming until it's been used once. */
   private tip = false;
   private small = false;
@@ -80,6 +82,13 @@ export class Chart {
     });
     press("zoomOut", () => this.zoomBy(1 / 1.5));
     press("fit", () => this.fit());
+    press("undo", () => {
+      const before = this.past.pop();
+      if (!before) return;
+      this.marks = before;
+      sound.tone(420, 0.08, "triangle", 0.05, 340);
+      this.judge();
+    });
     press("big", () => {
       this.small = !this.small;
       this.layout();
@@ -122,6 +131,7 @@ export class Chart {
     Object.assign(this, { v, marks, options, playing: false, moved: false, held: -1, down: null });
     this.panel.hidden = false;
     this.fingers.clear();
+    this.past = [];
     this.pinch = null;
     this.tip = options.tip;
     this.small = false;
@@ -234,6 +244,7 @@ export class Chart {
       if (step.value) {
         this.options.hints -= 1;
         this.options.onHint();
+        this.remember();
         this.marks = step.value;
         this.moved = true;
         this.judge();
@@ -326,6 +337,7 @@ export class Chart {
       const { after, d } = this.stretch(at);
       const onLine = Math.min(d, ...this.route.filter((_, i) => i % 6 === 0).map((s) => dist(s, at)));
       if (onLine < 34 / k) {
+        this.remember();
         this.marks.splice(after + 1, 0, { x: clamp(at.x, 545, 2115), y: clamp(at.y, 60, 1440) });
         this.held = after + 1;
         this.moved = true;
@@ -347,6 +359,7 @@ export class Chart {
   /** A second finger: whatever the first one had hold of is let go, and the map follows both. */
   private startPinch(): void {
     if (this.held >= 0 && this.down && !this.down.old && !this.down.moved) {
+      this.past.pop();
       this.marks.splice(this.held, 1);
       this.judge();
     }
@@ -381,8 +394,12 @@ export class Chart {
     }
     if (this.held < 0 || !this.down) return;
     if (!this.down.moved && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 6) return;
+    if (!this.down.moved && this.down.old) this.remember();
     this.down.moved = true;
     this.pull(is);
+  }
+  private remember(): void {
+    this.past.push(this.marks.map((m) => ({ ...m })));
   }
   private pull(to: Pt): void {
     const { k, x, y } = this.frame();
@@ -414,6 +431,7 @@ export class Chart {
     }
     // A tap on a dot, without moving it, takes the bend out again
     if (this.held >= 0 && this.down?.old && !this.down.moved) {
+      this.remember();
       this.marks.splice(this.held, 1);
       sound.tone(320, 0.08, "triangle", 0.05);
       this.judge();
@@ -788,6 +806,7 @@ export class Chart {
     box.style.right = `${this.view.width - V.w + 8}px`;
     box.style.bottom = `${this.view.height - V.h + 8}px`;
     document.getElementById("big")!.hidden = side;
+    (document.getElementById("undo") as HTMLButtonElement).disabled = !this.past.length;
     (document.getElementById("zoomOut") as HTMLButtonElement).disabled = this.zoom <= 1;
     (document.getElementById("zoomIn") as HTMLButtonElement).disabled = this.zoom >= MAX_ZOOM;
     const tip = document.getElementById("zoomTip")!;

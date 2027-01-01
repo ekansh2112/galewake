@@ -113,6 +113,11 @@ test("pulling the line makes a bend, tapping it takes it out, and the slider mov
   expect(bend.length).toBe(1);
   await page.mouse.click(bend[0]!.x, bend[0]!.y);
   expect(await page.evaluate(() => window.__running.chart.dots().length)).toBe(0);
+  // Undo brings it back, then takes it away again, as far as the bare line
+  await page.locator("#undo").click();
+  expect(await page.evaluate(() => window.__running.chart.dots())).toEqual(bend);
+  await page.locator("#undo").click();
+  await expect(page.locator("#undo")).toBeDisabled();
   expect(await page.locator("#chips").textContent()).toBe(chips);
   await page.locator("#go").click();
   const t = Number(await page.locator("#when").inputValue());
@@ -194,7 +199,7 @@ test("everything stays on the screen at each step", async ({ page }) => {
     window.__running.plan("crates");
   });
   await page.locator("#sail").scrollIntoViewIfNeeded();
-  await fits(["#sail", "#hint", "#zoomIn", "#zoomOut", "#fit"]);
+  await fits(["#sail", "#hint", "#zoomIn", "#zoomOut", "#fit", "#undo"]);
   await setSail(page);
   await fits(["#sig", "#ghost", "#ask", "#pause", "#mute", "#fast", "#info"]);
   await page.waitForTimeout(700);
