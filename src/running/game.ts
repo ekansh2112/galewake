@@ -568,6 +568,7 @@ export class Game {
       trip.helped = true;
       sound.chord([392, 494, 587], 0.05);
       this.say("They’re aboard. Two fishermen, and a dog nobody mentioned.", 5);
+      this.late("They’re aboard, but ");
     }
     this.view.beforeTick(v);
     const events = tick(v);
@@ -667,6 +668,14 @@ export class Game {
     return true;
   }
 
+  /** After a delay: if the plan no longer fits the satellites, say so, and what to do about it. */
+  private late(before = ""): void {
+    const { v } = this.trip;
+    if (!forecast(v, v.route.slice(v.leg), false, false).open) return;
+    this.say(`${before}${before ? "you" : "You"}’re late for your satellites. Tap Orders and redraw the line.`, 9);
+    sound.tone(520, 0.25, "triangle", 0.06, 390);
+  }
+
   // ---------- Surprises ----------
   private surprise(what: SurpriseKind): boolean {
     const { trip } = this;
@@ -700,7 +709,7 @@ export class Game {
       this.sheet(
         `<p>From the engine room</p><h2>“She’s losing oil, captain.”</h2><p>Every satellite on your chart was timed for a healthy engine.</p>
         <button class="alt" id="mend"><b>Stop and mend it</b>Dead in the water for 7 seconds, and quiet.</button><button class="alt" id="limp"><b>Nurse her home</b>Keep moving, but everything from here takes a quarter longer.</button>`,
-        { mend: () => { mend(v, 7); on(); }, limp: () => { limp(v); on(); } },
+        { mend: () => { mend(v, 7); on(); this.late(); }, limp: () => { limp(v); on(); this.late(); } },
       );
       return true;
     }

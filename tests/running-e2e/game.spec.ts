@@ -228,6 +228,8 @@ async function oneTry(page: Page, pick: number): Promise<void> {
   await page.locator('[id^="cargo-"]').nth(pick).click();
   for (let i = 0; i < 12 && (await page.locator("#hint").isEnabled()); i += 1) await askHint(page);
   await setSail(page);
+  // Surprises need a redraw, and have their own test
+  await page.evaluate(() => (window.__running.trip.v.surprises = []));
   const seen: string[] = [];
   for (let turn = 0; turn < 60; turn += 1) {
     const what = await sailOn(page);
@@ -576,4 +578,17 @@ test("dawn ends a night that has gone on too long", async ({ page }) => {
   });
   await expect(page.locator(".card h2")).toHaveText("Caught", { timeout: 5000 });
   await expect(page.locator(".card")).toContainText("The sun came up");
+});
+
+test("a delay that breaks the plan says so, and how to fix it", async ({ page }) => {
+  await toChart(page);
+  await cleanPlan(page);
+  await setSail(page);
+  await page.evaluate(() => Object.assign(window.__running.trip.v, { patrols: [], surprises: [{ at: 3, kind: "engine" }] }));
+  await sailOn(page);
+  await page.locator("#mend").click();
+  await expect(page.locator("#say")).toContainText("You’re late for your satellites. Tap Orders and redraw the line.");
+  await page.locator("#ask").click();
+  await page.locator("#redraw").click();
+  await expect(page.locator("#chips .bad").first()).toBeVisible();
 });

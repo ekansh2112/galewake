@@ -2,7 +2,7 @@
 
 Status (1 January 2027): **the whole game is playable from start to ending**: four seas, 32 nights, crew, port scenes, five endings, a daily run and endless nights (`npm run dev:running`, http://localhost:5174/running-dark.html). The owner approved step 1, asked for the rest to be built and tested without replaying it each time, and has not yet judged steps 2 to 6. There is no way to skip ahead: the owner had it removed because it kills the fun.
 
-Left to do: a real phone (never tested on one), the release work in step 7, and whatever the owner changes after playing.
+Live at **https://runningdark.projectbase.tech** since 1 January 2027, after the owner approved the phone test build. Left to do: the store accounts and keys (Google's upload key, Apple's developer account), then the store releases.
 
 **The look is settled: the prototype's.** A heavier pixel art version of the sea was built and the owner turned it down as overkill for a planning game ("the prototype looked much better"). It was removed (it is in git history at `0bf6a60`). Keep the screen calm: flat water, simple shapes, nothing that competes with the plan.
 
@@ -136,6 +136,8 @@ Real countries, leaders or wars. Sword fights, shooting, online play, full 3D, a
 - `src/running/game.ts`: the run of the game (port, chart, sea, orders, boarding, morning).
 - `src/running/view`: drawing (plain canvas, no game engine), the chart table and sound. `src/running/core/story.ts` holds everything you read.
 - `running-app`: the phone shell (Capacitor, `tech.projectbase.runningdark`, separate from Galewake's). `npm run app:running` builds the game and copies it in. The workflow "Running Dark test APK" builds the APK and plays into the first night on an Android 14 emulator. `scripts/running-icons.mjs` draws the icons and store pictures.
+- **Web:** the Worker `running-dark` in the same Cloudflare account as `galewake`, source and update steps in `deploy/running-dark-worker.js`, build in `deploy/running-dark`. Its files are kept in the KV namespace `running-dark-files`.
+- **Phones:** "Running Dark test APK" builds a release APK and a Google Play bundle. Play accepts the bundle once the secrets `RUNNING_DARK_KEYSTORE_BASE64` and `RUNNING_DARK_KEYSTORE_PASSWORD` exist (key alias `upload`). "Running Dark iPhone build" runs the app on a simulator and builds it unsigned.
 - `src/running/core/layouts.ts` holds the satellite timing, clouds and buyers of each night. `scripts/tune-running.sh` searches for fair ones. Run it again after any change to patrols, satellites, ice, tides or drones, because old layouts can stop having a clean route (the tests say which).
 - Checks: `npx vitest run tests/running` and `npm run test:e2e:running` (plays all 32 nights on three screen sizes and taps at random in every sea).
 
