@@ -201,6 +201,8 @@ export class SeaScene extends Phaser.Scene {
     this.cam.x = lerp(this.cam.x, px(me.x) + Math.sin(me.a) * ahead, ease);
     this.cam.y = lerp(this.cam.y, px(me.y) - Math.cos(me.a) * ahead, ease);
     const { width, height } = this.scale;
+    // Never look past the far edge of either coast.
+    this.cam.x = Phaser.Math.Clamp(this.cam.x, px(215) - 176 + width / 2, px(2385) + 176 - width / 2);
     const left = this.cam.x - width / 2;
     const top = this.cam.y - height / 2;
     const sx = Math.floor(left);
