@@ -6,7 +6,7 @@ This file stands on its own. It is written for a new agent (Claude Code or any o
 
 ## 0. New direction (1 January 2027)
 
-The owner has dropped the Galewake pirate concept and chosen a new game, **Running Dark**, which reuses this engine. Three ideas were prototyped as single web pages (`prototypes/`): Running Dark (chosen), Golden Hour (a bank fraud detective game, second choice) and Last Ballot (dropped). The plan is `docs/RUNNING_DARK_PLAN.md` and is waiting for the owner's approval; its step 1 comes first. Everything below describes Galewake, which stays as it is.
+The owner has dropped the Galewake pirate concept and chosen a new game, **Running Dark**, which reuses this engine. Three ideas were prototyped as single web pages (`prototypes/`): Running Dark (chosen), Golden Hour (a bank fraud detective game, second choice) and Last Ballot (dropped). The plan is `docs/RUNNING_DARK_PLAN.md`; step 1 (the chase) is built in the prototype and waits for the owner's verdict before step 2. Everything below describes Galewake, which stays as it is.
 
 ## 1. Start here
 

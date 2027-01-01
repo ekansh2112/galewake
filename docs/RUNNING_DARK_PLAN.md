@@ -1,6 +1,6 @@
 # Running Dark: game plan
 
-Status: proposal, waiting for the owner's approval. Playable prototype: `prototypes/running-dark.html` (open it in a browser).
+Status: the owner approved starting step 1 on 1 January 2027. Step 1 (the chase) is built in `prototypes/running-dark.html` (open it in a browser) and is waiting for the owner's verdict. Step 2 has not started.
 
 ## The game in one sentence
 
@@ -17,7 +17,7 @@ Anything that serves none of these four stays out of the game.
 
 ## Being chased: how it works now, and what replaces it
 
-**In the prototype.** A patrol sees what is inside its cone. Cloud more than halves how far it sees, and a ghost draws it away. If it still chases, it is faster than the tanker (76 against 64), so the player has to tap the sea to steer by hand, then press "Back to my route". Three problems:
+**In the first prototypes (before step 1).** A patrol sees what is inside its cone. Cloud more than halves how far it sees, and a ghost draws it away. If it still chases, it is faster than the tanker (76 against 64), so the player has to tap the sea to steer by hand, then press "Back to my route". Three problems:
 
 - The chart shows where patrols circle, but not where they'll be at a given moment, so nobody can plan around them.
 - Steering by hand throws the plan away: the ship is late for every satellite after that.
@@ -38,9 +38,17 @@ Anything that serves none of these four stays out of the game.
 | Signal on, act innocent | The lane is close | They know where you are |
 | Let them board | The story holds up | Risk the cargo |
 
-Direct steering stays as an option in settings, off by default.
+Step 1 has no hand steering at all. Whether to offer it in settings is still open.
 
 **Where surprise comes from**, so a perfect plan still has drama: a patrol the chart didn't know about, cloud that drifts off the forecast, an engine fault, a distress call from another ship, Renn changing her mind. At most two a night.
+
+**What step 1 measured** (bots, five nights, 170,000 to pay off): ignoring patrols earned 82,000 to 110,000; a lazy route with good orders 170,000 to 180,000; planning and good orders 191,000 to 269,000. Depending on the night, 58 to 100 % of sightings had at least one order that got away, and no order was best everywhere.
+
+**Not in step 1 yet:** engine faults, distress calls and cloud that leaves the forecast. The only surprise is one patrol whose position is unknown.
+
+## Does this game already exist?
+
+Searched on 1 January 2027 by theme, mechanic and store; no match found. Most store pages could not be opened from the build machine, so this rests on search results. Nearest games: **Bootleg Steamer** (PC, 2024: a Prohibition smuggling captain who evades the Coast Guard and upgrades the ship), **Blockade Runner** (PC, 2026: a free, one hour space game where you set a path past guards), **Starsector** (PC: a space game where smuggling works better with the transponder off), and several 2026 browser games about the Strait of Hormuz (minesweeper, combat, traffic control). None combines a planned route, timed satellites, a tracking signal, a rival who learns and a linked story.
 
 ## One night, about six minutes
 
