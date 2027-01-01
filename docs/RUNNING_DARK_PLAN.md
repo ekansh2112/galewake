@@ -1,6 +1,8 @@
 # Running Dark: game plan
 
-Status (1 January 2027): step 1 (the chase) approved by the owner. **Step 2 (the first sea) has started.** Done: the rules and eight nights (`src/running/core`, tests in `tests/running`). Waiting for the owner's approval: the sea screen in its final look (`npm run dev:running`, http://localhost:5174/running-dark.html). Not started: chart, orders, boarding and port screens, story text for eight nights, music and sound, engine faults and distress calls.
+Status (1 January 2027): step 1 (the chase) approved. **Step 2 (the first sea) is playable from start to ending**: eight nights, all screens, story text (`npm run dev:running`, http://localhost:5174/running-dark.html). Waiting for the owner's verdict. Still to do in step 2: music, engine faults and distress calls, and a test on a real phone.
+
+**The look is settled: the prototype's.** A heavier pixel art version of the sea was built and the owner turned it down as overkill for a planning game ("the prototype looked much better"). It was removed (it is in git history at `0bf6a60`). Keep the screen calm: flat water, simple shapes, nothing that competes with the plan.
 
 ## The game in one sentence
 
@@ -98,7 +100,7 @@ The three in the prototype, plus: second ghost, quiet engine, dark paint, better
 
 ### How much there is to write and draw
 
-About 120 news lines, 32 entries in Renn's log, 30 short port scenes and 5 endings: 12,000 to 15,000 words. Four sea palettes, six ships, eight portraits, four ports. Five pieces of music.
+About 120 news lines, 32 entries in Renn's log, 30 short port scenes and 5 endings: 12,000 to 15,000 words. Four sea palettes and a few ships, in the same simple style. Five pieces of music.
 
 ### Not in the game
 
@@ -107,12 +109,12 @@ Real countries, leaders or wars. Sword fights, shooting, online play, full 3D, a
 ## How it's built
 
 - `src/running/core`: all rules, no graphics. `tick()` in `voyage.ts` is the only thing that moves time, for the live night and for every forecast, so the chart can't be wrong about patrols it knows.
-- `src/running/view`: the sea (Phaser) and the instruments over it (HTML). The sea is drawn at a half to a third of the screen's resolution and scaled up, which is the style and also keeps cheap phones fast.
-- `scripts/running-art.mjs` (`npm run art:running`) draws every picture: voxel ships lit by the moon in 48 directions, islands, harbours, clouds and water.
+- `src/running/game.ts`: the run of the game (port, chart, sea, orders, boarding, morning).
+- `src/running/view`: drawing (plain canvas, no game engine), the chart table and sound. `src/running/core/story.ts` holds everything you read.
 - Checks: `npx vitest run tests/running` and `npm run test:e2e:running`.
 
-- In this repository, on the same engine (TypeScript, Phaser, Capacitor). Galewake stays as it is on its own branch.
-- **Kept from Galewake:** stacked 2.5D ships, sea rendering, day and night, sound engine, saves, touch handling, HUD parts, tests, Android build, web demo. Roughly a third of the code.
+- In this repository, in TypeScript. It doesn't need Phaser: the look is simple enough for a plain canvas, and the whole game is about 65 KB. Galewake stays as it is on its own branch.
+- **Kept from Galewake:** stacked 2.5D ships, the patrol and heat ideas, the test setup, the Android build and the web demo setup. Less than first planned, because the game turned out simpler than Galewake.
 - **New:** chart, route and time prediction, patrol schedules, orders, Renn's memory, story and port screens. All rules are plain code without graphics, so they can be unit tested.
 - **Fair charts:** every night's layout is checked by a test that proves a clean route exists and that the chart's prediction matches the real trip.
 
@@ -123,7 +125,7 @@ Nothing starts until the step before it is approved.
 | Step | What you get | The question it answers |
 |---|---|---|
 | **1. The chase** | Prototype with patrol times on the chart, standing orders, slow time and redrawing | Is being chased as good as planning? |
-| **2. First sea** | The Strait, 8 nights, in the real engine with final art, sound and one port | Would a stranger finish it and want more? |
+| **2. First sea** | The Strait, 8 nights, in the prototype's look, with sound and one port | Would a stranger finish it and want more? |
 | **3. Ship and people** | All upgrades, crew, the three sides, port scenes | Do choices feel like they matter? |
 | **4. The Shallows** | Second sea | Is the chart still a fresh puzzle? |
 | **5. The Ice and The Ring** | Third and fourth seas, all endings | Does the story land? |

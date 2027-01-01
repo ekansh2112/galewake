@@ -1,0 +1,417 @@
+// The chart table: draw a line, slide the time, and see where everyone will be.
+import type { Standing } from "../core/campaign.ts";
+import { hint } from "../core/orders.ts";
+import { ISLES, LANE_HALF, PORT_A, PORT_B, RADAR, TICK, clamp, dist, laneY, type Pt, type Sample } from "../core/sea.ts";
+import { SIGHT, bandX, cloudX, forecast, now, routeOf, sightOf, stopAt, type Forecast, type Mark, type Meeting, type Voyage } from "../core/voyage.ts";
+import type { SeaView } from "./seaView.ts";
+import { sound } from "./sound.ts";
+
+export const STANDING: Record<Standing, string> = { ask: "Ask me", cloud: "Run for cloud", ghost: "Cast a ghost", hold: "Hold course" };
+export const clockOf = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const INK = "#1d2a33";
+const RED = "#c8321f";
+const GREEN = "#1f6b5c";
+const PASS: Record<Meeting, string> = { lane: "you’re in the lane", fleet: "among the boats", cloud: "under cloud", ghost: "sees your ghost", open: "sees you" };
+
+export interface ChartOptions {
+  title: string;
+  /** Opened at sea, to redraw what's left of the line. */
+  sea: boolean;
+  /** Explain the dots, for the very first chart. */
+  teach: boolean;
+  standing: Standing;
+  onStanding(s: Standing): void;
+  onSail(route: readonly Sample[]): void;
+}
+
+export class Chart {
+  private v!: Voyage;
+  private marks: Mark[] = [];
+  private options!: ChartOptions;
+  private route: Sample[] = [];
+  private f!: Forecast;
+  private t = 0;
+  private playing = false;
+  private moved = false;
+  private held = -1;
+  private time = 0;
+  private stuck = false;
+  private readonly panel = document.getElementById("plan")!;
+
+  constructor(private readonly view: SeaView) {}
+
+  open(v: Voyage, marks: Mark[], options: ChartOptions): void {
+    Object.assign(this, { v, marks, options, playing: false, moved: false, held: -1 });
+    this.panel.hidden = false;
+    this.judge();
+  }
+
+  private get end(): number {
+    return now(this.v) + this.f.seconds;
+  }
+
+  /** Works the line out again and jumps to the first trouble on it. */
+  private judge(): void {
+    this.stuck = false;
+    this.route = routeOf(this.v, this.marks);
+    this.f = forecast(this.v, this.route);
+    const first = [...this.f.satellites.filter((s) => s.how === "open"), ...this.f.seen].sort((a, b) => a.t - b.t)[0];
+    this.t = clamp(first?.t ?? now(this.v) + TICK, now(this.v), this.end);
+    this.write();
+  }
+
+  private write(): void {
+    const { f, options, v } = this;
+    const count = f.open + f.seen.length;
+    const mystery = v.patrols.some((p) => p.unknown);
+    const title = this.stuck
+      ? "No easy fix. Try moving two dots."
+      : f.rocks
+        ? "Your line runs onto rocks"
+        : f.boarded
+          ? `They’ll board you at ${clockOf(f.boarded.t)}`
+          : f.radar
+            ? "Port radar will see you"
+            : count
+              ? `${count} ${count === 1 ? "problem" : "problems"} on this line`
+              : mystery
+                ? "Clean, as far as you know"
+                : "A clean plan";
+    const note = options.teach && !this.moved ? "Drag the white dots. Slide the time to see where everyone will be." : v.night.stops.some((s) => s.vx) && !this.moved && !options.sea ? "A buyer is on the move. Your line meets her where she’ll be." : mystery && !options.sea ? "One patrol was last seen in the dashed circle. Nobody knows where it is now." : "";
+    const moments = [
+      ...f.satellites.map((s) => ({ t: s.t, text: `Satellite, ${PASS[s.how]}`, bad: s.how === "open" })),
+      ...f.seen.map((s) => ({ t: s.t, text: `${s.renn ? "Renn" : "A patrol"} sees you`, bad: true })),
+      ...(f.boarded ? [{ t: f.boarded.t, text: "Boarded", bad: true }] : []),
+    ].sort((a, b) => a.t - b.t);
+    const go = f.rocks ? "Move your line off the rocks" : options.sea ? "Sail the new line" : count || f.radar ? "Sail anyway" : "Sail it";
+    this.panel.innerHTML = `<h2>${title}</h2>${note ? `<p>${note}</p>` : ""}
+      <div id="time"><button id="go">${this.playing ? "Stop" : "Play"}</button><input type="range" id="when" aria-label="Time" min="${now(v)}" max="${this.end}" step="0.1" value="${this.t}"><span id="whenT">${clockOf(this.t)}</span></div>
+      <div id="chips">${moments.map((m, i) => `<button class="${m.bad ? "bad" : ""}" id="moment${i}">${clockOf(m.t)}<br>${m.text}</button>`).join("")}</div>
+      ${options.sea ? "" : `<div id="stand"><span>If we’re seen:</span>${(Object.keys(STANDING) as Standing[]).filter((s) => s !== "ghost" || v.night.ghost).map((s) => `<button id="stand-${s}" class="${options.standing === s ? "sel" : ""}">${STANDING[s]}</button>`).join("")}</div>`}
+      <div id="end"><button class="alt" id="hint" ${count || f.radar || f.rocks ? "" : "disabled"}>Hint</button><button class="go" id="sail" ${f.rocks ? "disabled" : ""}>${go}</button></div>`;
+    const on = (id: string, act: () => void): void => {
+      const b = document.getElementById(id);
+      if (b) b.onclick = act;
+    };
+    moments.forEach((m, i) => on(`moment${i}`, () => {
+      this.playing = false;
+      this.t = m.t;
+      this.write();
+    }));
+    document.getElementById("when")!.oninput = (e) => {
+      this.playing = false;
+      this.t = Number((e.target as HTMLInputElement).value);
+      document.getElementById("whenT")!.textContent = clockOf(this.t);
+    };
+    on("go", () => {
+      this.playing = !this.playing;
+      if (this.playing && this.t > this.end - 1) this.t = now(v);
+      this.write();
+    });
+    for (const s of Object.keys(STANDING) as Standing[]) on(`stand-${s}`, () => {
+      options.standing = s;
+      options.onStanding(s);
+      this.write();
+    });
+    on("hint", () => {
+      const better = hint(v, this.marks, Math.random);
+      sound.tone(better ? 640 : 200, 0.12, "triangle", 0.05);
+      if (better) {
+        this.marks = better;
+        this.moved = true;
+        this.judge();
+      } else {
+        this.stuck = true;
+        this.write();
+      }
+    });
+    on("sail", () => {
+      this.panel.hidden = true;
+      options.onSail(this.route);
+    });
+  }
+
+  // ---------- Dragging ----------
+  private frame(): { k: number; x: number; y: number; w: number; h: number } {
+    const { width, height } = this.view;
+    const side = width >= 700 && width >= height;
+    const w = width - (side ? 330 : 0);
+    const h = height - (side ? 0 : this.panel.offsetHeight);
+    const k = Math.min(w / 1620, (h - 56) / 960);
+    return { k, x: w / 2 - 1330 * k, y: 48 + (h - 56) / 2 - (this.v.south ? 1010 : 500) * k, w, h };
+  }
+  /** Where the draggable dots are on the page. Also used by the UI tests. */
+  dots(): Pt[] {
+    const { k, x, y } = this.frame();
+    return this.marks.flatMap((m) => (m.fixed ? [] : [{ x: x + m.x * k, y: y + m.y * k }]));
+  }
+  get clean(): boolean {
+    return !this.f.open && !this.f.seen.length && !this.f.boarded && !this.f.radar && !this.f.rocks;
+  }
+
+  grab(e: PointerEvent): void {
+    const { k, x, y } = this.frame();
+    const at = { x: (e.clientX - x) / k, y: (e.clientY - y) / k };
+    this.held = -1;
+    this.playing = false;
+    let near = 40 / k;
+    this.marks.forEach((m, i) => {
+      const d = dist(m, at);
+      if (!m.fixed && d < near) {
+        near = d;
+        this.held = i;
+      }
+    });
+    if (this.held >= 0) sound.tone(500, 0.05, "triangle", 0.04);
+  }
+  drag(e: PointerEvent): void {
+    if (this.held < 0) return;
+    const { k, x, y } = this.frame();
+    this.marks[this.held] = { x: clamp((e.clientX - x) / k, 545, 2115), y: clamp((e.clientY - y) / k, 60, 1440) };
+    this.moved = true;
+    this.judge();
+  }
+  drop(): void {
+    this.held = -1;
+  }
+
+  // ---------- Drawing ----------
+  draw(seconds: number): void {
+    const { v, f } = this;
+    this.time += seconds;
+    if (this.playing) {
+      this.t = Math.min(this.end, this.t + seconds * 7);
+      (document.getElementById("when") as HTMLInputElement).value = String(this.t);
+      document.getElementById("whenT")!.textContent = clockOf(this.t);
+      if (this.t >= this.end) {
+        this.playing = false;
+        this.write();
+      }
+    }
+    const g = this.view.g;
+    const V = this.frame();
+    const k = V.k;
+    const X = (x: number): number => V.x + x * k;
+    const Y = (y: number): number => V.y + y * k;
+    const t = this.t;
+    const index = clamp(Math.round((t - now(v)) / TICK), 0, f.trace.length - 1);
+    const size = clamp(38 * k, 13, 17);
+    const words = (text: string, x: number, y: number, color = INK, align: CanvasTextAlign = "center"): void => {
+      g.font = `700 ${size}px "Chakra Petch", sans-serif`;
+      g.textAlign = align;
+      g.fillStyle = color;
+      g.fillText(text, x, y);
+    };
+    const circle = (x: number, y: number, r: number): void => {
+      g.beginPath();
+      g.arc(x, y, r, 0, 7);
+    };
+    g.globalAlpha = 1;
+    g.fillStyle = "#d9d2ba";
+    g.fillRect(0, 0, this.view.width, this.view.height);
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, V.w, V.h);
+    g.clip();
+    g.fillStyle = "#e9e4d2";
+    g.fillRect(X(180), Y(20), 2240 * k, 1460 * k);
+    g.strokeStyle = "#1d2a3318";
+    g.lineWidth = 1;
+    for (let x = 200; x < 2420; x += 110) {
+      g.beginPath();
+      g.moveTo(X(x), Y(20));
+      g.lineTo(X(x), Y(1480));
+      g.stroke();
+    }
+    for (let y = 20; y < 1480; y += 110) {
+      g.beginPath();
+      g.moveTo(X(180), Y(y));
+      g.lineTo(X(2420), Y(y));
+      g.stroke();
+    }
+
+    // Lane, ports, islands
+    const lane = (offset: number, back = false): void => {
+      for (let i = 0; i <= 49; i += 1) {
+        const x = 320 + (back ? 49 - i : i) * 40;
+        g.lineTo(X(x), Y(laneY(x) + offset));
+      }
+    };
+    g.fillStyle = "#2f7d7026";
+    g.beginPath();
+    lane(-LANE_HALF);
+    lane(LANE_HALF, true);
+    g.fill();
+    g.strokeStyle = "#2f7d70";
+    g.lineWidth = 1.5;
+    g.setLineDash([3, 5]);
+    for (const o of [-LANE_HALF, LANE_HALF]) {
+      g.beginPath();
+      lane(o);
+      g.stroke();
+    }
+    g.strokeStyle = "#8a6d2f";
+    for (const p of [PORT_A, PORT_B]) {
+      circle(X(p.x), Y(p.y), RADAR * k);
+      g.stroke();
+    }
+    g.setLineDash([]);
+    g.fillStyle = "#b9b08f";
+    for (const i of ISLES) {
+      g.beginPath();
+      g.ellipse(X(i.x), Y(i.y), i.r * 1.1 * k, i.r * 0.95 * k, 0, 0, 7);
+      g.fill();
+    }
+    for (const c of v.clouds) {
+      g.fillStyle = "#5d86a04d";
+      g.strokeStyle = "#47708c";
+      g.beginPath();
+      g.ellipse(X(cloudX(c, t)), Y(c.y), 118 * c.size * k, 66 * c.size * k, 0, 0, 7);
+      g.fill();
+      g.stroke();
+    }
+    for (const q of v.fleets) {
+      g.fillStyle = "#2f7d7044";
+      g.strokeStyle = "#1f5a50";
+      g.lineWidth = 2;
+      circle(X(q.x), Y(q.y), 100 * k);
+      g.fill();
+      g.stroke();
+      words("Boats", X(q.x), Y(q.y) + 4, "#1f5a50");
+    }
+    words("Port radar", X(640), Y(v.south ? 1180 : 410), "#8a6d2f", "left");
+    words("Shipping lane", X(1300), Y(laneY(1300)) + size * 0.35, "#1f5a50");
+    const band = bandX(v, t);
+    if (band !== null) {
+      g.fillStyle = "#ffffffaa";
+      g.fillRect(X(band) - 12, Y(20), 24, 1460 * k);
+      g.fillStyle = INK;
+      g.fillRect(X(band) - 1, Y(20), 2, 1460 * k);
+    }
+
+    // Your line
+    g.strokeStyle = RED;
+    g.lineWidth = 3.5;
+    g.lineJoin = "round";
+    g.beginPath();
+    for (let i = 0; i < this.route.length; i += 3) g.lineTo(X(this.route[i]!.x), Y(this.route[i]!.y));
+    g.stroke();
+    // Moving buyers are met away from where they start, so their dot sits at the meeting.
+    const spots = this.marks.map((m): Mark => (m.stop === undefined ? m : { ...m, ...(this.route.find((s) => s.stop === m.stop) ?? m), stop: m.stop }));
+    g.lineWidth = 1;
+    g.globalAlpha = 0.45;
+    g.beginPath();
+    for (const m of spots) g.lineTo(X(m.x), Y(m.y));
+    g.stroke();
+    g.globalAlpha = 1;
+
+    // Patrols at this moment
+    g.lineWidth = 2;
+    for (const p of v.patrols.filter((q) => q.unknown)) {
+      const cx = p.beat.reduce((a, q) => a + q.x, 0) / p.beat.length;
+      const cy = p.beat.reduce((a, q) => a + q.y, 0) / p.beat.length;
+      g.strokeStyle = RED;
+      g.setLineDash([7, 7]);
+      circle(X(cx), Y(cy), 290 * k);
+      g.stroke();
+      g.setLineDash([]);
+      words("Last seen here", X(cx), Y(cy) + 5, RED);
+    }
+    v.patrols.filter((q) => !q.unknown).forEach((p, i) => {
+      const spot = f.trace[index]?.[i];
+      if (!spot) return;
+      const [x, y, a, mode] = spot;
+      g.strokeStyle = "#c8321f55";
+      g.lineWidth = 1.5;
+      g.setLineDash([4, 5]);
+      g.beginPath();
+      for (let j = 0; j < p.beat.length; j += 8) g.lineTo(X(p.beat[j]!.x), Y(p.beat[j]!.y));
+      g.closePath();
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = mode === "chase" ? "#c8321f77" : "#c8321f33";
+      g.beginPath();
+      g.moveTo(X(x), Y(y));
+      g.arc(X(x), Y(y), sightOf(v, p, "") * k, a - Math.PI / 2 - SIGHT.angle, a - Math.PI / 2 + SIGHT.angle);
+      g.fill();
+      g.save();
+      g.translate(X(x), Y(y));
+      g.rotate(a);
+      g.fillStyle = RED;
+      g.beginPath();
+      g.moveTo(0, -11);
+      g.lineTo(6, 7);
+      g.lineTo(-6, 7);
+      g.fill();
+      g.restore();
+      if (p.renn) words("Renn", X(x) + 10, Y(y) + 16, RED, "left");
+    });
+    v.night.stops.forEach((s, i) => {
+      if (!s.vx || i < v.stopsDone) return;
+      const at = stopAt(s, t);
+      const far = stopAt(s, this.end);
+      g.strokeStyle = INK;
+      g.lineWidth = 1.5;
+      g.setLineDash([2, 5]);
+      g.beginPath();
+      g.moveTo(X(at.x), Y(at.y));
+      g.lineTo(X(far.x), Y(far.y));
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = INK;
+      g.beginPath();
+      g.ellipse(X(at.x), Y(at.y), 9, 5, 0, 0, 7);
+      g.fill();
+    });
+
+    const pin = (q: Pt, label: string, bad: boolean): void => {
+      const x = clamp(X(q.x), 14, V.w - 14);
+      const y = Y(q.y);
+      g.fillStyle = bad ? RED : GREEN;
+      circle(x, y - 22, 11);
+      g.fill();
+      g.beginPath();
+      g.moveTo(x - 5, y - 13);
+      g.lineTo(x + 5, y - 13);
+      g.lineTo(x, y - 3);
+      g.fill();
+      g.fillStyle = "#fff";
+      g.font = '700 14px "Chakra Petch", sans-serif';
+      g.textAlign = "center";
+      g.fillText(label, x, y - 17);
+    };
+    f.satellites.forEach((s, i) => pin(s.at, String(i + 1), s.how === "open"));
+    f.seen.forEach((s) => pin(s.at, "!", true));
+    spots.forEach((m, i) => {
+      g.fillStyle = m.fixed ? INK : "#fff";
+      g.strokeStyle = RED;
+      g.lineWidth = 3.5;
+      circle(X(m.x), Y(m.y), m.fixed ? 7 : i === this.held ? 14 : 9 + (this.moved ? 0 : Math.sin(this.time * 4) * 1.5));
+      g.fill();
+      if (!m.fixed) g.stroke();
+      if (m.stop !== undefined) words(v.night.stops[m.stop]!.name, X(m.x), Y(m.y) + (v.south ? 26 : -14));
+    });
+    const me = this.route[clamp(Math.round((t - now(v)) / TICK), 0, this.route.length - 1)]!;
+    g.save();
+    g.translate(X(me.x), Y(me.y));
+    g.rotate(me.a);
+    g.fillStyle = INK;
+    g.strokeStyle = "#fff";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(0, -15);
+    g.quadraticCurveTo(8, -6, 6, 12);
+    g.lineTo(-6, 12);
+    g.quadraticCurveTo(-8, -6, 0, -15);
+    g.fill();
+    g.stroke();
+    g.restore();
+    if (!this.options.sea) words("From Aster", Math.max(8, X(PORT_A.x) - 12), Y(laneY(560)) + 30, INK, "left");
+    words("To Belmar", Math.min(V.w - 8, X(PORT_B.x) + 14), Y(laneY(2080)) + 34, INK, "right");
+    g.font = '700 20px "Chakra Petch", sans-serif';
+    g.textAlign = "left";
+    g.fillStyle = INK;
+    g.fillText(this.options.title, 14, 30);
+    g.restore();
+  }
+}

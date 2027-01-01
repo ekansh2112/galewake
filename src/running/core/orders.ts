@@ -1,5 +1,5 @@
 // What the captain can order when the plan breaks, each with its outcome worked out in advance.
-import { TICK, clamp, dist, inLane, laneY, walk, type Pt, type Sample } from "./sea.ts";
+import { TICK, onRocks, clamp, dist, inLane, laneY, walk, type Pt, type Sample } from "./sea.ts";
 import { cloudX, forecast, isClean, now, risk, routeOf, shipAt, type Forecast, type Mark, type Voyage } from "./voyage.ts";
 
 export type OrderId = "cloud" | "ghost" | "lane" | "still" | "hold";
@@ -89,6 +89,13 @@ export function ordersFor(v: Voyage): Order[] {
   return out;
 }
 
+/** The line to start from when it's redrawn at sea, kept off the rocks. */
+export function redrawn(v: Voyage, random: () => number): Mark[] {
+  const marks = marksFromHere(v);
+  return onRock(v, marks) ? (oneChange(v, marks, random, 400) ?? marks) : marks;
+}
+const onRock = (v: Voyage, marks: readonly Mark[]): boolean => routeOf(v, marks).some(onRocks);
+
 /** The marks to drag when the line is redrawn at sea. */
 export function marksFromHere(v: Voyage): Mark[] {
   const rest = v.route.slice(v.leg);
@@ -111,8 +118,15 @@ export function marksFromHere(v: Voyage): Mark[] {
   return marks;
 }
 
-/** One helpful change to the line, or null when no single change helps. */
-export function hint(v: Voyage, marks: readonly Mark[], random: () => number, tries = 260): Mark[] | null {
+/**
+ * What the first mate suggests: one helpful change, or, when no single change helps, a whole
+ * new line with no known risk. Null when even that can't be found quickly.
+ */
+export function hint(v: Voyage, marks: readonly Mark[], random: () => number): Mark[] | null {
+  return oneChange(v, marks, random) ?? solve(v, marks, random, 700)?.marks ?? solve(v, marks, random, 700)?.marks ?? null;
+}
+
+function oneChange(v: Voyage, marks: readonly Mark[], random: () => number, tries = 260): Mark[] | null {
   let top = risk(forecast(v, routeOf(v, marks))) - 2;
   let found: Mark[] | null = null;
   for (let n = 0; n < tries; n += 1) {

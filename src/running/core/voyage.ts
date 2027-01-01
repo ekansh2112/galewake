@@ -281,6 +281,15 @@ function movePatrol(v: Voyage, p: Patrol, q: Quarry): "seen" | "lost" | "board" 
   return sees && d < SIGHT.board ? "board" : event;
 }
 
+/** They believed you: this patrol leaves, and nobody bothers you for a moment. */
+export function letGo(v: Voyage, patrol: number): void {
+  const p = v.patrols[patrol]!;
+  p.busy = 12;
+  goBack(p);
+  v.shield = 7;
+  v.heat = Math.max(0, v.heat - 35);
+}
+
 /** The nearest free patrol goes to look at a place. */
 function sendPatrol(v: Voyage, at: Pt): void {
   const free = v.patrols.filter((p) => !p.busy && (p.mode === "patrol" || p.mode === "return"));

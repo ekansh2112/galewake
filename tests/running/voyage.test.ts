@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STRAIT } from "../../src/running/core/nights.ts";
-import { hint, marksFromHere, nudge, ordersFor, solve } from "../../src/running/core/orders.ts";
+import { hint, marksFromHere, nudge, ordersFor, redrawn, solve } from "../../src/running/core/orders.ts";
 import { PORT_B, TICK, dist, inLane, seeded } from "../../src/running/core/sea.ts";
 import { carefulSignal, castGhost, firstLine, forecast, isClean, now, risk, routeOf, setRoute, shipAt, startVoyage, tick, type Learned, type Voyage } from "../../src/running/core/voyage.ts";
 
@@ -64,7 +64,7 @@ describe("the chart keeps its promises", () => {
     const before = JSON.stringify({ ...v, route: 0 });
     forecast(v, v.route.slice(v.leg), true);
     ordersFor(v);
-    hint(v, marksFromHere(v), seeded(1), 20);
+    hint(v, marksFromHere(v), seeded(1));
     expect(JSON.stringify({ ...v, route: 0 })).toBe(before);
   });
 
@@ -126,6 +126,29 @@ describe("routes", () => {
     const better = hint(v, marks, seeded(3));
     expect(better).not.toBeNull();
     expect(risk(forecast(v, routeOf(v, better!)))).toBeLessThan(risk(forecast(v, routeOf(v, marks))));
+  });
+});
+
+describe("the first mate", () => {
+  STRAIT.forEach((_, n) => {
+    it(`night ${n + 1}: pressing Hint leads to a clean line`, () => {
+      const random = seeded(9 + n);
+      const v = begin(n);
+      let marks = firstLine(v);
+      for (let i = 0; i < 12 && !isClean(forecast(v, routeOf(v, marks))); i += 1) marks = hint(v, marks, random) ?? marks;
+      expect(isClean(forecast(v, routeOf(v, marks)))).toBe(true);
+    });
+
+    it(`night ${n + 1}: redrawing at sea never starts on the rocks`, () => {
+      const v = begin(n);
+      v.patrols = [];
+      setRoute(v, solve(v, firstLine(v), seeded(2), 1500) ? routeOf(v, solve(v, firstLine(v), seeded(2), 1500)!.marks) : routeOf(v, firstLine(v)));
+      for (let k = 0; k < 8; k += 1) {
+        live(v, 50);
+        if (v.leg >= v.route.length - 30) break;
+        expect(forecast(v, routeOf(v, redrawn(v, seeded(k)))).rocks).toBe(false);
+      }
+    });
   });
 });
 
