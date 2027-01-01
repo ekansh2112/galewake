@@ -38,7 +38,7 @@ Other branches:
 
 ### State on 31 Dec 2026
 
-- Playable web demo: https://galewake.projectbase.tech (serves `claude/peaceful-goodall-jtal0c` at `544a479`, `web-demo` commit `211c1fd`).
+- Playable web demo: https://galewake.projectbase.tech (serves `claude/peaceful-goodall-jtal0c` at `0f0589e`, `web-demo` commit `352004b`).
 - All checks pass on `claude/map-sea-redesign` at `9892c69`: 78 unit tests, 99 Playwright browser tests, the debug APK build, the web review, and the Android emulator checks for Screens 1, 2 and 3.
 - No APK has been handed to the owner (rule 1).
 - The owner's feedback on that demo (seven points) is implemented on `claude/peaceful-goodall-jtal0c` (section 5.4). The demo URL serves it.
