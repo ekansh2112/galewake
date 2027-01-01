@@ -25,6 +25,10 @@ const sailOn = (page: Page, seconds = 90): Promise<string> =>
     const game = window.__running;
     for (let i = 0; i < limit * 10; i += 1) {
       if (game.mode !== "sea") return game.mode;
+      if (game.trip.caught > 0) {
+        game.frame(0.1);
+        continue;
+      }
       if (game.paused) return "boarded";
       if (game.trip.slow) return "orders";
       const { v } = game.trip;
@@ -209,6 +213,15 @@ test("everything stays on the screen at each step", async ({ page }) => {
 
 /** Plays one night from the cargo page to the morning report, the way a decent player would. */
 async function playNight(page: Page, pick: number): Promise<void> {
+  for (let go = 0; go < 4; go += 1) {
+    await oneTry(page, pick);
+    if ((await page.locator(".card h2").first().textContent()) !== "Caught") return;
+    // Caught: the same night again
+    await page.locator("#next").click();
+  }
+  throw new Error("caught four times on one night");
+}
+async function oneTry(page: Page, pick: number): Promise<void> {
   await expect(page.locator(".intro")).not.toBeEmpty();
   await page.locator('[id^="cargo-"]').nth(pick).click();
   for (let i = 0; i < 12 && (await page.locator("#hint").isEnabled()); i += 1) await askHint(page);
@@ -262,7 +275,7 @@ test("the last choice leads to an ending that is remembered", async ({ page }) =
   await expect(page.locator('[id^="end-"]')).toHaveCount(4);
   await page.locator("#end-convoy").click();
   await expect(page.locator("h1")).toHaveText("Every light in the harbour");
-  await expect(page.locator(".card")).toContainText("1 of 5 endings seen");
+  await expect(page.locator(".card")).toContainText("1 of 6 endings seen");
   await page.locator("#next").click();
   await expect(page.locator("#play")).toBeVisible();
 });
@@ -405,29 +418,76 @@ test("signal on in closed water shows a warning until it is off", async ({ page 
   await expect(page.locator("#warn")).toBeHidden();
 });
 
-test("sailing the line as given doesn't work: two photos and the cargo is gone", async ({ page }) => {
+/** A satellite takes the photo that proves it. */
+const secondPhoto = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const g = window.__running;
+    g.trip.v.photos = 2;
+    (g as unknown as { happened(e: unknown): void }).happened({ kind: "satellite", how: "open", at: { x: 0, y: 0 } });
+  });
+
+test("the second photo ends the night at once, and the night has to be sailed again", async ({ page }) => {
   await toChart(page, "crude", "fair");
   await expect(page.locator("#hint")).toContainText("2 left");
-  await page.evaluate(() => {
-    const g = window.__running;
-    g.trip.v.photos = 1;
-  });
   await setSail(page);
-  await page.evaluate(() => (window.__running.trip.v.photos = 2));
-  for (let turn = 0; turn < 40; turn += 1) {
-    const what = await sailOn(page);
-    if (what === "port") break;
-    if (what === "orders") await answer(page);
-    if (what === "boarded") {
-      await page.locator("#say-pay").click();
-      await page.locator("#next").click();
-    }
+  await secondPhoto(page);
+  await expect(page.locator("#say")).toContainText("They know it’s you");
+  await expect(page.locator(".card h2")).toHaveText("Caught", { timeout: 5000 });
+  await expect(page.locator(".card")).toContainText("The first night is practice");
+  await page.locator("#next").click();
+  await expect(page.locator(".card")).toContainText("night 1 of 8");
+  expect(await page.evaluate(() => [window.__running.c.strikes, window.__running.c.file])).toEqual([0, 0]);
+});
+
+test("three seizures in one sea and the Navy keeps the ship; the file follows you", async ({ page }) => {
+  await page.evaluate(() => window.__running.startAt("strait", 2));
+  for (let n = 1; n <= 3; n += 1) {
+    await page.locator("#cargo-crude").click();
+    await setSail(page);
+    await secondPhoto(page);
+    if (n === 3) break;
+    await expect(page.locator(".card h2")).toHaveText("Caught", { timeout: 5000 });
+    await expect(page.locator(".card")).toContainText(`Renn’s file on you: ${n} photo`);
+    await page.locator("#next").click();
+    await expect(page.locator(".card")).toContainText(`night 3 of 8`);
+    await expect(page.locator(".card")).toContainText(`Seized ${n} of 3 times`);
   }
-  await expect(page.locator(".card h2")).toHaveText("They kept the cargo");
-  await expect(page.locator(".card")).toContainText("They were waiting on the dock");
-  await page.locator("#practice").click();
-  await expect(page.locator("#plan")).toBeVisible();
-  expect(await page.evaluate(() => [window.__running.c.night, window.__running.c.money, window.__running.trip.v.photos])).toEqual([0, 0, 0]);
+  await expect(page.locator("h1")).toHaveText("The Navy keeps the ship", { timeout: 5000 });
+  await page.locator("#again").click();
+  expect(await page.evaluate(() => [window.__running.c.night, window.__running.c.strikes])).toEqual([2, 0]);
+});
+
+test("waiting dark at the harbour says why, and never leaves you stuck", async ({ page }) => {
+  await toChart(page);
+  await setSail(page);
+  await page.evaluate(() => {
+    const { v } = window.__running.trip;
+    Object.assign(v, { stopsDone: v.night.stops.length, signal: false, patrols: [], surprises: [] });
+    v.leg = v.route.length - 1;
+  });
+  await expect(page.locator("#warn")).toHaveText("BELMAR IS WAITING. Turn your signal on.");
+  const photos = await page.evaluate(() => {
+    for (let i = 0; i < 40; i += 1) window.__running.frame(0.1);
+    return window.__running.trip.v.photos;
+  });
+  expect(photos).toBe(0);
+  await page.evaluate(() => {
+    for (let i = 0; i < 30 && window.__running.mode === "sea"; i += 1) window.__running.frame(0.1);
+  });
+  await expect(page.locator(".card h2")).toHaveText("Docked at Belmar");
+});
+
+test("the buyer's reason for not coming stays on the screen", async ({ page }) => {
+  await toChart(page);
+  await setSail(page);
+  await page.evaluate(() => {
+    const { v } = window.__running.trip;
+    Object.assign(v, { signal: true, patrols: [], surprises: [] });
+    v.leg = v.route.findIndex((p) => p.stop === 0) + 2;
+  });
+  await expect(page.locator("#warn")).toHaveText("THE BUYER IS WAITING. Turn your signal off.");
+  await page.locator("#sig").click();
+  await expect(page.locator("#warn")).toBeHidden();
 });
 
 test("hints run out, and the chart says what a bad line will cost", async ({ page }) => {

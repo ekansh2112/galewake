@@ -17,6 +17,12 @@ export const DUE: Record<SeaId, number> = { strait: 230_000, shallows: 230_000, 
 export const SLOTS = 4;
 /** This many photos prove it was you: they wait at the dock and take the cargo. Each one before that costs its share of the pay. */
 export const photoLimit = (c: Campaign): number => (c.ease === "calm" ? 3 : 2);
+/** How often the cargo can be seized in one sea before the Navy keeps the ship too. */
+export const strikeLimit = (c: Campaign): number => ({ calm: 5, fair: 3, hard: 2 })[c.ease];
+/** Renn's file: every photo of the ship, kept from night to night. Patrols know you from farther off, and at PATROL an extra one comes looking. */
+export const FILE = { max: 6, patrol: 4 } as const;
+/** How much farther off patrols notice you because of the file, as a share. */
+export const known = (c: Campaign): number => Math.min(FILE.max, c.file) * (c.ease === "calm" ? 0.03 : 0.06);
 /** How many times the mate will help with the chart in one night. */
 export const hintsFor = (c: Campaign): number => ({ calm: Infinity, fair: 2, hard: 1 })[c.ease];
 const CLEAN_BONUS = 0.15;
@@ -99,6 +105,9 @@ export interface Campaign {
   standing: Standing;
   ease: Ease;
   tonight: Favour | null;
+  /** Photos in Renn's file, and cargoes seized in this sea. */
+  file: number;
+  strikes: number;
   /** Port scenes already played. */
   scenes: string[];
   /** The ship's log: what you read each morning, to read again. */
@@ -107,7 +116,7 @@ export interface Campaign {
 
 export const newCampaign = (ease: Ease = "fair"): Campaign => ({
   version: 2, sea: "strait", night: 0, money: 0, overdue: 0, late: false, log: [], fittings: [], crew: {}, left: [], sel: 0, broker: 0, navy: 0, fleets: 0,
-  learned: { ghost: false, cloud: false, exitX: null }, habits: { cloud: 0, ghost: 0 }, heard: { radio: false, weather: false }, standing: "ask", ease, tonight: null, scenes: [], diary: [],
+  learned: { ghost: false, cloud: false, exitX: null }, habits: { cloud: 0, ghost: 0 }, heard: { radio: false, weather: false }, standing: "ask", ease, tonight: null, file: 0, strikes: 0, scenes: [], diary: [],
 });
 
 export const nightOf = (c: Campaign): Night => NIGHTS[c.sea][c.night]!;
@@ -175,7 +184,7 @@ export function fitOf(c: Campaign, cargo: CargoId = "crude"): ShipFit {
     f.loud *= make[id]?.[1] ?? 1;
   }
   if (cargo === "grain") f.speed *= 0.9;
-  f.loud *= c.tonight?.loud ?? 1;
+  f.loud *= (c.tonight?.loud ?? 1) * (1 + known(c));
   return {
     ...f, ghostExtra: c.crew.ines === undefined ? 0 : 4, ghostRest: has(c, "spare") ? 0.5 : 1,
     cool: (has(c, "barrels") ? 2 : 1) * (has(c, "paint") ? 0.6 : 1), iceHull: has(c, "icehull"), shallowHull: has(c, "flat"),
@@ -186,7 +195,7 @@ export function sail(c: Campaign, cargo: CargoId, night = nightOf(c)): Voyage {
   const v = startVoyage({
     night, learned: { ...c.learned }, fit: fitOf(c, cargo), fleets: Math.min(3, c.fleets + (c.sel >= TRUST.sel ? 1 : 0) + (c.tonight?.boats ?? 0)),
     lookout: c.crew.tam !== undefined || c.navy >= TRUST.navy || c.tonight?.lookout === true,
-    extraPatrols: (cargo === "crates" || cargo === "empty" ? 1 : 0) + (last(c)?.cargo === "crates" ? 1 : 0),
+    extraPatrols: (cargo === "crates" || cargo === "empty" ? 1 : 0) + (last(c)?.cargo === "crates" && !last(c)!.seized ? 1 : 0) + (c.file >= FILE.patrol ? 1 : 0),
   });
   if (has(c, "radio")) v.surprises = v.surprises.filter((s) => s.kind !== "wind");
   if (c.tonight?.calm) v.surprises = [];
@@ -206,6 +215,7 @@ export function buy(c: Campaign, id: UpgradeId): boolean {
   if (!canBuy(c, id)) return false;
   c.money -= YARD[id].cost;
   if (id === "name") {
+    c.file = 0;
     c.learned = { ghost: false, cloud: false, exitX: null };
     c.habits = { cloud: 0, ghost: 0 };
     c.heard = { radio: false, weather: false };
@@ -222,20 +232,29 @@ export function strip(c: Campaign, id: FittingId): void {
 export interface Ending { cargo: CargoId; seized: boolean; pay: number; photos: number; heat: number; cloudsUsed: number; ghostsUsed: number; exitX: number | null; helped?: boolean; passed?: boolean }
 export interface Morning { paid: number; bonus: number; cut: number; lesson: "first" | "ghost" | "cloud" | "again" | null; gone: CrewId[] }
 
-/** Settles the night: pay, feelings aboard, and at most one lesson for Renn. */
+/**
+ * Settles the night: pay, feelings aboard, and at most one lesson for Renn. A seized cargo means the
+ * night was lost: it has to be sailed again, and the Navy counts.
+ */
 export function finishNight(c: Campaign, e: Ending): Morning {
-  const clean = !e.seized && (e.photos === 0 || e.cargo === "empty") && e.heat < 40;
+  if (e.seized) {
+    c.strikes += 1;
+    c.file += 1;
+    c.broker -= 1;
+    c.log.push({ sea: c.sea, cargo: e.cargo, seized: true, paid: 0, photos: e.photos });
+    return { paid: 0, bonus: 0, cut: 0, lesson: null, gone: [] };
+  }
+  const clean = (e.photos === 0 || e.cargo === "empty") && e.heat < 40;
   const bonus = clean ? Math.round(e.pay * CLEAN_BONUS) : 0;
-  const cut = e.seized || e.cargo === "empty" ? 0 : Math.round((e.pay * Math.min(e.photos, photoLimit(c))) / photoLimit(c));
-  const paid = e.seized ? 0 : e.pay + bonus - cut;
+  c.file = e.cargo === "empty" ? c.file : Math.max(0, c.file + (e.photos || -1));
+  const cut = e.cargo === "empty" ? 0 : Math.round((e.pay * Math.min(e.photos, photoLimit(c))) / photoLimit(c));
+  const paid = e.pay + bonus - cut;
   const here = nightOf(c);
   c.money += paid;
-  c.log.push({ sea: c.sea, cargo: e.cargo, seized: e.seized, paid, photos: e.photos });
-  if (!e.seized) {
-    if (e.cargo === "medicine") c.fleets += 1;
-    c.sel += { medicine: 2, grain: 1, people: 2, crates: -1, crude: 0, parts: 0, cash: 0, empty: 0 }[e.cargo];
-    c.broker += { medicine: 0, grain: 0, people: 0, crates: 1, crude: 0, parts: 0, cash: 1, empty: 1 }[e.cargo];
-  } else c.broker -= 1;
+  c.log.push({ sea: c.sea, cargo: e.cargo, seized: false, paid, photos: e.photos });
+  if (e.cargo === "medicine") c.fleets += 1;
+  c.sel += { medicine: 2, grain: 1, people: 2, crates: -1, crude: 0, parts: 0, cash: 0, empty: 0 }[e.cargo];
+  c.broker += { medicine: 0, grain: 0, people: 0, crates: 1, crude: 0, parts: 0, cash: 1, empty: 1 }[e.cargo];
   const mood = (id: CrewId, by: number): void => {
     if (c.crew[id] !== undefined) c.crew[id] += by;
   };
@@ -297,6 +316,7 @@ export function nextSea(c: Campaign): boolean {
   if (!next) return false;
   c.sea = next;
   c.night = 0;
+  c.strikes = 0;
   c.learned = { ...c.learned, exitX: null };
   return true;
 }

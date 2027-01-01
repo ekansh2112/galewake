@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARGO, CREW, SLOTS, YARD, buy, changes, dueOf, finishNight, newCampaign, nextSea, offers, payFor, photoLimit, sail, seaDone, settle, sides, strip, type Campaign, type CargoId, type Ending } from "../../src/running/core/campaign.ts";
+import { CARGO, CREW, FILE, SLOTS, YARD, buy, changes, dueOf, finishNight, known, newCampaign, nextSea, offers, payFor, photoLimit, sail, seaDone, settle, sides, strikeLimit, strip, type Campaign, type CargoId, type Ending } from "../../src/running/core/campaign.ts";
 import { dailyRun, endlessNext, endlessStart, shareText } from "../../src/running/core/modes.ts";
 import { ORDER, SEAS } from "../../src/running/core/seas.ts";
 import { seeded } from "../../src/running/core/sea.ts";
@@ -51,6 +51,47 @@ describe("money", () => {
     expect(settle(paid)).toMatchObject({ paid: true });
     expect(paid.money).toBe(270_000);
     expect(settle({ ...newCampaign(), sea: "ring" }).lost).toBe(true);
+  });
+});
+
+describe("being caught", () => {
+  it("a seized night isn't done: it has to be sailed again, and the Navy counts", () => {
+    const c = rich({ night: 3, tonight: { text: "", boats: 1 } });
+    expect(finishNight(c, night({ seized: true, photos: 2 })).paid).toBe(0);
+    expect([c.night, c.strikes, c.money]).toEqual([3, 1, 500_000]);
+    expect(c.tonight).not.toBeNull();
+    finishNight(c, night());
+    expect([c.night, c.strikes]).toEqual([4, 1]);
+    nextSea(c);
+    expect(c.strikes).toBe(0);
+    expect([strikeLimit(newCampaign("calm")), strikeLimit(newCampaign()), strikeLimit(newCampaign("hard"))]).toEqual([5, 3, 2]);
+  });
+
+  it("every photo stays in Renn's file, follows you to the next sea, and makes patrols see farther", () => {
+    const c = rich({ night: 3 });
+    const before = sail(c, "crude");
+    finishNight(c, night({ photos: 1 }));
+    finishNight(c, night({ photos: 1 }));
+    expect(c.file).toBe(2);
+    nextSea(c);
+    expect(c.file).toBe(2);
+    expect(known(c)).toBeCloseTo(0.12);
+    expect(sail({ ...c, sea: "strait", night: 3, learned: rich().learned, log: [] }, "crude").fit.loud).toBeCloseTo(before.fit.loud * 1.12);
+    const patrols = sail(rich({ night: 3 }), "crude").patrols.length;
+    expect(sail(rich({ night: 3, file: FILE.patrol }), "crude").patrols.length).toBe(patrols + 1);
+    expect(known(rich({ file: 50 }))).toBe(known(rich({ file: FILE.max })));
+  });
+
+  it("clean nights thin the file, a new name empties it, and a decoy run adds nothing", () => {
+    const c = rich({ night: 2, file: 3 });
+    finishNight(c, night());
+    expect(c.file).toBe(2);
+    finishNight(c, night({ cargo: "empty", photos: 4 }));
+    expect(c.file).toBe(2);
+    expect(buy(c, "name")).toBe(true);
+    expect(c.file).toBe(0);
+    finishNight(c, night());
+    expect(c.file).toBe(0);
   });
 });
 
@@ -172,7 +213,7 @@ describe("the whole story", () => {
     for (const s of SCENES) expect(s.choices.length, s.id).toBeGreaterThan(0);
     expect(new Set(SCENES.map((s) => s.id)).size).toBe(SCENES.length);
     expect(endingsOpen(newCampaign())).toEqual(["home"]);
-    expect(endingsOpen(rich({ broker: 4, navy: 4, sel: 9 })).length).toBe(Object.keys(ENDINGS).length - 1);
+    expect(endingsOpen(rich({ broker: 4, navy: 4, sel: 9 })).length).toBe(Object.keys(ENDINGS).length - 2);
     expect(Object.keys(CREW).every((id) => SCENES.some((s) => s.id === id))).toBe(true);
   });
 });

@@ -454,7 +454,9 @@ export function tick(v: Voyage): SeaEvent[] {
   const band = bandX(v, t);
   if (!v.passMet && band !== null && band >= me.x - 65) {
     v.passMet = true;
-    const how: Meeting = v.signal ? "lane" : v.ghost ? "ghost" : cover || "open";
+    // At the quay, under the cranes, nobody can tell one ship from another
+    const docked = v.stopsDone === v.night.stops.length && v.leg === v.route.length - 1;
+    const how: Meeting = v.signal || docked ? "lane" : v.ghost ? "ghost" : cover || "open";
     if (how === "open") {
       v.photos += 1;
       v.heat = Math.min(100, v.heat + 34);

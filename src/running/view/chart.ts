@@ -185,9 +185,9 @@ export class Chart {
     // What this line would cost, said before you sail it
     const shots = options.photos + f.open;
     const verdict = shots >= options.limit
-        ? `${photosOf(shots)}: they’ll be waiting at the dock, and take the cargo.`
+        ? `${photosOf(shots)}: you’ll be caught, and the night is lost.`
         : shots
-          ? `${photosOf(shots)}: you lose ${shots * options.limit === 2 ? "half" : shots === 1 ? "a third of" : "two thirds of"} your pay.`
+          ? `${photosOf(shots)}: you lose ${shots * options.limit === 2 ? "half" : shots === 1 ? "a third of" : "two thirds of"} your pay, and it stays on file.`
           : f.boarded || f.seen.length || f.drones.length || f.radar
             ? "No photos, but you’ll have to talk or run your way out."
             : "";

@@ -104,11 +104,13 @@ It collects at the end of every sea (`DUE` in `campaign.ts`). It waits once, add
 - The chart opens with a bare straight line that never works. You pull it to bend it and tap a dot to remove a bend. Tests prove that line is bad and that a clean one exists, on all 32 nights.
 - Photos are the price. Fair and Rough: one costs half the pay, two and the cargo is seized at the dock. Calm: a third each, three to be seized. The chart says the cost before you sail.
 - On a phone the chart zooms: pinch, double-tap or +/−, drag the sea to move, a button for the whole map and one that shrinks the panel. Names on the map move apart instead of covering each other.
+- Being caught is failing. The last photo ends the night at once and the same night is sailed again. Three seizures in one sea (Calm 5, Rough 2) and the Navy keeps the ship.
+- Photos last. Each stays in Renn's file, across nights and seas: patrols notice the ship from 6% farther per photo (Calm 3%, at most six count), and from four photos an extra patrol comes. A clean night takes one out; a new name empties it.
 - Hints are limited (Calm: no limit, Fair: 2, Rough: 1). The first is always "use the lane".
 - No order is chosen for you when you're spotted.
 - The first night can be sailed again if it goes wrong.
 
-Simulated careers (bots, small samples): sailing the line as given won 0 of 39, even on Calm; one hint a night 0 of 39; two hints 3 of 39; steady planning 7 of 13 to 7 of 8 on Fair and 5 of 8 on Rough.
+Simulated careers (bots, small samples): sailing the line as given won 0 of 39 on Fair and 0 of 39 on Calm; two hints and nothing else 3 of 25; steady planning 7 of 16, 3 of 6 and 3 of 3 on Fair as the planning got better. Won means all 32 nights without losing a sea, and losing one only restarts that sea.
 
 ### Surprises
 
