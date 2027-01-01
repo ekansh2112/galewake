@@ -34,7 +34,8 @@ jobs:
       # One test key for every build, so a new test APK installs over the last one.
       # It lives in the Actions cache, not in the repository. The store build has its own key.
       - name: Test signing key
-        uses: actions/cache@v4
+        id: key
+        uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
           key: running-dark-test-key
@@ -42,6 +43,12 @@ jobs:
         run: |
           mkdir -p ~/.android
           test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      # Kept at once, so a failure later on doesn't lose it
+      - if: steps.key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: running-dark-test-key
       - name: Build the APK
         working-directory: running-app/android
         run: ./gradlew assembleDebug --no-daemon

@@ -43,7 +43,7 @@ sleep 4; shot 7-sideways
 adb shell dumpsys gfxinfo "$app" > smoke/frames.txt || true
 adb logcat -d > smoke/logcat.txt
 if grep -E "FATAL EXCEPTION|ANR in $app|Uncaught (Type|Reference|Syntax)Error" smoke/logcat.txt; then exit 1; fi
-adb shell pidof "$app"
+
 # Small copies in the log, so the run can be looked at without downloading anything
 python3 -m pip install -q --disable-pip-version-check pillow 2>/dev/null || python3 -m pip install -q --user --break-system-packages pillow
 python3 - <<'PY'
@@ -63,3 +63,10 @@ text = base64.b64encode(out.getvalue()).decode()
 for i in range(0, len(text), 4000):
     print("PICTURE", text[i:i + 4000])
 PY
+
+if ! adb shell pidof "$app"; then
+  echo "The app is no longer running. The end of the phone's log:"
+  adb shell dumpsys activity exit-info "$app" | head -40 || true
+  grep -aE "$app|chromium|crash|DEBUG|lowmemory|lmkd|ActivityManager: (Kill|Process)|WIN DEATH" smoke/logcat.txt | tail -60 | cut -c1-240
+  exit 1
+fi
