@@ -301,6 +301,8 @@ export class Game {
     const { waiting } = this;
     if (!waiting?.ready()) return;
     this.waiting = null;
+    // Stop the night at once: the lesson opens a moment later, and the ship mustn't sail on until then
+    if (this.mode === "sea") this.hold = true;
     waiting.go();
   }
   private stopLesson(): void {
