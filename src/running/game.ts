@@ -32,6 +32,8 @@ const SEA = "running-dark.sea";
 /** What outlives a run: endings seen, and the best of the other two modes. */
 const SHELF = "running-dark.shelf";
 interface Shelf { endings: EndingId[]; daily: Record<string, number>; endless: number }
+/** Google Play wants the policy linked inside the app. In the app it opens in the phone's browser. */
+const PRIVACY = `<p class="saved" style="text-align:center"><a href="https://runningdark.projectbase.tech/privacy.html" target="_blank" rel="noopener" style="color:inherit;display:inline-block;padding:12px">Privacy policy</a></p>`;
 type Run = "practice" | "story" | "daily" | "endless";
 const store = {
   get<T>(key: string): T | null {
@@ -241,7 +243,7 @@ export class Game {
       `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
       <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out. When you’re spotted, give the order.</p>
       ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job<small style="display:block;font:400 14px Barlow,sans-serif">The story: 32 nights, saved as you go</small></button>`}
-      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b><small>Start over from the first sea</small></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b><small>One chart a day, the same for everyone. One try.</small></button><button class="alt" id="endless"><b>Endless nights</b><small>Random seas, until your cargo is seized</small></button><button class="alt" id="howto"><b>How to play</b><small>The tutorial, about two minutes</small></button></div>`,
+      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b><small>Start over from the first sea</small></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b><small>One chart a day, the same for everyone. One try.</small></button><button class="alt" id="endless"><b>Endless nights</b><small>Random seas, until your cargo is seized</small></button><button class="alt" id="howto"><b>How to play</b><small>The tutorial, about two minutes</small></button></div>${PRIVACY}`,
       {
         play: () => this.ease(),
         howto: () => this.teach(() => this.title(), "Back to the title"),
@@ -264,7 +266,7 @@ export class Game {
       `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
       <p><b>First time here?</b> The tutorial sails one short night with you and shows you everything you need.</p>
       <button class="go pulse" id="howto">Learn how to play<small style="display:block;font:400 14px Barlow,sans-serif">Tutorial, about two minutes</small></button>
-      <button class="alt" id="known" style="text-align:center;justify-content:center;justify-items:center"><b>I already know how to play</b></button>`,
+      <button class="alt" id="known" style="text-align:center;justify-content:center;justify-items:center"><b>I already know how to play</b></button>${PRIVACY}`,
       {
         howto: () => this.teach(() => this.ease(), "Start the story"),
         known: () => {
