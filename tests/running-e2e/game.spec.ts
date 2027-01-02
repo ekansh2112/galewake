@@ -400,10 +400,12 @@ async function newPlayer(page: Page): Promise<void> {
   await page.waitForSelector("html[data-ready]");
 }
 
-test("a new player learns by playing: the practice night leads into the story", async ({ page }) => {
+test("a first visit offers the tutorial, and it leads into the story", async ({ page }) => {
   test.setTimeout(120_000);
   await newPlayer(page);
-  await page.locator("#play").click();
+  await expect(page.locator("#howto")).toContainText("Learn how to play");
+  await expect(page.locator("#play, #daily, #endless")).toHaveCount(0);
+  await page.locator("#howto").click();
   const bubble = page.locator("#bubble");
   for (const title of ["This is your chart", "Satellites take photos", "Two places to hide"]) {
     await expect(bubble).toContainText(title);
@@ -456,19 +458,27 @@ test("a new player learns by playing: the practice night leads into the story", 
   await page.locator("#next").click();
   await page.locator("#fair").click();
   await expect(page.locator(".card")).toContainText("The Strait, night 1 of 8");
-  // Only once
+  // From the second visit on, it's one option among the others
   await page.reload();
+  await expect(page.locator("#howto b")).toHaveText("How to play");
+  await expect(page.locator("#daily")).toBeVisible();
   await page.locator("#play").click();
   await expect(page.locator("#fair")).toBeVisible();
 });
 
-test("someone who knows the game can pass over the practice night, and leaving it is safe", async ({ page }) => {
+test("someone who knows the game can pass over the tutorial, and leaving it is safe", async ({ page }) => {
   await newPlayer(page);
-  await page.locator("#play").click();
+  await page.locator("#howto").click();
+  // Leaving halfway isn't learning it: the offer stays
+  await page.evaluate(() => window.__running.title());
+  await expect(page.locator("#howto")).toContainText("Learn how to play");
+  await page.locator("#howto").click();
   await page.locator("#bubbleSkip").click();
   await expect(page.locator("#fair")).toBeVisible();
   await expect(page.locator("#veil")).toBeHidden();
-  await page.evaluate(() => window.__running.title());
+  await newPlayer(page);
+  await page.locator("#known").click();
+  await expect(page.locator("#play")).toBeVisible();
   await page.locator("#howto").click();
   await expect(page.locator("#bubble")).toContainText("This is your chart");
   await page.evaluate(() => window.__running.title());

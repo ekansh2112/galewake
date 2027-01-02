@@ -1,5 +1,5 @@
-// The practice night: one short trip where the game stops, points at one thing, and waits for it to
-// be done. Everyone plays it before their first story, and it can be played again from the title.
+// The tutorial: one short trip where the game stops, points at one thing, and waits for it to be
+// done. The first visit offers it before anything else, and it can be played again from the title.
 import { inLane } from "./core/sea.ts";
 import { carefulSignal } from "./core/voyage.ts";
 import type { Game } from "./game.ts";
@@ -14,7 +14,7 @@ const of = (id: string) => (): DOMRect | null => {
   return e.getBoundingClientRect();
 };
 
-export async function practice(game: Game, done: () => void, skip: (() => void) | null): Promise<void> {
+export async function practice(game: Game, done: () => void, label: string): Promise<void> {
   const { chart, pointer } = game;
   /** Ends this lesson quietly if the player has gone back to the title. */
   const mine = game.startPractice();
@@ -27,7 +27,7 @@ export async function practice(game: Game, done: () => void, skip: (() => void) 
   const map = (): DOMRect => chart.mapArea();
   const ship = (): DOMRect => game.view.shipArea();
 
-  await pointer.show({ title: "This is your chart", text: "You start in Aster, on the left. Load from the buyer, then get into Belmar, on the right. The red line is the way your ship will sail.", at: map, ...(skip ? { skip: { text: "I’ve played before", does: skip } } : {}) });
+  await pointer.show({ title: "This is your chart", text: "You start in Aster, on the left. Load from the buyer, then get into Belmar, on the right. The red line is the way your ship will sail.", at: map, skip: { text: "Skip the tutorial", does: done } });
   await pointer.show({ title: "Satellites take photos", text: "These are the moments a satellite passes over. Red means it sees you. Two photos in one night, and you’re caught.", at: of("chips") });
   await pointer.show({ title: "Two places to hide", text: "Under a blue cloud, no satellite can see you. In the green lane with your signal on, you look like any other ship.", at: map });
   chart.askForBend();
@@ -73,5 +73,5 @@ export async function practice(game: Game, done: () => void, skip: (() => void) 
     else await say("orders", { title: "If things go wrong", text: "When a patrol spots you, time slows down and you choose what to do. You can also press Orders yourself, to redraw your line on the way.", at: of("ask") });
   }
   if (!mine()) return;
-  game.endPractice(done);
+  game.endPractice(done, label);
 }

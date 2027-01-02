@@ -236,14 +236,15 @@ export class Game {
     this.trip = this.newTrip(v, "crude", 0);
     this.view.reset(v);
     const saved = this.saved();
+    if (!store.get<boolean>(SEEN) && !saved) return this.welcome();
     this.sheet(
       `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
       <p><b>Plan</b> your route around the satellites and patrols. <b>Watch</b> it play out. When you’re spotted, give the order.</p>
       ${saved ? `<button class="go" id="cont">Continue, ${SEAS[saved.sea].name}, ${seaDone(saved) ? "the bank" : `night ${saved.night + 1}`}</button>` : `<button class="go" id="play">Take the job<small style="display:block;font:400 14px Barlow,sans-serif">The story: 32 nights, saved as you go</small></button>`}
-      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b><small>Start over from the first sea</small></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b><small>One chart a day, the same for everyone. One try.</small></button><button class="alt" id="endless"><b>Endless nights</b><small>Random seas, until your cargo is seized</small></button><button class="alt" id="howto"><b>Practice night</b><small>Learn the game by playing it, in two minutes</small></button></div>`,
+      <div class="two">${saved ? `<button class="alt" id="play"><b>New story</b><small>Start over from the first sea</small></button>` : ""}<button class="alt" id="daily"><b>Tonight’s run</b><small>One chart a day, the same for everyone. One try.</small></button><button class="alt" id="endless"><b>Endless nights</b><small>Random seas, until your cargo is seized</small></button><button class="alt" id="howto"><b>How to play</b><small>The tutorial, about two minutes</small></button></div>`,
       {
-        play: () => (store.get<boolean>(SEEN) ? this.ease() : this.teach(() => this.ease())),
-        howto: () => this.teach(() => this.title()),
+        play: () => this.ease(),
+        howto: () => this.teach(() => this.title(), "Back to the title"),
         cont: () => {
           sound.start();
           this.run = "story";
@@ -254,6 +255,22 @@ export class Game {
         },
         daily: () => this.daily(),
         endless: () => this.endless(),
+      },
+    );
+  }
+  /** The first visit: nothing to choose from but learning the game. */
+  private welcome(): void {
+    this.sheet(
+      `<h1>Running Dark</h1><p>You owe the bank for an old tanker. There’s a blockade, and a city on the other side of it.</p>
+      <p><b>First time here?</b> The tutorial sails one short night with you and shows you everything you need.</p>
+      <button class="go pulse" id="howto">Learn how to play<small style="display:block;font:400 14px Barlow,sans-serif">Tutorial, about two minutes</small></button>
+      <button class="alt" id="known" style="text-align:center;justify-content:center;justify-items:center"><b>I already know how to play</b></button>`,
+      {
+        howto: () => this.teach(() => this.ease(), "Start the story"),
+        known: () => {
+          store.set(SEEN, true);
+          this.title();
+        },
       },
     );
   }
@@ -303,24 +320,24 @@ export class Game {
     const mine = this.lesson;
     return () => mine === this.lesson;
   }
-  endPractice(done: () => void): void {
+  endPractice(done: () => void, label: string): void {
     store.set(SEEN, true);
     this.portLook();
     sound.chord([523, 659, 784, 1046]);
     this.sheet(
-      `<h2>That’s a night’s work</h2><p>Real nights add <b>patrols</b>, and Captain Renn, who remembers every photo of you. You start from a straight line and find your own way.</p>
+      `<h2>You know how to play</h2><p>Real nights add <b>patrols</b>, and Captain Renn, who remembers every photo of you. You start from a straight line and find your own way.</p>
       <p><b>Between nights</b> you’re in port. You’ll read what your cargo did, talk to people whose answers change the next night, and fix up the ship.</p>
-      <p><b>Your progress is saved on this device</b> after every night, so you can close the game and come back tomorrow.</p><button class="go" id="next">Start the story</button>`,
+      <p><b>Your progress is saved on this device</b> after every night, so you can close the game and come back tomorrow.</p><button class="go" id="next">${label}</button>`,
       { next: done },
     );
   }
-  private teach(next: () => void): void {
+  private teach(next: () => void, label: string): void {
     const go = (): void => {
       store.set(SEEN, true);
       this.stopLesson();
       next();
     };
-    void practice(this, go, go);
+    void practice(this, go, label);
   }
   /** Explains something the first time it turns up, and never again. */
   private first(id: string, step: Step): void {
@@ -526,7 +543,7 @@ export class Game {
     if (this.run === "story" && nightNumber(c) === 1) this.trip.before = structuredClone(c);
     this.chart.open(v, firstLine(v), {
       ...this.help(),
-      title: this.run === "story" ? `Night ${nightNumber(c)}: draw your route` : this.run === "practice" ? "Practice night" : "Draw your route",
+      title: this.run === "story" ? `Night ${nightNumber(c)}: draw your route` : this.run === "practice" ? "Tutorial" : "Draw your route",
       note: NEW[c.sea]?.[c.night] ?? "",
       sea: false,
       teach: this.run === "story" && nightNumber(c) === 1,

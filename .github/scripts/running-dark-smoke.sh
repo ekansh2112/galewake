@@ -62,11 +62,12 @@ PY
   echo "No button called $1"; shot missing; return 1
 }
 shot 1-title
-# A fresh emulator has never played, so the practice night starts by itself
-tap "Take the job"; shot 2-practice
-tap "Next"; shot 2b-practice
+# A fresh emulator has never played, so the tutorial comes before anything else
+tap "Learn how to play"; shot 2-tutorial
+tap "Next"; shot 2b-tutorial
 adb shell am force-stop "$app"; adb shell am start -n "$app/.MainActivity" >/dev/null; sleep 8
-tap "Take the job"; tap "I’ve played"; shot 3-how-rough
+tap "I already know"; shot 3a-title
+tap "Take the job"; shot 3-how-rough
 tap "Calm"; shot 3-cargo
 tap "Crude oil"; shot 4-chart
 for _ in 1 2 3 4; do tap "Hint" || break; sleep 4; done; shot 5-hint
