@@ -21,7 +21,7 @@ android {
     // test key: fine to install by hand, not accepted by Google Play.
     def storeKey = System.getenv("RUNNING_DARK_KEYSTORE")
     signingConfigs {
-        store {
+        upload {
             if (storeKey) {
                 storeFile file(storeKey)
                 storePassword System.getenv("RUNNING_DARK_KEYSTORE_PASSWORD")
@@ -32,7 +32,7 @@ android {
     }
     buildTypes {
         release {
-            signingConfig storeKey ? signingConfigs.store : signingConfigs.debug
+            signingConfig storeKey ? signingConfigs.upload : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
