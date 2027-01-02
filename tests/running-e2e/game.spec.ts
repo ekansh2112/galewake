@@ -238,7 +238,7 @@ async function oneTry(page: Page, pick: number): Promise<void> {
     if (what === "port") return;
     expect(what).not.toBe("time");
     if (what === "orders") await answer(page);
-    if (what === "boarded") await page.locator("#mend, #help, #say-pay").first().click();
+    if (what === "boarded") await page.locator("#mend, #help, #say-pay:enabled, #say-radio").last().click();
     if (what === "boarded" && (await page.locator("#next").isVisible())) await page.locator("#next").click();
   }
   throw new Error(`the night never ended: ${seen.slice(-14).join(" | ")}`);
