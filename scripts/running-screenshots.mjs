@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const out = process.argv[2] ?? "store-screenshots";
-const sizes = { "android-phone": [360, 640, 3], "iphone-6.9": [440, 956, 3], "iphone-6.3": [402, 874, 3], "ipad-13": [1032, 1376, 2] };
+const sizes = { "android-phone": [405, 720, 8 / 3], "iphone-6.9": [440, 956, 3], "iphone-6.3": [402, 874, 3], "ipad-13": [1032, 1376, 2] };
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 
 /** Sails with a careful crew until the condition holds. */
@@ -27,13 +27,19 @@ const sail = (page, until) =>
 async function shoot(name, [width, height, deviceScaleFactor]) {
   mkdirSync(`${out}/${name}`, { recursive: true });
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor });
+  // Somebody who knows the game: no tutorial, no first-time explanations
+  await page.addInitScript(() => {
+    localStorage.setItem("running-dark.seen", "true");
+    localStorage.setItem("running-dark.lessons", '["all"]');
+    localStorage.setItem("running-dark.zoomed", "true");
+  });
   await page.goto("http://127.0.0.1:5174/running-dark.html");
   await page.waitForSelector("html[data-ready]");
   const shot = async (file) => {
     await page.waitForTimeout(250);
     await page.screenshot({ path: `${out}/${name}/${file}.png` });
   };
-  const at = (sea, night) => page.evaluate(([sea, night]) => (window.__running.startAt(sea, night), window.__running.plan("crude")), [sea, night]);
+  const at = (sea, night) => page.evaluate(([sea, night]) => (window.__running.startAt(sea, night), (window.__running.c.ease = "calm"), window.__running.plan("crude")), [sea, night]);
   const plan = async () => {
     for (let i = 0; i < 12 && !(await page.evaluate(() => window.__running.chart.clean)); i += 1) {
       await page.evaluate(() => document.getElementById("hint").click());

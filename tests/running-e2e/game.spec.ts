@@ -724,3 +724,21 @@ test("a delay that breaks the plan says so, and how to fix it", async ({ page })
   await page.locator("#redraw").click();
   await expect(page.locator("#chips .bad").first()).toBeVisible();
 });
+
+test("large amounts fit their boxes in the morning report, even on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => {
+    const g = window.__running;
+    g.startAt("ring", 2);
+    g.c.money = 968_888;
+    g.plan("crude");
+    (g as unknown as { morning(seized: boolean): void }).morning(false);
+  });
+  const over = await page.evaluate(() =>
+    [...document.querySelectorAll(".sum b")].filter((b) => {
+      const text = document.createRange();
+      text.selectNodeContents(b);
+      return text.getBoundingClientRect().right > b.parentElement!.getBoundingClientRect().right - 2;
+    }).map((b) => b.textContent));
+  expect(over).toEqual([]);
+});

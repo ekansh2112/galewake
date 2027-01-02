@@ -56,23 +56,32 @@ jobs:
         working-directory: running-app/android
         run: ./gradlew assembleRelease --no-daemon
       - run: cp running-app/android/app/build/outputs/apk/release/app-release.apk running-dark-test.apk
+      # Without the store key, the same steps run with a key that is thrown away, and the bundle isn't
+      # kept: Google ties an app to the key of its first upload, so a trial one must never get there.
       - name: Build the bundle for Google Play
+        id: bundle
         working-directory: running-app/android
         env:
           KEY: ${{ secrets.RUNNING_DARK_KEYSTORE_BASE64 }}
-          RUNNING_DARK_KEYSTORE_PASSWORD: ${{ secrets.RUNNING_DARK_KEYSTORE_PASSWORD }}
+          PASSWORD: ${{ secrets.RUNNING_DARK_KEYSTORE_PASSWORD }}
           RUNNING_DARK_KEY_ALIAS: upload
         run: |
+          export RUNNING_DARK_KEYSTORE="$RUNNER_TEMP/upload.p12" RUNNING_DARK_KEYSTORE_PASSWORD="$PASSWORD"
+          trap 'rm -f "$RUNNER_TEMP"/upload.p12 "$RUNNER_TEMP"/trial-*.pem' EXIT
           if [ -n "$KEY" ]; then
-            echo "$KEY" | base64 -d > "$RUNNER_TEMP/upload.jks"
-            export RUNNING_DARK_KEYSTORE="$RUNNER_TEMP/upload.jks"
-            echo "Signed with the store key."
+            echo "$KEY" | base64 -d > "$RUNNING_DARK_KEYSTORE"
+            echo "store=yes" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::No store key yet, so this bundle is only a trial: Google Play won't accept it."
+            export RUNNING_DARK_KEYSTORE_PASSWORD=trial-only
+            openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/trial-key.pem" -out "$RUNNER_TEMP/trial-cert.pem" -days 2 -subj "/CN=Trial" 2>/dev/null
+            openssl pkcs12 -export -inkey "$RUNNER_TEMP/trial-key.pem" -in "$RUNNER_TEMP/trial-cert.pem" -name upload -out "$RUNNING_DARK_KEYSTORE" -passout env:RUNNING_DARK_KEYSTORE_PASSWORD
+            echo "::notice::No store key yet, so this was a rehearsal and no bundle is kept."
           fi
           ./gradlew bundleRelease --no-daemon
-          rm -f "$RUNNER_TEMP/upload.jks"
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/verify.txt"
+          grep -q "jar verified" "$RUNNER_TEMP/verify.txt"
       - uses: actions/upload-artifact@v4
+        if: steps.bundle.outputs.store == 'yes'
         with:
           name: running-dark-play-bundle
           path: running-app/android/app/build/outputs/bundle/release/app-release.aab
